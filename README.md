@@ -1,8 +1,20 @@
 # Reso -- A visual logic circuit design language
 
+
+> **Convolutional Wire Crossings Edition**
+> 
+> The goal is to rework Reso's regionmapping w.r.t. wires.
+> Currently, Reso uses a custom connected-component labelling algorithm to identify contiguous regions.
+> This update will stop wires from crossing diagonally, but will allow them to cross orthogonally.
+
+
+
+---
+
 ![Reso logo](./reso_logo.gif)
 
 Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.
+
 
 
 ---

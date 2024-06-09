@@ -150,3 +150,59 @@ for (x,y) in (width, height):
             visited[nx][ny] = True
 ```
 
+# Example compilation data flow
+
+Here's an example of what happens when you load a Reso program. It's broken into parts, otherwise the Mermaid diagram would become obscenely long.
+
+## Reso calling dataflow
+
+```mermaid
+sequenceDiagram
+  'image.png'->>reso cli: Invoke from shell
+  reso cli->>main(): Execution begins
+  main()->>Args: args.parse()
+  Args->>main(): args.input
+  main()->>load_image_from_filename_string(): 'image.png'
+  load_image_from_filename_string()->>main(): ...
+  main()->>ReselBoard From(): load_image_from_filename_string('imgage.png')
+  ReselBoard From()->>ReselBoard From(): Some work, simple.
+  ReselBoard From()->>main(): ReselBoard::From(img)
+  main()->>ResoCircuit From(): ReselBoard::From(img)
+  ResoCircuit From()->>ResoCircuit From(): Much work, see below
+  ResoCircuit From()->>main(): ResoCircuit::From(ReselBoard::From(img))
+  main()->>main(): execute rc (ResoCircuit)
+```
+
+The `ReselBoard::From(...)` call simply stores the image pixels, the corresponding `Vec<Vec<Resel>>`, and the `width`, `height` in a struct.
+
+The real bulk of the compilation is in `ResoCircuit::From()`...
+
+
+## ResoCircuit::From flow
+
+... But most of the heavy lifting in `ResoCircuit::from(rb: ReselBoard)` is handled in the `RegionMap::from(&rb)` and the `IncidenceMap::from(&rm)` below.
+
+```mermaid
+sequenceDiagram
+main()->>ResoCircuit From(): rb: ReselBoard
+ResoCircuit From()->>RegionMap From(): rb: ReselBoard
+RegionMap From()->>RegionMap From(): Work, see below
+RegionMap From()->>ResoCircuit From(): rm: RegionMap
+ResoCircuit From()->>IncidenceMap From(): rm: RegionMap
+IncidenceMap From()->>IncidenceMap From(): Work, see below
+IncidenceMap From()->>ResoCircuit From(): im: IncidenceMap
+note over ResoCircuit From(): Set up empty wire, input, logic, output states.
+ResoCircuit From()->>main(): rc: ResoCircuit
+```
+
+Alright, let's delve into these two.
+
+### RegionMap::From flow
+
+TODO from here down. Note what this calls, etc.
+
+
+```mermaid
+sequenceDiagram
+ResoCircuit From()->>RegionMap From(): rb: ReselBoard
+```

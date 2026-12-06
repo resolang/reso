@@ -125,6 +125,8 @@ pub struct EditorApp {
   tex_gen: u64,
   sel_texture: Option<TextureHandle>,
   hover: Option<(i64, i64)>,
+  /// Where the board was drawn last frame (screen coordinates)
+  last_img_rect: Rect,
 
   // Canvas interaction
   drag: Option<Drag>,
@@ -159,6 +161,10 @@ pub struct EditorApp {
 
 impl EditorApp {
   pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    Self::with_storage(cc.storage)
+  }
+
+  fn with_storage(storage: Option<&dyn eframe::Storage>) -> Self {
     let mut app = EditorApp {
       img: doc::blank(1, 1),
       name: String::new(),
@@ -178,6 +184,7 @@ impl EditorApp {
       tex_gen: 0,
       sel_texture: None,
       hover: None,
+      last_img_rect: Rect::NOTHING,
       drag: None,
       sel_rect: None,
       clipboard: None,
@@ -204,7 +211,7 @@ impl EditorApp {
       saved_gen: 0,
     };
 
-    let restored = cc.storage.and_then(|s| {
+    let restored = storage.and_then(|s| {
       let b64 = s.get_string(KEY_DOC)?;
       let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
       let img = doc::decode_png(&bytes).ok()?;
@@ -760,7 +767,8 @@ impl EditorApp {
       let px = doc::px_of(resel);
       ui.horizontal(|ui| {
         let r = color_chip(ui, px, 18.0);
-        let label = format!("{}  {}", (i + 1) % 10, resel_name(resel));
+        let key = if i < 10 { format!("{}", (i + 1) % 10) } else { " ".to_string() };
+        let label = format!("{key}  {}", resel_name(resel));
         let r = r | ui.selectable_label(self.primary == px, label);
         if r.clicked() {
           self.primary = px;
@@ -929,6 +937,7 @@ impl EditorApp {
 
     let size = Vec2::new(w, h) * self.zoom;
     let img_rect = Rect::from_center_size(area.center() + self.pan, size);
+    self.last_img_rect = img_rect;
     let zoom = self.zoom;
     let to_px = move |p: Pos2| -> (i64, i64) {
       let v = (p - img_rect.min) / zoom;
@@ -1073,9 +1082,11 @@ impl EditorApp {
     match self.tool {
       Tool::Pencil | Tool::Line | Tool::Rect | Tool::Select => {
         if pressed && self.drag.is_none() {
+          // egui starts a drag after the pointer moves a little: begin where it was pressed
+          let start = pointer.press_origin().map(&to_px).unwrap_or(p);
           let before = (self.tool == Tool::Pencil).then(|| self.img.clone());
-          self.drag = Some(Drag { secondary, start: p, last: p, before });
-          if self.tool == Tool::Pencil && doc::put(&mut self.img, p.0, p.1, color) {
+          self.drag = Some(Drag { secondary, start, last: start, before });
+          if self.tool == Tool::Pencil && doc::put(&mut self.img, start.0, start.1, color) {
             self.after_edit();
           }
           if self.tool == Tool::Select {
@@ -1158,6 +1169,33 @@ impl EditorApp {
 
 impl eframe::App for EditorApp {
   fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    self.show(ui);
+  }
+
+  fn save(&mut self, storage: &mut dyn eframe::Storage) {
+    if self.saved_gen != self.img_gen {
+      if let Ok(bytes) = doc::encode_png(&self.img) {
+        storage.set_string(KEY_DOC, base64::engine::general_purpose::STANDARD.encode(bytes));
+        storage.set_string(KEY_NAME, self.name.clone());
+        self.saved_gen = self.img_gen;
+      }
+    }
+    storage.set_string(KEY_SETTINGS, self.settings_string());
+  }
+
+  fn auto_save_interval(&self) -> std::time::Duration {
+    std::time::Duration::from_secs(5)
+  }
+
+  #[cfg(target_arch = "wasm32")]
+  fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+    Some(&mut *self)
+  }
+}
+
+impl EditorApp {
+  /// One frame of the whole UI. (Separate from `eframe::App::ui`, so tests can drive it.)
+  fn show(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     self.handle_dropped_files(&ctx);
     self.handle_shortcuts(&ctx);
@@ -1181,26 +1219,6 @@ impl eframe::App for EditorApp {
     if self.running {
       ctx.request_repaint();
     }
-  }
-
-  fn save(&mut self, storage: &mut dyn eframe::Storage) {
-    if self.saved_gen != self.img_gen {
-      if let Ok(bytes) = doc::encode_png(&self.img) {
-        storage.set_string(KEY_DOC, base64::engine::general_purpose::STANDARD.encode(bytes));
-        storage.set_string(KEY_NAME, self.name.clone());
-        self.saved_gen = self.img_gen;
-      }
-    }
-    storage.set_string(KEY_SETTINGS, self.settings_string());
-  }
-
-  fn auto_save_interval(&self) -> std::time::Duration {
-    std::time::Duration::from_secs(5)
-  }
-
-  #[cfg(target_arch = "wasm32")]
-  fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
-    Some(&mut *self)
   }
 }
 
@@ -1266,4 +1284,248 @@ fn size_fields(ui: &mut egui::Ui, w: &mut u32, h: &mut u32) {
     ui.label("Height");
     ui.add(egui::DragValue::new(h).range(1..=doc::MAX_SIDE));
   });
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use egui::{Event, Modifiers, PointerButton, RawInput};
+
+  struct Harness {
+    ctx: egui::Context,
+    app: EditorApp,
+    time: f64,
+  }
+
+  impl Harness {
+    fn new() -> Self {
+      let mut h = Harness { ctx: egui::Context::default(), app: EditorApp::with_storage(None), time: 0.0 };
+      h.frame(vec![]);
+      h.frame(vec![]);
+      h
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+      self.time += 1.0 / 60.0;
+      let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+        time: Some(self.time),
+        events,
+        ..Default::default()
+      };
+      let app = &mut self.app;
+      let mut out = self.ctx.run_ui(input, |ui| app.show(ui));
+      out.textures_delta.clear();
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+      self.frame(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]);
+      self.frame(vec![Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers }]);
+    }
+
+    /// Screen position of the center of pixel (x, y)
+    fn at(&self, x: u32, y: u32) -> Pos2 {
+      let r = self.app.last_img_rect;
+      r.min + (Vec2::new(x as f32, y as f32) + Vec2::splat(0.5)) * self.app.zoom
+    }
+
+    fn click(&mut self, x: u32, y: u32) {
+      let pos = self.at(x, y);
+      self.frame(vec![Event::PointerMoved(pos)]);
+      self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+      self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    }
+
+    fn drag(&mut self, from: (u32, u32), to: (u32, u32)) {
+      let (a, b) = (self.at(from.0, from.1), self.at(to.0, to.1));
+      self.frame(vec![Event::PointerMoved(a)]);
+      self.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+      for i in 1..=8 {
+        self.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]);
+      }
+      self.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    }
+
+    fn px(&self, x: u32, y: u32) -> Px {
+      *self.app.img.get_pixel(x, y)
+    }
+  }
+
+  #[test]
+  fn starts_with_demo_compiled_and_fitted() {
+    let h = Harness::new();
+    assert_eq!(h.app.name, "demo_all_features");
+    assert!(h.app.rc.is_some());
+    assert!(h.app.stats.wires > 0);
+    assert!(h.app.zoom >= 8.0);
+    assert!(h.app.last_img_rect.is_positive());
+  }
+
+  #[test]
+  fn play_runs_and_reset_returns_to_run_start() {
+    let mut h = Harness::new();
+    let start = h.app.img.clone();
+    h.key(Key::Space, Modifiers::NONE);
+    assert!(h.app.running);
+    for _ in 0..60 {
+      h.frame(vec![]);
+    }
+    assert!(h.app.steps >= 4, "steps = {}", h.app.steps);
+    assert_ne!(h.app.img, start, "the demo circuit should change as it runs");
+    h.key(Key::Space, Modifiers::NONE);
+    assert!(!h.app.running);
+    let steps = h.app.steps;
+    h.key(Key::Period, Modifiers::NONE);
+    assert_eq!(h.app.steps, steps + 1);
+    h.app.reset();
+    assert_eq!(h.app.img, start);
+    assert!(h.app.run_start.is_none());
+  }
+
+  #[test]
+  fn pencil_draws_and_undo_restores() {
+    let mut h = Harness::new();
+    let before = h.app.img.clone();
+    h.key(Key::B, Modifiers::NONE);
+    h.key(Key::Num9, Modifiers::NONE); // input
+    h.drag((3, 2), (6, 2));
+    for x in 3..=6 {
+      assert_eq!(h.px(x, 2), doc::px_of(Resel::Input), "pixel ({x}, 2)");
+    }
+    assert!(!h.app.stale(), "live compile should have recompiled");
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.img, before);
+    h.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.px(4, 2), doc::px_of(Resel::Input));
+  }
+
+  #[test]
+  fn line_rect_fill_tools() {
+    let mut h = Harness::new();
+    h.app.set_image(doc::blank(16, 12));
+    h.frame(vec![]);
+    h.frame(vec![]);
+    h.app.primary = doc::px_of(Resel::Output);
+    h.key(Key::L, Modifiers::NONE);
+    h.drag((0, 0), (5, 5));
+    assert_eq!(h.px(0, 0), doc::px_of(Resel::Output));
+    assert_eq!(h.px(3, 3), doc::px_of(Resel::Output));
+    h.key(Key::R, Modifiers::NONE);
+    h.app.primary = doc::px_of(Resel::Input);
+    h.drag((8, 2), (12, 6));
+    assert_eq!(h.px(8, 2), doc::px_of(Resel::Input));
+    assert_eq!(h.px(10, 4), EMPTY);
+    h.key(Key::F, Modifiers::NONE);
+    h.app.primary = doc::px_of(Resel::XOR);
+    h.click(10, 4);
+    assert_eq!(h.px(10, 4), doc::px_of(Resel::XOR));
+    assert_eq!(h.px(0, 11), EMPTY);
+  }
+
+  #[test]
+  fn select_copy_paste() {
+    let mut h = Harness::new();
+    h.key(Key::M, Modifiers::NONE);
+    h.drag((1, 1), (3, 1));
+    assert_eq!(h.app.sel_rect, Some(((1, 1), (3, 1))));
+    h.app.copy();
+    assert_eq!(h.app.clipboard.as_ref().unwrap().dimensions(), (3, 1));
+    h.app.start_paste();
+    h.click(10, 16);
+    assert_eq!(h.px(10, 16), h.px(1, 1));
+    assert_eq!(h.px(12, 16), h.px(3, 1));
+    assert!(!h.app.pasting);
+  }
+
+  #[test]
+  fn region_select_wire_group_and_recolor() {
+    let mut h = Harness::new();
+    h.key(Key::G, Modifiers::NONE);
+    h.click(1, 1); // the orange ring wire
+    let sel = h.app.region_sel.clone().expect("a wire should be selected");
+    assert!(sel.group.is_some());
+    assert!(sel.xys.contains(&(1, 1)));
+    let xys = sel.xys.clone();
+    h.app.edit(|img| doc::recolor_wires(img, &xys, WireColor::Lime));
+    h.frame(vec![]);
+    assert_eq!(WireColor::of(doc::resel_of(h.px(1, 1))), Some(WireColor::Lime));
+    assert!(h.app.region_sel.is_some(), "selection survives the recompile");
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.region_sel.is_none());
+  }
+
+  #[test]
+  fn shift_wraps_and_recompiles() {
+    let mut h = Harness::new();
+    let (w, _) = h.app.img.dimensions();
+    let edge = h.px(w - 1, 3);
+    let first = h.px(0, 3);
+    h.key(Key::ArrowRight, Modifiers::SHIFT);
+    assert_eq!(h.px(0, 3), edge);
+    assert_eq!(h.px(1, 3), first);
+    assert!(!h.app.stale());
+  }
+
+  #[test]
+  fn decoration_survives_running() {
+    let mut h = Harness::new();
+    let deco = Rgba([12, 34, 56, 255]);
+    h.app.edit(|img| doc::put(img, 0, 0, deco));
+    for _ in 0..5 {
+      h.app.step(1);
+    }
+    assert_eq!(h.px(0, 0), deco);
+    let saved = doc::decode_png(&doc::encode_png(&h.app.img).unwrap()).unwrap();
+    assert_eq!(*saved.get_pixel(0, 0), deco);
+  }
+
+  #[test]
+  fn edits_while_not_live_wait_for_compile() {
+    let mut h = Harness::new();
+    h.app.live = false;
+    h.app.edit(|img| doc::put(img, 1, 1, doc::px_of(Resel::XOR)));
+    h.frame(vec![]);
+    assert!(h.app.stale());
+    h.app.step(1);
+    assert_eq!(h.px(1, 1), doc::px_of(Resel::XOR), "stale circuit must not overwrite the edit");
+    h.app.compile();
+    assert!(!h.app.stale());
+  }
+
+  #[test]
+  #[ignore = "timing; run with --release --ignored --nocapture"]
+  fn bench_compile_logo() {
+    let img = doc::decode_png(EXAMPLES[1].1).unwrap();
+    let t = std::time::Instant::now();
+    let mut rc = sim::compile(&img);
+    let c = t.elapsed();
+    let t = std::time::Instant::now();
+    for _ in 0..100 {
+      rc.iterate();
+    }
+    eprintln!("logo {:?}: compile {c:?}, 100 steps {:?}", img.dimensions(), t.elapsed());
+  }
+
+  #[test]
+  fn settings_roundtrip() {
+    let mut h = Harness::new();
+    h.app.live = false;
+    h.app.speed = 42.0;
+    h.app.show_wrap = true;
+    let s = h.app.settings_string();
+    let mut other = EditorApp::with_storage(None);
+    other.load_settings(&s);
+    assert!(!other.live && other.show_wrap);
+    assert_eq!(other.speed, 42.0);
+  }
+
+  #[test]
+  fn examples_all_load() {
+    let mut h = Harness::new();
+    for (i, (name, _)) in EXAMPLES.iter().enumerate() {
+      h.app.load_example(i);
+      assert_eq!(h.app.name, *name);
+      h.frame(vec![]);
+    }
+  }
 }

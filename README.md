@@ -41,6 +41,21 @@ cd reso
 cargo run --release -- --input reso_logo.png --output out_ --numiter 16 --verbose
 ```
 
+## Editor
+
+`crates/reso-editor` is a pixel-art editor for Reso circuits: draw, select regions and wire groups, and run the simulation live. It runs natively or in the browser:
+
+```sh
+# Native
+cargo run -p reso-editor --release
+
+# In the browser (needs `rustup target add wasm32-unknown-unknown` and `cargo install trunk`)
+cd crates/reso-editor && trunk serve --release
+# then open http://127.0.0.1:8080
+```
+
+Press **Help** in the editor for tools and shortcuts. Your work autosaves locally; use File → Save PNG to keep a file.
+
 ## Circuit execution
 
 *A brief description of how programs run:* **Wires** push their signals through **input nodes**. There are three different colors of wire (orange, sapphire, and lime). Input nodes pass these signals to **logic nodes** and **output nodes**. Logic nodes are used to calculate the 'AND' or 'XOR' of every input signal, and push these on to **output nodes**. The output nodes act as one big *OR* gate, pushing the new signals out to wires.

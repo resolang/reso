@@ -8,6 +8,7 @@ mod doc;
 mod history;
 mod io;
 mod sim;
+mod theme;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {

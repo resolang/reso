@@ -9,6 +9,7 @@ use crate::doc::{self, Px, WireColor, EMPTY};
 use crate::history::History;
 use crate::io::{self, Inbox};
 use crate::sim::{self, Selection, Stats};
+use crate::theme::{self, Backdrop, Edge, Icon};
 
 const KEY_DOC: &str = "reso-editor/doc";
 const KEY_NAME: &str = "reso-editor/name";
@@ -48,14 +49,14 @@ impl Tool {
 
   fn label(self) -> &'static str {
     match self {
-      Tool::Pencil => "✏ Pencil",
-      Tool::Line => "╱ Line",
-      Tool::Rect => "▭ Rect",
-      Tool::Fill => "🪣 Fill",
-      Tool::Eyedropper => "💧 Pick",
-      Tool::Select => "⬚ Select",
-      Tool::Region => "◎ Region",
-      Tool::Pan => "✋ Pan",
+      Tool::Pencil => "Pencil",
+      Tool::Line => "Line",
+      Tool::Rect => "Rect",
+      Tool::Fill => "Fill",
+      Tool::Eyedropper => "Pick",
+      Tool::Select => "Select",
+      Tool::Region => "Region",
+      Tool::Pan => "Pan",
     }
   }
 
@@ -157,6 +158,7 @@ pub struct EditorApp {
   inbox: Inbox,
   message: String,
   saved_gen: u64,
+  themed: bool,
 }
 
 impl EditorApp {
@@ -209,6 +211,7 @@ impl EditorApp {
       inbox: Inbox::default(),
       message: String::new(),
       saved_gen: 0,
+      themed: false,
     };
 
     let restored = storage.and_then(|s| {
@@ -614,14 +617,19 @@ impl EditorApp {
 
   fn menu_bar(&mut self, ui: &mut egui::Ui) {
     egui::MenuBar::new().ui(ui, |ui| {
+      let (rect, _) = ui.allocate_exact_size(Vec2::new(54.0, 22.0), Sense::hover());
+      let font = egui::FontId::new(19.0, egui::FontFamily::Name(theme::HEAVY.into()));
+      theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, "Reso", font, theme::c::TEXT_WEAK);
       ui.menu_button("File", |ui| {
         if ui.button("New…").clicked() {
           self.new_dialog = Some(self.img.dimensions());
         }
-        if ui.button("Open PNG…  (⌘O)").clicked() {
+        let ctx = ui.ctx().clone();
+        let sc = |k: &str| shortcut(&ctx, k);
+        if ui.add(egui::Button::new("Open PNG…").shortcut_text(sc("O"))).clicked() {
           io::open_png(self.inbox.clone(), ui.ctx().clone());
         }
-        if ui.button("Save PNG  (⌘S)").clicked() {
+        if ui.add(egui::Button::new("Save PNG").shortcut_text(sc("S"))).clicked() {
           self.save_png();
         }
         if ui.button("Export GIF…").clicked() {
@@ -637,27 +645,29 @@ impl EditorApp {
         });
       });
       ui.menu_button("Edit", |ui| {
-        if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo  (⌘Z)")).clicked() {
+        let ctx = ui.ctx().clone();
+        let sc = |k: &str| shortcut(&ctx, k);
+        if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo").shortcut_text(sc("Z"))).clicked() {
           self.undo();
         }
-        if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo  (⇧⌘Z)")).clicked() {
+        if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo").shortcut_text(sc("Shift+Z"))).clicked() {
           self.redo();
         }
         ui.separator();
         let has_sel = self.sel_rect.is_some();
-        if ui.add_enabled(has_sel, egui::Button::new("Copy  (⌘C)")).clicked() {
+        if ui.add_enabled(has_sel, egui::Button::new("Copy").shortcut_text(sc("C"))).clicked() {
           self.copy();
         }
-        if ui.add_enabled(has_sel, egui::Button::new("Cut  (⌘X)")).clicked() {
+        if ui.add_enabled(has_sel, egui::Button::new("Cut").shortcut_text(sc("X"))).clicked() {
           self.cut();
         }
-        if ui.add_enabled(self.clipboard.is_some(), egui::Button::new("Paste  (⌘V)")).clicked() {
+        if ui.add_enabled(self.clipboard.is_some(), egui::Button::new("Paste").shortcut_text(sc("V"))).clicked() {
           self.start_paste();
         }
-        if ui.add_enabled(has_sel, egui::Button::new("Delete  (⌫)")).clicked() {
+        if ui.add_enabled(has_sel, egui::Button::new("Delete").shortcut_text("Del")).clicked() {
           self.delete_selection();
         }
-        if ui.button("Select all  (⌘A)").clicked() {
+        if ui.add(egui::Button::new("Select all").shortcut_text(sc("A"))).clicked() {
           let (w, h) = self.img.dimensions();
           self.tool = Tool::Select;
           self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
@@ -666,7 +676,7 @@ impl EditorApp {
       ui.menu_button("Board", |ui| {
         ui.label("Shift (wraps around the torus):");
         ui.horizontal(|ui| {
-          for (label, dx, dy) in [("←", -1, 0), ("→", 1, 0), ("↑", 0, -1), ("↓", 0, 1)] {
+          for (label, dx, dy) in [("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)] {
             if ui.button(label).on_hover_text("Shift+arrow key").clicked() {
               self.transform(|img| doc::shift(img, dx, dy));
             }
@@ -695,30 +705,29 @@ impl EditorApp {
 
   fn run_bar(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-      let play = if self.running { "⏸ Pause" } else { "▶ Play" };
-      if ui.button(play).on_hover_text("Space").clicked() {
+      let (play, icon) = if self.running { ("Pause", Icon::Pause) } else { ("Play", Icon::Play) };
+      if theme::button(ui, icon, play, self.running, true).on_hover_text("Space").clicked() {
         self.toggle_run();
       }
-      if ui.button("⏭ Step").on_hover_text(".").clicked() {
+      if theme::button(ui, Icon::Step, "Step", false, true).on_hover_text(".").clicked() {
         self.running = false;
         self.step(1);
       }
-      if ui
-        .add_enabled(self.run_start.is_some(), egui::Button::new("⏮ Reset"))
+      if theme::button(ui, Icon::Reset, "Reset", false, self.run_start.is_some())
         .on_hover_text("Back to the image as it was when the run started")
         .clicked()
       {
         self.reset();
       }
       ui.separator();
-      ui.label("Speed");
-      ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(" steps/s"));
+      let label = ui.label("Speed");
+      ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(" steps/s"))
+        .labelled_by(label.id);
       ui.separator();
       ui.checkbox(&mut self.live, "Live compile")
         .on_hover_text("Recompile after every edit. When off, edits wait for Compile or Reset.");
       let stale = self.stale();
-      if ui
-        .add_enabled(stale, egui::Button::new(if stale { "⚙ Compile*" } else { "⚙ Compile" }))
+      if theme::button(ui, Icon::None, if stale { "Compile*" } else { "Compile" }, false, stale)
         .on_hover_text("Recompile the circuit from the image")
         .clicked()
       {
@@ -726,17 +735,19 @@ impl EditorApp {
       }
       ui.separator();
       if self.run_start.is_some() {
-        ui.label(format!("step {}", self.steps));
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(110.0, 24.0), Sense::hover());
+        let font = egui::FontId::new(15.0, egui::FontFamily::Name(theme::BOLD.into()));
+        theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, &format!("step {}", self.steps), font, theme::c::TEXT_WEAK);
       }
     });
   }
 
   fn side_panel(&mut self, ui: &mut egui::Ui) {
-    ui.heading("Tools");
-    egui::Grid::new("tools").num_columns(2).show(ui, |ui| {
+    theme::heading(ui, "Tools");
+    let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+    egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = ui
-          .selectable_label(self.tool == tool, tool.label())
+        let r = theme::button_wide(ui, tool.label(), col_w, self.tool == tool)
           .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()));
         if r.clicked() {
           self.tool = tool;
@@ -753,15 +764,15 @@ impl EditorApp {
     }
 
     ui.separator();
-    ui.heading("Colors");
+    theme::heading(ui, "Colors");
     ui.horizontal(|ui| {
       color_chip(ui, self.primary, 28.0).on_hover_text("Primary (left click)");
       color_chip(ui, self.secondary, 20.0).on_hover_text("Secondary (right click)");
-      if ui.small_button("⇄").on_hover_text("Swap (X)").clicked() {
+      if ui.small_button("Swap").on_hover_text("Swap (X)").clicked() {
         std::mem::swap(&mut self.primary, &mut self.secondary);
       }
-      ui.label(px_name(self.primary));
     });
+    ui.small(px_name(self.primary));
     ui.add_space(4.0);
     for (i, resel) in reso::resel::PALETTE_RESEL.into_iter().enumerate() {
       let px = doc::px_of(resel);
@@ -788,7 +799,7 @@ impl EditorApp {
     ui.small("Colors outside the palette are decoration: they don't take part in the circuit, and are kept when you save.");
 
     ui.separator();
-    ui.heading("Selection");
+    theme::heading(ui, "Selection");
     if let Some(sel) = self.region_sel.clone() {
       ui.label(sel.describe());
       ui.small(format!("{} adjacent region(s)", sel.adjacent));
@@ -815,7 +826,7 @@ impl EditorApp {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
       ui.label(format!("Rectangle {}x{} at ({x0}, {y0})", x1 - x0 + 1, y1 - y0 + 1));
     } else {
-      ui.small("Nothing selected. Use ◎ Region (G) to inspect circuit regions.");
+      ui.small("Nothing selected. Use the Region tool (G) to inspect circuit regions.");
     }
   }
 
@@ -975,7 +986,8 @@ impl EditorApp {
     }
 
     // Draw
-    painter.rect_filled(area, 0.0, Color32::from_gray(40));
+    painter.add(theme::vgradient(area, 0.0, theme::c::CANVAS));
+    painter.add(egui::epaint::Shadow { offset: [0, 6], blur: 24, spread: 2, color: Color32::from_black_alpha(140) }.as_shape(img_rect, 0));
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let tex = self.texture.as_ref().unwrap().id();
     if self.show_wrap {
@@ -1197,16 +1209,30 @@ impl EditorApp {
   /// One frame of the whole UI. (Separate from `eframe::App::ui`, so tests can drive it.)
   fn show(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    if !self.themed {
+      theme::install(&ctx);
+      self.themed = true;
+    }
     self.handle_dropped_files(&ctx);
     self.handle_shortcuts(&ctx);
 
-    egui::Panel::top("menu").show(ui, |ui| {
+    egui::Panel::top("menu").frame(theme::bare_frame(8, 5)).show(ui, |ui| {
+      let bg = Backdrop::begin(ui);
       self.menu_bar(ui);
+      ui.add_space(3.0);
       self.run_bar(ui);
+      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c::BAR, Some(Edge::Bottom));
     });
-    egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-    egui::Panel::left("side").resizable(false).show(ui, |ui| {
+    egui::Panel::bottom("status").frame(theme::bare_frame(8, 4)).show(ui, |ui| {
+      let bg = Backdrop::begin(ui);
+      self.status_bar(ui);
+      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 4.0)), theme::c::STATUS, Some(Edge::Top));
+    });
+    egui::Panel::left("side").resizable(false).exact_size(232.0).frame(theme::bare_frame(10, 8)).show(ui, |ui| {
+      let bg = Backdrop::begin(ui);
+      let full = ui.max_rect().expand2(Vec2::new(10.0, 8.0));
       egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+      bg.finish(full, theme::c::PANEL, Some(Edge::Right));
     });
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
     self.dialogs(&ctx);
@@ -1233,7 +1259,7 @@ Tools: B pencil, L line, R rect, F fill, I pick, M select, G region, H pan.
 Colors: 1–0 pick the palette, X swaps primary/secondary. Right click draws with secondary.
 Run: Space play/pause, . single step. Reset returns to the image when the run started.
 Board: Shift+arrows shift the board around the torus.
-Edit: ⌘Z / ⇧⌘Z undo/redo, ⌘C/⌘X/⌘V, ⌫ delete, ⌘A select all, Esc deselect.
+Edit: Cmd/Ctrl+Z undo, Cmd/Ctrl+Shift+Z redo, Cmd/Ctrl+C/X/V, Delete, Cmd/Ctrl+A select all, Esc deselect.
 View: scroll to pan, pinch or ctrl+scroll to zoom, middle-drag to pan.
 
 Live compile recompiles after every edit. With it off, the running circuit keeps its \
@@ -1241,6 +1267,12 @@ old shape (only wire pixels still of their old color are updated) until you Comp
 Shift and resize always recompile.
 
 Files: open/save PNG, or drop a PNG on the window. Your work is autosaved locally.";
+
+/// "Cmd+K" on macOS, "Ctrl+K" elsewhere (bundled fonts have no ⌘ glyph)
+fn shortcut(ctx: &egui::Context, key: &str) -> String {
+  let cmd = if ctx.os() == egui::os::OperatingSystem::Mac { "Cmd" } else { "Ctrl" };
+  format!("{cmd}+{key}")
+}
 
 fn color_image(img: &RgbaImage) -> egui::ColorImage {
   egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
@@ -1504,6 +1536,46 @@ mod tests {
       rc.iterate();
     }
     eprintln!("logo {:?}: compile {c:?}, 100 steps {:?}", img.dimensions(), t.elapsed());
+  }
+
+  /// Render the whole editor offscreen to a PNG, to look at the theme:
+  /// RESO_SCREENSHOT=/tmp/shot.png cargo test -p reso-editor screenshot -- --ignored
+  #[test]
+  #[ignore = "needs a GPU adapter; writes a PNG to $RESO_SCREENSHOT"]
+  fn screenshot() {
+    let path = std::env::var("RESO_SCREENSHOT").expect("set RESO_SCREENSHOT");
+    let mut app = EditorApp::with_storage(None);
+    app.tool = Tool::Region;
+    let mut harness = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), app);
+    harness.run_steps(4);
+    harness.state_mut().region_anchor = Some((1, 1));
+    harness.state_mut().refresh_region_selection();
+    for _ in 0..6 {
+      harness.state_mut().step(1);
+    }
+    harness.state_mut().run_start = Some(doc::blank(1, 1));
+    harness.run_steps(4);
+    harness.render().expect("render").save(&path).expect("save");
+  }
+
+  /// Only bundled fonts are installed, and they have no symbol glyphs:
+  /// UI text must stay within ASCII plus a few characters Nunito has.
+  #[test]
+  fn ui_text_uses_only_bundled_glyphs() {
+    const ALLOWED: &[char] = &['×', '–', '…'];
+    for (file, src) in [("app.rs", include_str!("app.rs")), ("theme.rs", include_str!("theme.rs"))] {
+      for (n, line) in src.lines().enumerate() {
+        let code = line.trim_start();
+        if code.starts_with("//") || code.contains("ALLOWED") {
+          continue;
+        }
+        if let Some(ch) = code.chars().find(|c| !c.is_ascii() && !ALLOWED.contains(c)) {
+          panic!("{file}:{}: {ch:?} has no glyph in the bundled fonts", n + 1);
+        }
+      }
+    }
   }
 
   #[test]

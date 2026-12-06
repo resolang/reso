@@ -183,6 +183,7 @@ for (x,y) in (width, height):
 | `history.rs` | Undo/redo as whole-image snapshots, capped by count and bytes. |
 | `sim.rs` | Compile the image with the engine, write wire state back into pixels, region/wire-group selection, stats. |
 | `io.rs` | Open/save: `rfd` dialogs natively, file picker + download on the web. |
+| `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), light "web 2.0" visuals, top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px light shadow), vector run icons. |
 | `app.rs` | The UI: panels, canvas, tools, shortcuts, run loop, autosave. `EditorApp::show` is one frame; tests drive it headlessly with synthetic input. |
 
 Key rules:
@@ -191,4 +192,5 @@ Key rules:
 - **State lives in the pixels.** After simulation steps, `sim::write_state` recolors each wire region's pixels on/off, but only pixels that are still a wire of that region's color. So a stale circuit (live compile off) never overwrites an edit.
 - **Two generation counters.** `img_gen` changes with any pixel change (re-upload the texture); `edit_gen` changes with user edits (the circuit may be stale). Live compile recompiles when `edit_gen` moves; shift and resize always recompile.
 - **Runs.** The first Play or Step snapshots the image (`run_start`); Reset restores it and recompiles. Loading another document ends the run.
+- **Glyphs.** Only bundled fonts exist, and they have no symbol glyphs, so UI strings stay ASCII (plus × – …); a test enforces it, and icons are painted as shapes. `screenshot` (ignored test) renders the whole UI offscreen to `$RESO_SCREENSHOT` with egui_kittest.
 - **Autosave.** eframe persistence: the PNG (base64) and a few settings, every 5 s, to localStorage on the web or the app's storage directory natively.

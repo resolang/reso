@@ -8,8 +8,9 @@
 //! 
 //! Example:
 //! 
-//! ```rust
-//! let reselboard = image_to_reselboard(
+//! ```no_run
+//! # use reso::reselboard::*;
+//! let reselboard = ReselBoard::from(
 //!   load_image_from_filename("some_file.png").unwrap()
 //! );
 //! 
@@ -31,7 +32,7 @@ TODOs:
 */
 
 use crate::resel::{Resel};
-use image::{Rgba, DynamicImage, GenericImageView};
+use image::{DynamicImage, GenericImageView};
 
 /// Utility over Vec<Vec<Resel>>, i.e. grid of Resel
 #[derive(Clone, Debug)]
@@ -211,6 +212,7 @@ pub fn get_neighbors(
 #[cfg(test)]
 mod reselboard_tests {
   use super::*;
+  use image::Rgba;
   use std::collections::HashSet;
 
   #[test]

@@ -28,7 +28,9 @@
 //! 
 //! Example:
 //! 
-//! ```rust
+//! ```
+//! # use reso::Resel;
+//! # use image::Rgba;
 //! // Convert to a Resel
 //! let (r, g, b) = (  0, 255, 128);
 //! let rgba = Rgba([r, g, b, 255]);

@@ -50,7 +50,6 @@
 //! - Then, ResoCircuit
 
 use crate::resel::{Resel};
-use crate::reselboard::{ReselBoard};
 use crate::regionmap::{RegionMap};
 
 /// IncidenceMap holds mapping of incident dense-region indices,
@@ -142,6 +141,7 @@ impl From<&RegionMap> for IncidenceMap {
 mod reselboard_tests {
 
   use super::*;
+  use crate::reselboard::ReselBoard;
   use crate::reselboard::{
     load_image_from_filename,
   };

@@ -5,28 +5,10 @@
 use clap::{Parser};
 
 
-mod resel;
-#[allow(dead_code)]
-mod reselboard;
-#[allow(unused_parens)]
-mod regionmap;
-mod incidencemap;
-mod wiregroup;
-#[allow(unused_parens)]
-mod resocircuit;
-mod animate;
+use std::time::{SystemTime, SystemTimeError, Duration};
 
-use image::{DynamicImage};
-use std::time::{SystemTime, UNIX_EPOCH, SystemTimeError, Duration};
-
-//use resel::{Resel};
-use reselboard::{
-  ReselBoard,
-  load_image_from_filename_string,
-};
-//use regionmap::{RegionMap};
-use resocircuit::{ResoCircuit};
-use animate::{GifOptions, GifRecorder};
+use reso::reselboard::{ReselBoard, load_image_from_filename_string};
+use reso::{ResoCircuit, GifOptions, GifRecorder};
 
 /// Reso: simulate pixel-art logic circuits
 #[derive(Parser, Debug)]
@@ -120,13 +102,13 @@ pub fn main() {
     }
 
     if args.output.is_some() {
-      rc.get_image().unwrap().save(
-        format!(
-          "{}{}.png",
-          args.output.as_ref().unwrap_or(&String::from("output_")),
-          tt_interpolated
-        )
+      let filename = format!(
+        "{}{}.png",
+        args.output.as_ref().unwrap_or(&String::from("output_")),
+        tt_interpolated
       );
+      rc.get_image().unwrap().save(&filename)
+        .unwrap_or_else(|e| panic!("Could not save {}: {}", filename, e));
     }   
   }
 

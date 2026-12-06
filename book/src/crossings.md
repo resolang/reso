@@ -73,6 +73,6 @@ Use different colors, or a bigger crossing like the `+`-shape at the top of this
 
 ## See it run
 
-`src/testing/demo_all_features.png`, simulated with `reso --gif`: a 3-phase ring drives a half adder, and the results cross a wide crossing.
+`crates/reso/src/testing/demo_all_features.png`, simulated with `reso --gif`: a 3-phase ring drives a half adder, and the results cross a wide crossing.
 
 ![Animated demo of every Reso feature](./images/demo.gif)

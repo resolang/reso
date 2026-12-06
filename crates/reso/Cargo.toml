@@ -1,0 +1,13 @@
+[package]
+name          = "reso"
+description   = "Reso: A visual pixel-art logic-circuit design language (engine library)"
+keywords      = ["utility", "mathematics", "simulation", "circuit"]
+readme        = "../../README.md"
+version.workspace      = true
+authors.workspace      = true
+edition.workspace      = true
+license-file           = "../../LICENSE"
+repository.workspace   = true
+
+[dependencies]
+image = { workspace = true }

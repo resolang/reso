@@ -1,24 +1,18 @@
-[package]
-name          = "reso"
+[workspace]
+resolver = "2"
+members  = ["crates/reso", "crates/reso-cli", "crates/reso-editor"]
+default-members = ["crates/reso", "crates/reso-cli"]
+
+[workspace.package]
 version       = "2.0.0"
 authors       = ["Lynn Pepin <reso@lynndotpy.xyz>"]
 edition       = "2021"
 license-file  = "LICENSE"
-description   = "Reso: A visual pixel-art logic-circuit design language"
 repository    = "https://github.com/resolang/reso"
-keywords      = ["utility", "mathematics", "simulation", "circuit"]
 
-[package.metadata.wix]
-upgrade-guid = "069EAA17-A237-4E8E-A39D-BAF1BB4E6733"
-path-guid = "F1A4C02A-BD92-4450-B1B4-FAA01D8B0648"
-license = false
-eula = false
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
-[dependencies]
-clap = { version = "4.4.11", features = ["derive"] }
-image = "0.24.5"
+[workspace.dependencies]
+reso  = { path = "crates/reso", version = "2.0.0" }
+image = { version = "0.24.5", default-features = false, features = ["png", "gif"] }
 
 # Enable a small amount of optimization in debug mode
 [profile.dev]

@@ -10,11 +10,11 @@ Reso is a visual circuit design language, meant to let anybody who can draw pixe
 
 # Installation and usage
 
-Reso is on [crates.io](https://crates.io/crates/reso) and can be installed with `cargo`:
+Reso is on [crates.io](https://crates.io/crates/reso-cli) and can be installed with `cargo`:
 
 ```sh
 # Compile Reso from source
-cargo install reso
+cargo install reso-cli
 
 # Run 16 simulation steps on `reso_logo.png`, outputting to `out_xx.png`.
 reso --input reso_logo.png --output out_ --numiter 16 --verbose
@@ -24,10 +24,10 @@ To save the simulation as a looping animated GIF instead of (or as well as) PNG 
 
 ```sh
 # 12 steps, each pixel scaled up 16x, 300ms per frame
-reso --input src/testing/demo_all_features.png --numiter 12 --gif demo.gif --gif-scale 16 --gif-delay 300
+reso --input crates/reso/src/testing/demo_all_features.png --numiter 12 --gif demo.gif --gif-scale 16 --gif-delay 300
 ```
 
-`src/testing/demo_all_features.png` is a small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
+`crates/reso/src/testing/demo_all_features.png` is a small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
 
 Alternatively, you can clone Reso [from GitHub](https://github.com/resolang/reso) or [from GitLab](https://gitlab.com/resolang/reso/):
 

@@ -1,7 +1,8 @@
 //! animate.rs: Record a simulation as an animated GIF.
 //!
 //! Example:
-//! ```rust
+//! ```no_run
+//! # use reso::*;
 //! let mut rc = ResoCircuit::from(ReselBoard::from(
 //!   load_image_from_filename("./src/testing/demo_all_features.png").unwrap()
 //! ));

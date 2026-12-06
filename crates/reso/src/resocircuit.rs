@@ -1,7 +1,8 @@
 //! resocircuit.rs: Executable Reso circuits.
 //! 
 //! Example:
-//! ```rust
+//! ```no_run
+//! # use reso::*;
 //! let mut rc = ResoCircuit::from(
 //!   ReselBoard::from(
 //!     load_image_from_filename(
@@ -18,11 +19,7 @@
 use image::{DynamicImage, Rgba, GenericImage};
 
 use crate::resel::{Resel};
-use crate::reselboard::{
-  ReselBoard,
-  load_image_from_filename,
-  load_image_from_filename_string
-};
+use crate::reselboard::ReselBoard;
 use crate::regionmap::{RegionMap};
 use crate::incidencemap::{IncidenceMap};
 use crate::wiregroup::{WireGroups};
@@ -307,7 +304,7 @@ impl ResoCircuit{
 
 #[cfg(test)]
 mod resocircuit_tests {
-  use crate::reselboard::load_image_from_filename_string;
+  use crate::reselboard::{load_image_from_filename, load_image_from_filename_string};
 
 use super::*;
 
@@ -468,7 +465,7 @@ use super::*;
     let mut rc = ResoCircuit::from(
       ReselBoard::from(
         load_image_from_filename(
-          "./reso_logo.png"
+          "../../reso_logo.png"
         ).unwrap()
       )
     );

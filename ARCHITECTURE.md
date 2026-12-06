@@ -3,7 +3,15 @@ ARCHITECTURE and RESO CONCEPTS
 
 You don't need to know any of this unless you are working on the code! If you are, you might benefit from the below.
 
-Each module builds on the one before it. Imports confirm this chain:
+The repo is a Cargo workspace:
+
+| Crate | Path | What |
+| ----- | ---- | ---- |
+| `reso` | `crates/reso` | The engine, as a library. No CLI deps; builds for wasm. Modules below. |
+| `reso-cli` | `crates/reso-cli` | The `reso` command-line binary (`main.rs`). |
+| `reso-editor` | `crates/reso-editor` | Pixel-art editor (egui/eframe), native and web. See "Editor" below. |
+
+Within the engine, each module builds on the one before it. Imports confirm this chain:
 
 ```mermaid
 graph LR;
@@ -27,7 +35,7 @@ Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel
 | WireGroups | Wires soldered together | `wiregroup.rs` | Groups of wire regions linked by *wire crossings* (v2). Every wire in a group shares one state. See "Wire crossings" below. |
 | ResoCircuit | A logic graph | `resocircuit.rs` | The executable logic graph. Owns the `ReselBoard`, `RegionMap`, `IncidenceMap`, `WireGroups`, and the per-iteration state. |
 | GifRecorder | Screen recorder | `animate.rs` | Writes a `ResoCircuit`'s image as GIF frames (exact palette, optional nearest-neighbor upscale, loops forever). `simulate_to_gif()` runs a whole simulation into a GIF. |
-| `main.rs` | | `main.rs` | `clap` CLI. Compiles the input image, calls `iterate()` + `update_pixels()` `numiter` times, and saves each frame as a PNG (`--output`) and/or an animated GIF (`--gif`). |
+| `main.rs` | | `reso-cli/src/main.rs` | `clap` CLI. Compiles the input image, calls `iterate()` + `update_pixels()` `numiter` times, and saves each frame as a PNG (`--output`) and/or an animated GIF (`--gif`). |
 
 Reso is a toy for simulating logic circuits defined by pixel art. It does so by compiling regions of pixels into their corresponding logical elements, and compiling a logic graph from adjacent regions of pixels. The major inspiration is Minecraft's redstone and esolangs like Piet.
 

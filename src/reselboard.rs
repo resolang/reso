@@ -114,6 +114,23 @@ pub fn vecvecresel_to_image(board: &Vec<Vec<Resel>>) -> DynamicImage {
 }
 */
 
+/// Instantiate a ReselBoard from ascii rows, e.g. `["OO+OO", "..=.."]`.
+/// Each string is one row (y); each char is one resel (x).
+/// Uses the ascii palette of `Resel::from(&str)`; unknown chars (e.g. `.`) are Empty.
+/// Rows must all be the same length.
+pub fn ascii_to_reselboard(rows: &[&str]) -> ReselBoard {
+  let height = rows.len();
+  let width = rows[0].chars().count();
+  let mut board = vec![vec![Resel::Empty; height]; width];
+  for (y, row) in rows.iter().enumerate() {
+    assert_eq!(row.chars().count(), width, "ascii rows must be the same length");
+    for (x, c) in row.chars().enumerate() {
+      board[x][y] = Resel::from(c.to_string().as_str());
+    }
+  }
+  vecvecresel_to_reselboard(board)
+}
+
 impl From<DynamicImage> for ReselBoard {
   fn from(image: DynamicImage) -> Self {
     image_to_reselboard(image)

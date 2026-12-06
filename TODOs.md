@@ -24,11 +24,13 @@ For example, this makes for two separate orange wires, one running vertically an
 
 ```
   O
-  O
-OO+OO
-  O
+  +
+O+++O
+  +
   O
 ```
+
+(Note: `OO+OO` with `O` directly above and below the `+` does *not* work for same-color wires; the `O`s touch diagonally at the corners of the `+`, so they're already one 8-connected region.)
 
 This new crossing feature also allows different colors to cross eachother, such as
 
@@ -40,7 +42,13 @@ SS+SS
   O
 ```
 
-This works by updating the RegionMapper algorithm to handle a new case for wires. Wire resels adjacent to input resels will look for orthogonal wires up to 255 resels orthogonally, provided (1) there is an uninterrupted span of input resels in that direction, and (2) no output node is connected to the input node.
+Wire resels adjacent to input resels will look for orthogonal wires up to 255 resels orthogonally, provided (1) there is an uninterrupted span of input resels in that direction, and (2) no output or logic node is connected to the input region.
+
+**Status: implemented** in `src/wiregroup.rs` (wire groups via union-find; regions are unchanged, and linked wires share state in `ResoCircuit`). Rules are documented in ARCHITECTURE.md ("Wire crossings") and `book/src/crossings.md`. Decided: straight lines only; any colors link; span limit `MAX_CROSSING_SPAN = 255`; torus wraps; mixed on/off group starts on.
+
+Remaining before 2.0.0:
+- Version bump to 2.0.0
+- Example images for the book / site
 
 For example, these five orange wires cross over these input resels.
 

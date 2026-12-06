@@ -8,9 +8,10 @@ Each module builds on the one before it. Imports confirm this chain:
 ```mermaid
 graph LR;
   resel.rs-->reselboard.rs-->regionmap.rs-->incidencemap.rs-->resocircuit.rs-->main.rs
+  regionmap.rs-->wiregroup.rs-->resocircuit.rs
 ```
 
-Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel`, `ReselBoard`, `RegionMap` and `IncidenceMap`; `regionmap.rs` uses `get_neighbors` from `reselboard.rs`), and almost everything uses `Resel`.
+Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel`, `ReselBoard`, `RegionMap`, `IncidenceMap` and `WireGroups`; `regionmap.rs` uses `get_neighbors` from `reselboard.rs`), and almost everything uses `Resel`.
 
 
 # Core ideas
@@ -22,7 +23,8 @@ Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel
 | RegionMap  | Select-by-color; nodes in a graph | `regionmap.rs` | Identifies the regions (nodes) in a Resel circuit. |
 | Node / Region | Node in a graph | | Contiguous regions of resels form the logic circuit elements. |
 | IncidenceMap | Edges in a graph | `incidencemap.rs` | Circuits are graphs, and an incidence map is like an adjacency map, but it fits this use case better. It is stored per element class (e.g. `input_inc_wires`, `wire_inc_outputs`) using *dense indices* (see below). |
-| ResoCircuit | A logic graph | `resocircuit.rs` | The executable logic graph. Owns the `ReselBoard`, `RegionMap`, `IncidenceMap`, and the per-iteration state. |
+| WireGroups | Wires soldered together | `wiregroup.rs` | Groups of wire regions linked by *wire crossings* (v2). Every wire in a group shares one state. See "Wire crossings" below. |
+| ResoCircuit | A logic graph | `resocircuit.rs` | The executable logic graph. Owns the `ReselBoard`, `RegionMap`, `IncidenceMap`, `WireGroups`, and the per-iteration state. |
 | `main.rs` | | `main.rs` | `clap` CLI. Compiles the input image, calls `iterate()` + `update_pixels()` `numiter` times, and saves each frame as a PNG. |
 
 Reso is a toy for simulating logic circuits defined by pixel art. It does so by compiling regions of pixels into their corresponding logical elements, and compiling a logic graph from adjacent regions of pixels. The major inspiration is Minecraft's redstone and esolangs like Piet.
@@ -36,7 +38,7 @@ In each iteration,
 2. **Input collect wire states:** Input nodes collect the state of all adjacent wire nodes into a boolean vector, i.e. $\{0,1\}^*$.
 3. **Logic nodes hold one bool:** The two logic nodes (`AND` and `XOR`) calculate a single boolean from the vector held by each adjacent input node (AND or XOR across that input's wires). If a logic node touches several input nodes, the per-input results are OR-ed together. (This is what `ResoCircuit::iterate` does; note an input with no adjacent wires is an empty AND, which is `true`.)
 4. **Outputs OR over adjacent input, logic nodes:** The output nodes calculate the logical OR of all the bits stored in all adjacent input and logic nodes. An input node connected directly to an output node is equivalent to an "OR" gate.
-5. **Wires updated at the end of each loop:** At the end of each simulation loop, the wires are updated with the values from adjacent output nodes (OR over all adjacent outputs; a wire with no adjacent output goes to off). The state of the input, logic, and output nodes are temporary and are only used when calculating the iteration; `ResoCircuit` pre-allocates and resets those buffers each step.
+5. **Wires updated at the end of each loop:** At the end of each simulation loop, the wires are updated with the values from adjacent output nodes (OR over all adjacent outputs; a wire with no adjacent output goes to off). Then every wire in a wire group takes the OR over its whole group (see "Wire crossings" below). The state of the input, logic, and output nodes are temporary and are only used when calculating the iteration; `ResoCircuit` pre-allocates and resets those buffers each step.
 
 Images are only touched by `update_pixels()`, which recolors each wire region to its on/off palette color. `iterate()` does not modify the image.
 
@@ -54,12 +56,50 @@ In this implementation, the logic graph of a Reso circuit is compiled from 2D  b
   - This data is stored in `RegionMap::xy_to_region[x][y] -> i` and `RegionMap::region_to_xys[i] -> [(x,y), ...]`, plus `region_to_resel[i]` for each region's class.
   - Each region represents a node. See `regionmap.rs` for more info.
 4. Adjacency between regions is calculated to form the logic graph (`IncidenceMap`). Adjacency is always orthogonal, even for wires (`RegionMap::get_adjacent_regions`).
-5. `ResoCircuit::from(ReselBoard)` runs steps 3 and 4, reads the initial state of each wire region from the first resel the region mapper encountered, and allocates the iteration buffers.
+5. Wire regions linked by wire crossings are grouped into `WireGroups` (`wiregroup.rs`). See "Wire crossings" below.
+6. `ResoCircuit::from(ReselBoard)` runs steps 3 to 5, reads the initial state of each wire region from the first resel the region mapper encountered, ORs those states over each wire group, and allocates the iteration buffers.
 
 
 ## Dense indices
 
 Region indices count every region, including empties. For speed, `RegionMap` also keeps one list per class of circuit element: `wire_regions`, `input_regions`, `logic_regions`, `output_regions`. Position in a list is that element's *dense index*; `reverse_dense[region_index]` goes the other way. `IncidenceMap` and `ResoCircuit`'s state vectors are all indexed by dense index, so e.g. `wire_state[wi]` lines up with `wire_regions[wi]`. `incidencemap.rs` has a worked example in its module docs.
+
+
+## Wire crossings
+
+New in v2. A wire can cross a gap through an *isolated* input region, which lets same-color wires cross, and lets a wire change color:
+
+```
+  O
+  +
+O+++O      <- two orange wires: one left-right, one up-down
+  +
+  O
+
+OO+SS      <- orange and sapphire carry one signal
+```
+
+Rules, as implemented in `wiregroup.rs`:
+
+1. An input region is a *crossing* if no output or logic (`AND`/`XOR`) region is adjacent to it. This is checked over the whole input region, not per pixel. (A crossing input still sits in the logic graph, but with nothing to feed, it does nothing.)
+2. From every wire pixel orthogonally adjacent to a crossing, walk in a straight line (left, right, up, or down; never turning) through that crossing's input pixels. If the walk ends on a wire pixel after at most `MAX_CROSSING_SPAN` (255) input pixels, the two wire regions are linked. The wire is the 256th pixel. An empty or other pixel ends the walk with no link.
+3. Any wire color links to any other.
+4. Links are transitive (union-find), so a *wire group* may hold many regions, and they need not be contiguous. An unlinked wire is a group of one.
+5. Walks wrap around the torus, like everything else.
+
+Wire groups do not change regions: `RegionMap` and `IncidenceMap` are as before, and each region keeps its own color when drawn. Instead, `WireGroups` (`wire_to_group[wi]`, `group_to_wires[gi]`, indexed by dense wire index) is applied in `ResoCircuit` at two points: when reading initial wire states, and at the end of each `iterate()`. Each time, every wire in a group is set to the OR over the group. So a group with mixed on/off wires starts on.
+
+One gotcha: wires are 8-connected, so same-color wires that touch diagonally around a single `+` are already one region:
+
+```
+  O
+  O
+OO+OO      <- all one orange region (the O's touch at the corners of the +)
+  O
+  O
+```
+
+Use a wider input region (like the `+`-shape above) to keep them apart.
 
 
 ## Connected-Component Labeling with per-class neighborhood convolutions

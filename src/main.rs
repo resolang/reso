@@ -11,6 +11,7 @@ mod reselboard;
 #[allow(unused_parens)]
 mod regionmap;
 mod incidencemap;
+mod wiregroup;
 #[allow(unused_parens)]
 mod resocircuit;
 

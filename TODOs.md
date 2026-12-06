@@ -1,3 +1,89 @@
+
+
+# New TODOs - Majoe features planned
+
+## v2
+
+Reso v2 has one major new features, **wire crossings**. Wires of same or different colors can cross over one another.
+
+Currently, wires can only cross if they are of different colors by taking advantage of wire diagonal continuity:
+
+```
+  O
+  OS
+SSSOS
+  O
+  O
+```
+
+Wires of the same color incur a time delay by using input-output gates.
+
+With v2, **wires of the same color can cross gaps** using an **input** node (+) not connected to other nodes.
+
+For example, this makes for two separate orange wires, one running vertically and another horizontally:
+
+```
+  O
+  O
+OO+OO
+  O
+  O
+```
+
+This new crossing feature also allows different colors to cross eachother, such as
+
+```
+  O
+  O
+SS+SS
+  O
+  O
+```
+
+This works by updating the RegionMapper algorithm to handle a new case for wires. Wire resels adjacent to input resels will look for orthogonal wires up to 255 resels orthogonally, provided (1) there is an uninterrupted span of input resels in that direction, and (2) no output node is connected to the input node.
+
+For example, these five orange wires cross over these input resels.
+
+```
+  O O O
+  O O O
+  +++++++
+OO+++++++OO
+  +++++++
+OO+++++++OO
+  +++++++
+  O O O
+  O O O
+```
+
+
+
+## Reso GUI
+
+A dedicated pixel-art editor specifically for Reso, which allows compiling and running circuits in browser. An optional live-compile mode will update the internal Reso models as it runs. For example,
+
+- Individual colors can be recolored
+- 
+
+The Reso GUI will also feature a dedicated web app, bringing Reso to the browser.
+
+## New website
+
+A new website for Reso, featuring a logo which can be directly edited, and examples such as adders, calculators, and CPUs
+
+
+## v3
+
+v3 will extend Reso to 3D, with a voxel editor, with intricate 'Minecraft' scale editing as well as largescale voxel editing. Still to be planned.
+
+
+
+## Apps for macOS, iOS, and Linux
+
+
+
+# Old TODOs - Ignore for now
+
 Publishing:
 - resolang.dev
   - custom theme

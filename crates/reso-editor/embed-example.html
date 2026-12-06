@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Embedding the Reso player</title>
+  <style>
+    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; }
+    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.ttf") format("truetype"); font-weight: 800; }
+    body { margin: 0; font-family: "Nunito", sans-serif; color: #2f3842;
+           background: linear-gradient(to bottom, #f8fafc, #e4e9ef) fixed; }
+    main { max-width: 1040px; margin: 0 auto; padding: 32px 24px 48px; }
+    h1 { margin: 0 0 4px; font-weight: 800; font-size: 36px; color: #5d6975; text-shadow: 0 1px 0 rgba(255,255,255,.85); }
+    h2 { margin: 28px 0 8px; font-weight: 800; font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
+         color: #5d6975; text-shadow: 0 1px 0 rgba(255,255,255,.85); }
+    p { margin: 4px 0 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 20px; }
+    figure { margin: 0; }
+    iframe { border: 1px solid #a7b2be; border-radius: 8px; background: #22282f;
+             box-shadow: 0 1px 0 #fff, 0 2px 6px rgba(0,0,0,.12); }
+    figcaption { font-size: 13px; color: #5d6975; margin-top: 6px; }
+    code, pre { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+    pre { background: linear-gradient(to bottom, #ffffff, #eef2f6); border: 1px solid #b8c2cd; border-radius: 8px;
+          padding: 12px 14px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Reso player</h1>
+  <p>A simulator-only view of one circuit, made to embed in a page with an <code>&lt;iframe&gt;</code>.</p>
+
+  <h2>Examples</h2>
+  <div class="row">
+    <figure>
+      <iframe src="index.html" width="420" height="340" title="Reso demo circuit"></iframe>
+      <figcaption>No <code>src</code>: the bundled demo, playing.</figcaption>
+    </figure>
+    <figure>
+      <iframe src="index.html?src=circuits/reso_logo.png&amp;speed=4" width="560" height="340" title="Reso logo"></iframe>
+      <figcaption><code>?src=circuits/reso_logo.png&amp;speed=4</code></figcaption>
+    </figure>
+    <figure>
+      <iframe src="index.html?src=circuits/test_half_adder.png&amp;autoplay=0&amp;controls=0" width="300" height="220" title="Half adder"></iframe>
+      <figcaption><code>autoplay=0&amp;controls=0</code>: click or Space to play.</figcaption>
+    </figure>
+  </div>
+
+  <h2>Embed code</h2>
+<pre>&lt;iframe src="reso-player/?src=my_circuit.png&amp;autoplay=1&amp;speed=8&amp;controls=1"
+        width="480" height="360" style="border:0" title="Reso circuit"&gt;&lt;/iframe&gt;</pre>
+
+  <h2>Options</h2>
+  <p><code>src</code>: the PNG to run (relative, absolute, or <code>data:</code> URL). If it's on another site, that server must allow cross-origin requests (CORS).<br>
+     <code>autoplay</code>: <code>1</code> (default) or <code>0</code>.
+     <code>speed</code>: steps per second (default 8).
+     <code>controls</code>: <code>1</code> (default) or <code>0</code> to hide the bar.</p>
+</main>
+</body>
+</html>

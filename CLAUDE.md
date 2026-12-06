@@ -8,7 +8,7 @@ Reso compiles pixel-art images into logic circuits and simulates them. Cargo wor
 
 - `crates/reso` — engine library (deps: `image` with png+gif only; must keep building for `wasm32-unknown-unknown`, so no clap/fs-only deps).
 - `crates/reso-cli` — the `reso` binary (package `reso-cli`; `cargo install reso-cli`).
-- `crates/reso-editor` — egui/eframe editor, native and web (`trunk`). Not published, not deployed anywhere.
+- `crates/reso-editor` — library + two egui/eframe apps, native and web (`trunk`): `reso-editor` (index.html) and `reso-player` (player.html, embeddable simulator). Not published, not deployed anywhere.
 
 Version 2.0.0 (wire crossings, `wiregroup.rs`). `main` is the release branch; `v2` and `editor` are feature branches.
 
@@ -21,6 +21,7 @@ cargo test <name>               # single test, e.g. `cargo test region`
 cargo run --release -- --input reso_logo.png --output out_ --numiter 16 --verbose
 cargo run -p reso-editor --release                 # editor, native
 (cd crates/reso-editor && trunk serve --release)   # editor, web, http://127.0.0.1:8080
+(cd crates/reso-editor && trunk serve player.html --release --port 8081)  # player, web; /embed-example.html
 ```
 
 CLI flags are clap `--input`/`-i`, `--output`/`-o` (filename prefix; optional), `--numiter`/`-n`, `--verbose`/`-v`, `--gif`/`-g`, `--gif-delay`, `--gif-scale`. (README's single-dash `-input` does not parse: clap reads it as `-i nput`.) Release is via `cargo-dist` on version tags (`.github/workflows/release.yml`). No lint config beyond default `cargo clippy`.

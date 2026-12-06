@@ -16,7 +16,7 @@ const KEY_NAME: &str = "reso-editor/name";
 const KEY_SETTINGS: &str = "reso-editor/settings";
 
 /// Example circuits bundled with the editor: (name, PNG bytes)
-const EXAMPLES: &[(&str, &[u8])] = &[
+pub const EXAMPLES: &[(&str, &[u8])] = &[
   ("demo_all_features", include_bytes!("../../reso/src/testing/demo_all_features.png")),
   ("reso_logo", include_bytes!("../../../reso_logo.png")),
   ("half_adder", include_bytes!("../../reso/src/testing/test_half_adder.png")),
@@ -32,11 +32,12 @@ enum Tool {
   Eyedropper,
   Select,
   Region,
+  Move,
   Pan,
 }
 
 impl Tool {
-  const ALL: [Tool; 8] = [
+  const ALL: [Tool; 9] = [
     Tool::Pencil,
     Tool::Line,
     Tool::Rect,
@@ -44,6 +45,7 @@ impl Tool {
     Tool::Eyedropper,
     Tool::Select,
     Tool::Region,
+    Tool::Move,
     Tool::Pan,
   ];
 
@@ -56,6 +58,7 @@ impl Tool {
       Tool::Eyedropper => "Pick",
       Tool::Select => "Select",
       Tool::Region => "Region",
+      Tool::Move => "Move",
       Tool::Pan => "Pan",
     }
   }
@@ -69,6 +72,7 @@ impl Tool {
       Tool::Eyedropper => Key::I,
       Tool::Select => Key::M,
       Tool::Region => Key::G,
+      Tool::Move => Key::V,
       Tool::Pan => Key::H,
     }
   }
@@ -82,6 +86,7 @@ impl Tool {
       Tool::Eyedropper => "Pick a color. Left: primary, right: secondary.",
       Tool::Select => "Drag to select a rectangle. Copy/cut/paste/delete via the Edit menu or shortcuts.",
       Tool::Region => "Click to select a circuit region. Wires select their whole wire group, across crossings.",
+      Tool::Move => "Drag to move the selection, or the whole board if nothing is selected. Wraps around the torus. Shift+arrows nudge by one pixel.",
       Tool::Pan => "Drag to move the view. (Middle-drag or scroll works with any tool.)",
     }
   }
@@ -94,6 +99,15 @@ struct Drag {
   last: (i64, i64),
   /// Image before the drag, for undo (drawing tools only)
   before: Option<RgbaImage>,
+}
+
+/// A Move-tool drag in progress
+struct MoveDrag {
+  before: RgbaImage,
+  start: (i64, i64),
+  offset: (i64, i64),
+  /// The selection being moved, or None for the whole board
+  rect: Option<((i64, i64), (i64, i64))>,
 }
 
 struct GifDialog {
@@ -131,6 +145,7 @@ pub struct EditorApp {
 
   // Canvas interaction
   drag: Option<Drag>,
+  move_drag: Option<MoveDrag>,
   sel_rect: Option<((i64, i64), (i64, i64))>,
   clipboard: Option<RgbaImage>,
   clip_texture: Option<TextureHandle>,
@@ -155,6 +170,7 @@ pub struct EditorApp {
   resize_dialog: Option<(u32, u32)>,
   gif_dialog: Option<GifDialog>,
   show_help: bool,
+  url_dialog: Option<String>,
   inbox: Inbox,
   message: String,
   saved_gen: u64,
@@ -163,7 +179,30 @@ pub struct EditorApp {
 
 impl EditorApp {
   pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-    Self::with_storage(cc.storage)
+    let mut app = Self::with_storage(cc.storage);
+    // Open a circuit given as `?src=<url>` (web) or a path/URL argument (native)
+    #[cfg(target_arch = "wasm32")]
+    let src = io::query_param("src");
+    #[cfg(not(target_arch = "wasm32"))]
+    let src = std::env::args().nth(1);
+    if let Some(src) = src.filter(|s| !s.is_empty()) {
+      app.open_url(&src, &cc.egui_ctx);
+    }
+    app
+  }
+
+  fn open_url(&mut self, url: &str, ctx: &egui::Context) {
+    self.message = format!("Opening {}…", io::name_from_url(url));
+    io::fetch_url(url, self.inbox.clone(), ctx.clone());
+  }
+
+  /// Move the selection (or the whole board) by one step, wrapping. Recompiles.
+  fn nudge(&mut self, dx: i64, dy: i64) {
+    let rect = self.sel_rect;
+    if let Some((a, b)) = rect {
+      self.sel_rect = doc::moved_rect(&self.img, a, b, dx, dy);
+    }
+    self.transform(|img| doc::move_area(img, rect, dx, dy));
   }
 
   fn with_storage(storage: Option<&dyn eframe::Storage>) -> Self {
@@ -188,6 +227,7 @@ impl EditorApp {
       hover: None,
       last_img_rect: Rect::NOTHING,
       drag: None,
+      move_drag: None,
       sel_rect: None,
       clipboard: None,
       clip_texture: None,
@@ -205,6 +245,7 @@ impl EditorApp {
       step_acc: 0.0,
       last_time: None,
       new_dialog: None,
+      url_dialog: None,
       resize_dialog: None,
       gif_dialog: None,
       show_help: false,
@@ -555,7 +596,7 @@ impl EditorApp {
       }
       for (key, dx, dy) in [(Key::ArrowLeft, -1, 0), (Key::ArrowRight, 1, 0), (Key::ArrowUp, 0, -1), (Key::ArrowDown, 0, 1)] {
         if i.consume_key(egui::Modifiers::SHIFT, key) {
-          self.transform(|img| doc::shift(img, dx, dy));
+          self.nudge(dx, dy);
         }
       }
       if i.consume_key(egui::Modifiers::NONE, Key::X) {
@@ -600,16 +641,19 @@ impl EditorApp {
         let ctx = ctx.clone();
         wasm_bindgen_futures::spawn_local(async move {
           match f.bytes_async().await {
-            Ok(bytes) => inbox.lock().unwrap().push((name, bytes)),
-            Err(e) => log::error!("Could not read {name}: {e}"),
+            Ok(bytes) => inbox.lock().unwrap().push((name, Ok(bytes))),
+            Err(e) => inbox.lock().unwrap().push((name, Err(e))),
           }
           ctx.request_repaint();
         });
       }
     }
     let opened: Vec<_> = std::mem::take(&mut *self.inbox.lock().unwrap());
-    for (name, bytes) in opened {
-      self.open_bytes(name, &bytes);
+    for (name, result) in opened {
+      match result {
+        Ok(bytes) => self.open_bytes(name, &bytes),
+        Err(e) => self.message = format!("Could not open {name}: {e}"),
+      }
     }
   }
 
@@ -628,6 +672,9 @@ impl EditorApp {
         let sc = |k: &str| shortcut(&ctx, k);
         if ui.add(egui::Button::new("Open PNG…").shortcut_text(sc("O"))).clicked() {
           io::open_png(self.inbox.clone(), ui.ctx().clone());
+        }
+        if ui.button("Open URL…").clicked() {
+          self.url_dialog = Some(String::new());
         }
         if ui.add(egui::Button::new("Save PNG").shortcut_text(sc("S"))).clicked() {
           self.save_png();
@@ -674,15 +721,6 @@ impl EditorApp {
         }
       });
       ui.menu_button("Board", |ui| {
-        ui.label("Shift (wraps around the torus):");
-        ui.horizontal(|ui| {
-          for (label, dx, dy) in [("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)] {
-            if ui.button(label).on_hover_text("Shift+arrow key").clicked() {
-              self.transform(|img| doc::shift(img, dx, dy));
-            }
-          }
-        });
-        ui.separator();
         if ui.button("Resize…").clicked() {
           self.resize_dialog = Some(self.img.dimensions());
         }
@@ -747,7 +785,7 @@ impl EditorApp {
     let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::button_wide(ui, tool.label(), col_w, self.tool == tool)
+        let r = theme::button_wide(ui, tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool)
           .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()));
         if r.clicked() {
           self.tool = tool;
@@ -905,10 +943,31 @@ impl EditorApp {
         self.gif_dialog = Some(d);
       }
     }
-    if self.show_help {
-      egui::Window::new("Reso editor help").open(&mut self.show_help).show(ctx, |ui| {
-        ui.label(HELP);
+    if let Some(mut url) = self.url_dialog.take() {
+      let mut open = true;
+      let mut go = false;
+      egui::Window::new("Open from URL").open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
+        let r = ui.add(
+          egui::TextEdit::singleline(&mut url).hint_text("https://example.com/circuit.png").desired_width(400.0),
+        );
+        r.request_focus();
+        go = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        ui.small("In the browser, the server must allow cross-origin requests (CORS). Relative URLs work too.");
+        go |= ui.add_enabled(!url.trim().is_empty(), egui::Button::new("Open")).clicked();
       });
+      if go && !url.trim().is_empty() {
+        self.open_url(url.trim(), ctx);
+      } else if open {
+        self.url_dialog = Some(url);
+      }
+    }
+    if self.show_help {
+      let mut open = self.show_help;
+      let max_h = (ctx.content_rect().height() - 120.0).max(200.0);
+      egui::Window::new("Reso editor help").open(&mut open).default_width(520.0).default_height(max_h.min(640.0)).default_pos([260.0, 70.0]).show(ctx, |ui| {
+        egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, false]).show(ui, help_ui);
+      });
+      self.show_help = open;
     }
   }
 
@@ -960,6 +1019,14 @@ impl EditorApp {
 
     self.hover = resp.hover_pos().map(to_px).filter(|&(x, y)| x >= 0 && y >= 0 && x < w as i64 && y < h as i64);
 
+    if resp.hovered() {
+      match self.tool {
+        Tool::Move if self.move_drag.is_some() => ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing),
+        Tool::Move => ui.ctx().set_cursor_icon(egui::CursorIcon::Move),
+        Tool::Pan => ui.ctx().set_cursor_icon(egui::CursorIcon::Grab),
+        _ => {}
+      }
+    }
     if !pan_drag && self.tool != Tool::Pan {
       self.canvas_input(ui, &resp, to_px);
     }
@@ -987,7 +1054,6 @@ impl EditorApp {
 
     // Draw
     painter.add(theme::vgradient(area, 0.0, theme::c::CANVAS));
-    painter.add(egui::epaint::Shadow { offset: [0, 6], blur: 24, spread: 2, color: Color32::from_black_alpha(140) }.as_shape(img_rect, 0));
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let tex = self.texture.as_ref().unwrap().id();
     if self.show_wrap {
@@ -1174,7 +1240,37 @@ impl EditorApp {
           }
         }
       }
+      Tool::Move => self.move_input(resp, &pointer, p, to_px),
       Tool::Pan => {}
+    }
+  }
+
+  fn move_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
+    if resp.drag_started_by(egui::PointerButton::Primary) && self.move_drag.is_none() {
+      let start = pointer.press_origin().map(&to_px).unwrap_or(p);
+      self.region_anchor = None;
+      self.refresh_region_selection();
+      self.move_drag = Some(MoveDrag { before: self.img.clone(), start, offset: (0, 0), rect: self.sel_rect });
+    }
+    if let Some(m) = self.move_drag.as_mut() {
+      let offset = (p.0 - m.start.0, p.1 - m.start.1);
+      if offset != m.offset {
+        m.offset = offset;
+        self.img = doc::move_area(&m.before, m.rect, offset.0, offset.1);
+        if let Some((a, b)) = m.rect {
+          self.sel_rect = doc::moved_rect(&m.before, a, b, offset.0, offset.1);
+        }
+        self.after_edit();
+      }
+    }
+    if resp.drag_stopped() || !pointer.any_down() {
+      if let Some(m) = self.move_drag.take() {
+        if m.offset != (0, 0) {
+          self.history.push(m.before);
+          let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+          self.message = format!("Moved by ({}, {})", m.offset.0.rem_euclid(w), m.offset.1.rem_euclid(h));
+        }
+      }
     }
   }
 }
@@ -1250,23 +1346,82 @@ impl EditorApp {
 
 // -------------------------------------------------------------------- helpers
 
-const HELP: &str = "\
-Reso circuits are pixel art. Wires (orange, sapphire, lime; dark = off, bright = on) \
-carry signals into input nodes (+), through AND (&) / XOR (^) nodes, to output nodes (=), \
-which drive wires. An input touching no logic or output is a wire crossing.
+const HELP_INTRO: &str = "Reso circuits are pixel art. Wires (orange, sapphire, lime; dark = off, bright = on) \
+carry signals into input nodes (+), through AND (&) and XOR (^) nodes, to output nodes (=), which drive wires. \
+An input that touches no logic or output node is a wire crossing.";
 
-Tools: B pencil, L line, R rect, F fill, I pick, M select, G region, H pan.
-Colors: 1–0 pick the palette, X swaps primary/secondary. Right click draws with secondary.
-Run: Space play/pause, . single step. Reset returns to the image when the run started.
-Board: Shift+arrows shift the board around the torus.
-Edit: Cmd/Ctrl+Z undo, Cmd/Ctrl+Shift+Z redo, Cmd/Ctrl+C/X/V, Delete, Cmd/Ctrl+A select all, Esc deselect.
-View: scroll to pan, pinch or ctrl+scroll to zoom, middle-drag to pan.
+/// Keyboard and mouse bindings, by section: (keys, action). "Cmd" means Cmd on macOS, Ctrl elsewhere.
+const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
+  ("Tools", &[
+    ("B", "Pencil"),
+    ("L", "Line"),
+    ("R", "Rectangle"),
+    ("F", "Fill"),
+    ("I", "Pick a color"),
+    ("M", "Select a rectangle"),
+    ("G", "Select a region or wire group"),
+    ("V", "Move the selection or the whole board"),
+    ("H", "Pan the view"),
+  ]),
+  ("Colors", &[
+    ("1 … 0", "Palette colors"),
+    ("X", "Swap primary and secondary"),
+    ("Right click", "Draw with the secondary color"),
+  ]),
+  ("Run", &[
+    ("Space", "Play or pause"),
+    (".", "Step once"),
+  ]),
+  ("Edit", &[
+    ("Cmd+Z", "Undo"),
+    ("Cmd+Shift+Z", "Redo"),
+    ("Cmd+C / X / V", "Copy, cut, paste"),
+    ("Delete", "Clear the selection"),
+    ("Cmd+A", "Select all"),
+    ("Esc", "Deselect, cancel paste"),
+    ("Shift+Arrows", "Nudge the selection (or the board) one pixel, wrapping"),
+  ]),
+  ("File", &[
+    ("Cmd+O", "Open a PNG"),
+    ("Cmd+S", "Save as PNG"),
+    ("Drop a PNG", "Open it"),
+  ]),
+  ("View", &[
+    ("Scroll", "Pan"),
+    ("Pinch, Ctrl+Scroll", "Zoom"),
+    ("Middle drag", "Pan"),
+  ]),
+];
 
-Live compile recompiles after every edit. With it off, the running circuit keeps its \
-old shape (only wire pixels still of their old color are updated) until you Compile or Reset. \
-Shift and resize always recompile.
+const HELP_NOTES: &str = "Reset returns to the image as it was when the run started. \
+Live compile recompiles after every edit. With it off, the running circuit keeps its old shape \
+(only wire pixels still of their old color are updated) until you Compile or Reset. Moving and resizing always recompile. \
+Your work is autosaved locally.";
 
-Files: open/save PNG, or drop a PNG on the window. Your work is autosaved locally.";
+fn help_ui(ui: &mut egui::Ui) {
+  let cmd = shortcut(ui.ctx(), "");
+  let cmd = cmd.trim_end_matches('+');
+  ui.label(HELP_INTRO);
+  ui.add_space(4.0);
+  // One grid for every section, so the action column lines up throughout
+  egui::Grid::new("help-keys").num_columns(2).spacing([14.0, 5.0]).show(ui, |ui| {
+    for (section, rows) in HELP_KEYS {
+      theme::heading_compact(ui, section);
+      ui.end_row();
+      for (keys, action) in *rows {
+        theme::keycap(ui, &keys.replace("Cmd", cmd));
+        ui.label(*action);
+        ui.end_row();
+      }
+    }
+  });
+  ui.add_space(8.0);
+  ui.small(HELP_NOTES);
+}
+
+fn key_name(key: Key) -> &'static str {
+  key.symbol_or_name()
+}
 
 /// "Cmd+K" on macOS, "Ctrl+K" elsewhere (bundled fonts have no ⌘ glyph)
 fn shortcut(ctx: &egui::Context, key: &str) -> String {
@@ -1487,6 +1642,48 @@ mod tests {
   }
 
   #[test]
+  fn move_tool_drags_selection_with_wrap() {
+    let mut h = Harness::new();
+    let (w, _) = h.app.img.dimensions();
+    let block = h.px(1, 1);
+    h.key(Key::M, Modifiers::NONE);
+    h.drag((1, 1), (2, 2));
+    h.key(Key::V, Modifiers::NONE);
+    h.drag((1, 1), (w + 1, 1)); // a full lap around the torus lands where it started
+    assert_eq!(h.px(1, 1), block);
+    h.drag((1, 1), (4, 1)); // three to the right
+    assert_eq!(h.px(4, 1), block);
+    assert_eq!(h.app.sel_rect, Some(((4, 1), (5, 2))));
+    assert_eq!(h.px(1, 1), EMPTY, "the old spot is cleared");
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.px(1, 1), block);
+  }
+
+  #[test]
+  fn move_tool_slides_whole_board_and_nudges() {
+    let mut h = Harness::new();
+    let start = h.app.img.clone();
+    h.key(Key::V, Modifiers::NONE);
+    h.drag((5, 5), (7, 4));
+    assert_eq!(h.app.img, doc::shift(&start, 2, -1));
+    assert!(!h.app.stale());
+    h.key(Key::ArrowLeft, Modifiers::SHIFT);
+    assert_eq!(h.app.img, doc::shift(&start, 1, -1));
+  }
+
+  #[test]
+  fn opens_from_url_or_path() {
+    let mut h = Harness::new();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../reso/src/testing/test_crossing.png");
+    h.app.open_url(path, &h.ctx.clone());
+    h.frame(vec![]);
+    assert_eq!(h.app.name, "test_crossing");
+    h.app.open_url("/no/such/file.png", &h.ctx.clone());
+    h.frame(vec![]);
+    assert!(h.app.message.starts_with("Could not open"), "{}", h.app.message);
+  }
+
+  #[test]
   fn shift_wraps_and_recompiles() {
     let mut h = Harness::new();
     let (w, _) = h.app.img.dimensions();
@@ -1558,6 +1755,16 @@ mod tests {
     harness.state_mut().run_start = Some(doc::blank(1, 1));
     harness.run_steps(4);
     harness.render().expect("render").save(&path).expect("save");
+
+    // The help window, and the player
+    harness.state_mut().show_help = true;
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-help.png")).expect("save");
+    let mut player = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(520.0, 400.0))
+      .build_ui_state(|ui, p: &mut crate::player::Player| p.show(ui), crate::player::Player::for_tests());
+    player.run_steps(30);
+    player.render().expect("render").save(path.replace(".png", "-player.png")).expect("save");
   }
 
   /// Only bundled fonts are installed, and they have no symbol glyphs:
@@ -1565,7 +1772,11 @@ mod tests {
   #[test]
   fn ui_text_uses_only_bundled_glyphs() {
     const ALLOWED: &[char] = &['×', '–', '…'];
-    for (file, src) in [("app.rs", include_str!("app.rs")), ("theme.rs", include_str!("theme.rs"))] {
+    for (file, src) in [
+      ("app.rs", include_str!("app.rs")),
+      ("theme.rs", include_str!("theme.rs")),
+      ("player.rs", include_str!("player.rs")),
+    ] {
       for (n, line) in src.lines().enumerate() {
         let code = line.trim_start();
         if code.starts_with("//") || code.contains("ALLOWED") {

@@ -175,15 +175,16 @@ for (x,y) in (width, height):
 
 # Editor
 
-`crates/reso-editor` is an egui/eframe app that runs natively and in the browser (wasm, built with `trunk`). One module per concern:
+`crates/reso-editor` is a library with two egui/eframe apps, each native and web (wasm, built with `trunk`): the editor (`src/main.rs`, `index.html`) and the player (`src/bin/reso-player.rs`, `player.html`), a simulator-only view for embedding. `lib.rs` has the shared native/web launchers. One module per concern:
 
 | Module | What |
 | ------ | ---- |
 | `doc.rs` | Pure pixel operations on the document (`RgbaImage`): pencil/line/rect/fill, torus shift, resize, copy/paste, wire recolor, PNG encode/decode. |
 | `history.rs` | Undo/redo as whole-image snapshots, capped by count and bytes. |
 | `sim.rs` | Compile the image with the engine, write wire state back into pixels, region/wire-group selection, stats. |
-| `io.rs` | Open/save: `rfd` dialogs natively, file picker + download on the web. |
+| `io.rs` | Open/save: `rfd` dialogs natively, file picker + download on the web; `fetch_url` (ehttp; local paths too, natively) and `query_param`. |
 | `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), light "web 2.0" visuals, top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px light shadow), vector run icons. |
+| `player.rs` | The player: loads `src` (URL query on the web, argument natively; else the bundled demo), fits the board, play/step/reset/speed. Options: `src`, `autoplay`, `speed`, `controls`. |
 | `app.rs` | The UI: panels, canvas, tools, shortcuts, run loop, autosave. `EditorApp::show` is one frame; tests drive it headlessly with synthetic input. |
 
 Key rules:
@@ -191,6 +192,7 @@ Key rules:
 - **The image is the document.** The Resel grid is derived from it. Pixels outside the palette compile to `Empty` but are never changed, so decoration survives editing, running, and saving.
 - **State lives in the pixels.** After simulation steps, `sim::write_state` recolors each wire region's pixels on/off, but only pixels that are still a wire of that region's color. So a stale circuit (live compile off) never overwrites an edit.
 - **Two generation counters.** `img_gen` changes with any pixel change (re-upload the texture); `edit_gen` changes with user edits (the circuit may be stale). Live compile recompiles when `edit_gen` moves; shift and resize always recompile.
+- **Moving.** The Move tool lifts the selection (or the whole board) and drops it with torus wrap (`doc::move_area`); Shift+arrows nudge by one pixel. Moves always recompile.
 - **Runs.** The first Play or Step snapshots the image (`run_start`); Reset restores it and recompiles. Loading another document ends the run.
 - **Glyphs.** Only bundled fonts exist, and they have no symbol glyphs, so UI strings stay ASCII (plus × – …); a test enforces it, and icons are painted as shapes. `screenshot` (ignored test) renders the whole UI offscreen to `$RESO_SCREENSHOT` with egui_kittest.
 - **Autosave.** eframe persistence: the PNG (base64) and a few settings, every 5 s, to localStorage on the web or the app's storage directory natively.

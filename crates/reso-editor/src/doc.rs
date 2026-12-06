@@ -194,6 +194,38 @@ pub fn paste(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) -> bool {
   changed
 }
 
+/// Paste `src` with its top-left corner at (x, y), wrapping around the torus.
+pub fn paste_wrapped(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) -> bool {
+  let (w, h) = (img.width() as i64, img.height() as i64);
+  let mut changed = false;
+  for (sx, sy, px) in src.enumerate_pixels() {
+    changed |= put(img, (x + sx as i64).rem_euclid(w), (y + sy as i64).rem_euclid(h), *px);
+  }
+  changed
+}
+
+/// Move the pixels in `rect` (or the whole board, if None) by (dx, dy),
+/// wrapping around the torus. The area left behind becomes Empty.
+pub fn move_area(img: &RgbaImage, rect: Option<((i64, i64), (i64, i64))>, dx: i64, dy: i64) -> RgbaImage {
+  let Some((a, b)) = rect else { return shift(img, dx, dy) };
+  let Some((x0, y0, _, _)) = clip(img, a, b) else { return img.clone() };
+  let Some(lifted) = copy_rect(img, a, b) else { return img.clone() };
+  let mut out = img.clone();
+  clear_rect(&mut out, a, b);
+  paste_wrapped(&mut out, &lifted, x0 as i64 + dx, y0 as i64 + dy);
+  out
+}
+
+/// Where a rectangle ends up after `move_area`: clipped to the image, then
+/// moved, with its top-left corner wrapped back onto the board.
+pub fn moved_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), dx: i64, dy: i64) -> Option<((i64, i64), (i64, i64))> {
+  let (x0, y0, x1, y1) = clip(img, a, b)?;
+  let (w, h) = (img.width() as i64, img.height() as i64);
+  let nx = (x0 as i64 + dx).rem_euclid(w);
+  let ny = (y0 as i64 + dy).rem_euclid(h);
+  Some(((nx, ny), (nx + (x1 - x0) as i64, ny + (y1 - y0) as i64)))
+}
+
 fn clip(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> Option<(u32, u32, u32, u32)> {
   let (x0, y0, x1, y1) = rect_bounds(a, b);
   let (w, h) = (img.width() as i64, img.height() as i64);
@@ -322,6 +354,19 @@ mod tests {
     paste(&mut img, &clip, 2, 2); // partly off the edge: clipped, no wrap
     assert_eq!(ascii(&img), ["O..", "s..", "..+"]);
     assert!(copy_rect(&img, (5, 5), (9, 9)).is_none());
+  }
+
+  #[test]
+  fn move_selection_wraps_and_leaves_empty() {
+    let img = from_ascii(&["O+..", "s&..", "...."]);
+    let moved = move_area(&img, Some(((0, 0), (1, 1))), 3, 2);
+    // the 2x2 block lands at (3, 2) and wraps onto columns 3,0 and rows 2,0
+    assert_eq!(ascii(&moved), ["&..s", "....", "+..O"]);
+    assert_eq!(moved_rect(&img, (0, 0), (1, 1), 3, 2), Some(((3, 2), (4, 3))));
+    // moving the whole board is a torus shift
+    assert_eq!(move_area(&img, None, 1, 0), shift(&img, 1, 0));
+    // a selection entirely off the board moves nothing
+    assert_eq!(move_area(&img, Some(((9, 9), (10, 10))), 1, 1), img);
   }
 
   #[test]

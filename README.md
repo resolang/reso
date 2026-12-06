@@ -54,7 +54,24 @@ cd crates/reso-editor && trunk serve --release
 # then open http://127.0.0.1:8080
 ```
 
-Press **Help** in the editor for tools and shortcuts. Your work autosaves locally; use File → Save PNG to keep a file.
+Press **Help** in the editor for tools and shortcuts. Your work autosaves locally; use File → Save PNG to keep a file. File → Open URL opens a PNG from the web, and `?src=<url>` in the page address opens one at startup.
+
+### Player (embeddable simulator)
+
+`reso-player` shows one circuit and runs it, with no editing. It's made to embed in a web page:
+
+```sh
+cd crates/reso-editor
+trunk build player.html --release --dist dist-player   # host dist-player/ anywhere
+trunk serve player.html --release --port 8081           # try it; see /embed-example.html
+```
+
+```html
+<iframe src="reso-player/?src=my_circuit.png&autoplay=1&speed=8&controls=1"
+        width="480" height="360" style="border:0" title="Reso circuit"></iframe>
+```
+
+Natively: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`).
 
 ## Circuit execution
 

@@ -180,6 +180,15 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32)
   }
 }
 
+/// An engraved heading only as wide as its text, with room above (for grids).
+pub fn heading_compact(ui: &mut egui::Ui, text: &str) {
+  let font = FontId::new(12.5, FontFamily::Name(BOLD.into()));
+  let spaced: String = text.to_uppercase().chars().flat_map(|c| [c, '\u{200A}']).collect();
+  let galley = ui.painter().layout_no_wrap(spaced.clone(), font.clone(), c::TEXT_WEAK);
+  let (rect, _) = ui.allocate_exact_size(galley.size() + Vec2::new(0.0, 12.0), Sense::hover());
+  engraved(ui.painter(), rect.left_bottom() - Vec2::new(0.0, 2.0), Align2::LEFT_BOTTOM, &spaced, font, c::TEXT_WEAK);
+}
+
 /// A glossy, gradient button with an optional icon. `selected` makes it the blue accent.
 pub fn button(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, enabled: bool) -> Response {
   let font = FontId::new(14.5, FontFamily::Name(BOLD.into()));
@@ -205,15 +214,38 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, enabled
   resp
 }
 
-/// Like `button`, but fills the given width (for tool grids).
-pub fn button_wide(ui: &mut egui::Ui, text: &str, width: f32, selected: bool) -> Response {
+/// Like `button`, but fills the given width (for tool grids), with an optional
+/// subtle keyboard-shortcut hint in the right corner.
+pub fn button_wide(ui: &mut egui::Ui, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
   let font = FontId::new(14.0, FontFamily::Name(BOLD.into()));
   let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
   resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
   if ui.is_rect_visible(rect) {
-    paint_button(ui.painter(), rect, rect, text, font, selected, true, resp.hovered(), resp.is_pointer_button_down_on());
+    let down = resp.is_pointer_button_down_on();
+    paint_button(ui.painter(), rect, rect, text, font, selected, true, resp.hovered(), down);
+    if let Some(hint) = hint {
+      let pos = rect.right_center() + Vec2::new(-8.0, if down { 1.0 } else { 0.0 });
+      let small = FontId::new(10.5, FontFamily::Name(BOLD.into()));
+      if selected {
+        ui.painter().text(pos, Align2::RIGHT_CENTER, hint, small, Color32::from_white_alpha(150));
+      } else {
+        engraved(ui.painter(), pos, Align2::RIGHT_CENTER, hint, small, Color32::from_rgb(0x9a, 0xa5, 0xb1));
+      }
+    }
   }
   resp
+}
+
+/// A key label drawn as a small raised keycap (for the help table).
+pub fn keycap(ui: &mut egui::Ui, keys: &str) {
+  let font = FontId::new(12.5, FontFamily::Name(BOLD.into()));
+  let galley = ui.painter().layout_no_wrap(keys.to_owned(), font.clone(), c::TEXT);
+  let (rect, _) = ui.allocate_exact_size(galley.size() + Vec2::new(14.0, 6.0), Sense::hover());
+  let painter = ui.painter();
+  painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), 4.0, Color32::from_black_alpha(30));
+  painter.add(vgradient(rect, 4.0, c::BUTTON));
+  painter.rect_stroke(rect, 4.0, Stroke::new(1.0, c::BORDER), egui::StrokeKind::Inside);
+  engraved(painter, rect.center(), Align2::CENTER_CENTER, keys, font, c::TEXT);
 }
 
 #[allow(clippy::too_many_arguments)]

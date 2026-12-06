@@ -1,6 +1,6 @@
 
 
-# New TODOs - Majoe features planned
+# New TODOs - Major features planned
 
 ## v2
 
@@ -46,9 +46,7 @@ Wire resels adjacent to input resels will look for orthogonal wires up to 255 re
 
 **Status: implemented** in `src/wiregroup.rs` (wire groups via union-find; regions are unchanged, and linked wires share state in `ResoCircuit`). Rules are documented in ARCHITECTURE.md ("Wire crossings") and `book/src/crossings.md`. Decided: straight lines only; any colors link; span limit `MAX_CROSSING_SPAN = 255`; torus wraps; mixed on/off group starts on.
 
-Remaining before 2.0.0:
-- Version bump to 2.0.0
-- Example images for the book / site
+Done for 2.0.0: version bumped to 2.0.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining: merge `v2` into `main` and tag the release.
 
 For example, these five orange wires cross over these input resels.
 
@@ -66,14 +64,27 @@ OO+++++++OO
 
 
 
-## Reso GUI
+## Reso GUI (editor)
 
-A dedicated pixel-art editor specifically for Reso, which allows compiling and running circuits in browser. An optional live-compile mode will update the internal Reso models as it runs. For example,
+A dedicated pixel-art editor for Reso, for editing, compiling, and running circuits. Written in Rust with egui/eframe. It runs on desktop (native) and in the browser (wasm); a dedicated web app will host it. It is not deployed anywhere yet: it runs client-side and locally (`trunk serve`).
 
-- Individual colors can be recolored
-- 
+Decisions:
 
-The Reso GUI will also feature a dedicated web app, bringing Reso to the browser.
+- **Repo layout.** Cargo workspace: `crates/reso` (engine library, wasm-compatible, no clap), `crates/reso-cli` (the `reso` binary), `crates/reso-editor` (the editor).
+- **It stays a pixel-art editor.** No select-and-move of circuit elements, and no auto-routing that generates wire/input resels. (Shelved; see "Later" below.)
+- **The document is the RGBA image.** Pixels outside the palette are decoration and survive load, edit, simulate, and save (like comments in a text editor). The Resel grid is derived from the image.
+- **Region selection.** Click to select a region (node), or a whole wire group (wires linked through crossings). Selection is highlighted and described (class, region, group, state). A selected wire group can be recolored (orange/sapphire/lime, keeping on/off).
+- **Torus shift.** The image can be shifted left/right/up/down, wrapping around.
+- **Running.** Play, pause, single step, speed. Edits while running: write state back into the pixels, apply the edit, recompile. With live-compile off, edits wait until Compile or Reset. **Reset** returns to the image as it was when the run started.
+- **First version:** pencil, line, rectangle, fill, eyedropper, rectangle select (copy/cut/paste/delete), region/group select; undo/redo; torus shift; board resize; play/pause/step/speed; PNG load/save (file dialog, drag-and-drop); GIF export (via the engine's `animate`); autosave (localStorage on web, app storage on desktop).
+
+Later (planned, not in the first version):
+
+- **Incremental recompile.** Today every edit recompiles the whole board, O(pixels). Plan: recompile only regions touched by an edit, plus their neighbors and any wire groups that pass through changed input regions; fall back to full recompile when a region merge/split is ambiguous. Needs a benchmark board (CPU-scale) first, to know whether this is worth it.
+- **Touch and mobile.** Pinch-zoom and two-finger pan; long-press for the eyedropper; a bigger toolbar. egui handles touch input, so this is mostly layout and gestures.
+- **Custom palettes.** Engine: make the palette a value (`Palette` struct) instead of `const` tables, passed into `ReselBoard::from`. Editor: palette picker, and save the palette alongside the image (PNG text chunk). Old TODO.
+- **Share by URL.** Encode the PNG (it is already compact) as base64url in the URL fragment, so nothing is uploaded. Large boards need a size limit or a fallback to file download.
+- **Select-and-move with auto-generated crossings.** Shelved, see above.
 
 ## New website
 

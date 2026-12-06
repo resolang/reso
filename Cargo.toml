@@ -1,6 +1,6 @@
 [package]
 name          = "reso"
-version       = "0.0.7"
+version       = "2.0.0"
 authors       = ["Lynn Pepin <reso@lynndotpy.xyz>"]
 edition       = "2021"
 license-file  = "LICENSE"

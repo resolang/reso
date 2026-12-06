@@ -12,6 +12,9 @@ O+++O
   O
 ```
 
+![Two orange wires crossing through a plus-shaped input block](./images/crossing_plus_16x.png)
+
+
 These are two separate orange wires: one running left-to-right, and one running top-to-bottom. A signal on the left `O` reaches the right `O`, and a signal on the top `O` reaches the bottom `O`, but the two never mix.
 
 ## The rules
@@ -24,6 +27,9 @@ These are two separate orange wires: one running left-to-right, and one running 
   ```
   OO+SS
   ```
+
+![An orange wire becoming a sapphire wire through a crossing](./images/crossing_recolor_16x.png)
+
 
   Here the orange and sapphire wires carry the same signal.
 - **The board wraps.** Like everything else in Reso, crossings wrap around the edges of the image.
@@ -46,6 +52,9 @@ One input block can carry many wires at once. These five orange wires all cross 
    O O O
 ```
 
+![Five orange wires crossing one wide input block](./images/crossing_wide_16x.png)
+
+
 ## Watch the corners
 
 Wires connect diagonally as well as orthogonally. So with a single `+`, same-color wires touch at the corners and become one wire:
@@ -58,4 +67,12 @@ OO+OO    <- all one orange wire!
   O
 ```
 
+![Same-color wires touching at the corners of a one-pixel crossing](./images/crossing_corners_16x.png)
+
 Use different colors, or a bigger crossing like the `+`-shape at the top of this page.
+
+## See it run
+
+`src/testing/demo_all_features.png`, simulated with `reso --gif`: a 3-phase ring drives a half adder, and the results cross a wide crossing.
+
+![Animated demo of every Reso feature](./images/demo.gif)

@@ -1,0 +1,4 @@
+# Both apps build from this folder (index.html: editor, player.html: player).
+# Ignore both output folders, or two `trunk serve`s rebuild each other forever.
+[watch]
+ignore = ["dist", "dist-player"]

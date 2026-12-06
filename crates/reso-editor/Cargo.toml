@@ -1,7 +1,30 @@
 [package]
-name = "reso-editor"
-version = "0.1.0"
-edition = "2021"
-publish = false
+name        = "reso-editor"
+description = "Reso: pixel-art editor and simulator for Reso circuits (native and web)"
+version     = "0.1.0"
+authors.workspace    = true
+edition.workspace    = true
+license-file         = "../../LICENSE"
+repository.workspace = true
+rust-version.workspace = true
+publish     = false
+
+[package.metadata.dist]
+dist = false
 
 [dependencies]
+reso   = { workspace = true }
+image  = { workspace = true }
+eframe = { version = "0.38", features = ["persistence"] }
+base64 = "0.22"
+log    = "0.4"
+rfd    = "0.15"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen         = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys               = "0.3"
+web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "Url", "Document", "Window", "Element", "HtmlElement", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlInputElement", "FileList", "File"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+env_logger = "0.11"

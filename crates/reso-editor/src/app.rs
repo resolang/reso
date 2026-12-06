@@ -1,0 +1,1269 @@
+//! app.rs: The Reso editor UI (egui/eframe).
+
+use base64::Engine as _;
+use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
+use image::{Rgba, RgbaImage};
+use reso::{Resel, ResoCircuit};
+
+use crate::doc::{self, Px, WireColor, EMPTY};
+use crate::history::History;
+use crate::io::{self, Inbox};
+use crate::sim::{self, Selection, Stats};
+
+const KEY_DOC: &str = "reso-editor/doc";
+const KEY_NAME: &str = "reso-editor/name";
+const KEY_SETTINGS: &str = "reso-editor/settings";
+
+/// Example circuits bundled with the editor: (name, PNG bytes)
+const EXAMPLES: &[(&str, &[u8])] = &[
+  ("demo_all_features", include_bytes!("../../reso/src/testing/demo_all_features.png")),
+  ("reso_logo", include_bytes!("../../../reso_logo.png")),
+  ("half_adder", include_bytes!("../../reso/src/testing/test_half_adder.png")),
+  ("crossing", include_bytes!("../../reso/src/testing/test_crossing.png")),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tool {
+  Pencil,
+  Line,
+  Rect,
+  Fill,
+  Eyedropper,
+  Select,
+  Region,
+  Pan,
+}
+
+impl Tool {
+  const ALL: [Tool; 8] = [
+    Tool::Pencil,
+    Tool::Line,
+    Tool::Rect,
+    Tool::Fill,
+    Tool::Eyedropper,
+    Tool::Select,
+    Tool::Region,
+    Tool::Pan,
+  ];
+
+  fn label(self) -> &'static str {
+    match self {
+      Tool::Pencil => "✏ Pencil",
+      Tool::Line => "╱ Line",
+      Tool::Rect => "▭ Rect",
+      Tool::Fill => "🪣 Fill",
+      Tool::Eyedropper => "💧 Pick",
+      Tool::Select => "⬚ Select",
+      Tool::Region => "◎ Region",
+      Tool::Pan => "✋ Pan",
+    }
+  }
+
+  fn key(self) -> Key {
+    match self {
+      Tool::Pencil => Key::B,
+      Tool::Line => Key::L,
+      Tool::Rect => Key::R,
+      Tool::Fill => Key::F,
+      Tool::Eyedropper => Key::I,
+      Tool::Select => Key::M,
+      Tool::Region => Key::G,
+      Tool::Pan => Key::H,
+    }
+  }
+
+  fn help(self) -> &'static str {
+    match self {
+      Tool::Pencil => "Draw pixels. Left: primary color, right: secondary.",
+      Tool::Line => "Drag a straight line.",
+      Tool::Rect => "Drag a rectangle (outline, or filled with the option below).",
+      Tool::Fill => "Flood-fill the area of one exact color (doesn't wrap).",
+      Tool::Eyedropper => "Pick a color. Left: primary, right: secondary.",
+      Tool::Select => "Drag to select a rectangle. Copy/cut/paste/delete via the Edit menu or shortcuts.",
+      Tool::Region => "Click to select a circuit region. Wires select their whole wire group, across crossings.",
+      Tool::Pan => "Drag to move the view. (Middle-drag or scroll works with any tool.)",
+    }
+  }
+}
+
+/// A drag in progress on the canvas
+struct Drag {
+  secondary: bool,
+  start: (i64, i64),
+  last: (i64, i64),
+  /// Image before the drag, for undo (drawing tools only)
+  before: Option<RgbaImage>,
+}
+
+struct GifDialog {
+  steps: usize,
+  delay_ms: u32,
+  scale: u32,
+}
+
+pub struct EditorApp {
+  img: RgbaImage,
+  name: String,
+  history: History,
+  /// Bumped on any pixel change (including simulation), to refresh the texture
+  img_gen: u64,
+  /// Bumped on user edits, which may change the circuit's topology
+  edit_gen: u64,
+
+  tool: Tool,
+  primary: Px,
+  secondary: Px,
+  rect_filled: bool,
+
+  // View
+  zoom: f32,
+  pan: Vec2,
+  fit_pending: bool,
+  show_grid: bool,
+  show_wrap: bool,
+  texture: Option<TextureHandle>,
+  tex_gen: u64,
+  sel_texture: Option<TextureHandle>,
+  hover: Option<(i64, i64)>,
+
+  // Canvas interaction
+  drag: Option<Drag>,
+  sel_rect: Option<((i64, i64), (i64, i64))>,
+  clipboard: Option<RgbaImage>,
+  clip_texture: Option<TextureHandle>,
+  pasting: bool,
+  region_anchor: Option<(usize, usize)>,
+  region_sel: Option<Selection>,
+
+  // Circuit and simulation
+  rc: Option<ResoCircuit>,
+  compiled_edit_gen: u64,
+  stats: Stats,
+  live: bool,
+  running: bool,
+  run_start: Option<RgbaImage>,
+  steps: u64,
+  speed: f32,
+  step_acc: f64,
+  last_time: Option<f64>,
+
+  // Dialogs and messages
+  new_dialog: Option<(u32, u32)>,
+  resize_dialog: Option<(u32, u32)>,
+  gif_dialog: Option<GifDialog>,
+  show_help: bool,
+  inbox: Inbox,
+  message: String,
+  saved_gen: u64,
+}
+
+impl EditorApp {
+  pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    let mut app = EditorApp {
+      img: doc::blank(1, 1),
+      name: String::new(),
+      history: History::default(),
+      img_gen: 1,
+      edit_gen: 1,
+      tool: Tool::Pencil,
+      primary: doc::px_of(Resel::WireOrangeOff),
+      secondary: EMPTY,
+      rect_filled: false,
+      zoom: 8.0,
+      pan: Vec2::ZERO,
+      fit_pending: true,
+      show_grid: true,
+      show_wrap: false,
+      texture: None,
+      tex_gen: 0,
+      sel_texture: None,
+      hover: None,
+      drag: None,
+      sel_rect: None,
+      clipboard: None,
+      clip_texture: None,
+      pasting: false,
+      region_anchor: None,
+      region_sel: None,
+      rc: None,
+      compiled_edit_gen: 0,
+      stats: Stats::default(),
+      live: true,
+      running: false,
+      run_start: None,
+      steps: 0,
+      speed: 8.0,
+      step_acc: 0.0,
+      last_time: None,
+      new_dialog: None,
+      resize_dialog: None,
+      gif_dialog: None,
+      show_help: false,
+      inbox: Inbox::default(),
+      message: String::new(),
+      saved_gen: 0,
+    };
+
+    let restored = cc.storage.and_then(|s| {
+      let b64 = s.get_string(KEY_DOC)?;
+      let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+      let img = doc::decode_png(&bytes).ok()?;
+      app.name = s.get_string(KEY_NAME).unwrap_or_default();
+      if let Some(settings) = s.get_string(KEY_SETTINGS) {
+        app.load_settings(&settings);
+      }
+      Some(img)
+    });
+    match restored {
+      Some(img) => {
+        app.set_image(img);
+        app.message = format!("Restored autosaved {}", app.display_name());
+      }
+      None => app.load_example(0),
+    }
+    app.saved_gen = app.img_gen;
+    app
+  }
+
+  fn display_name(&self) -> &str {
+    if self.name.is_empty() { "untitled" } else { &self.name }
+  }
+
+  fn load_settings(&mut self, s: &str) {
+    for kv in s.split(';') {
+      match kv.split_once('=') {
+        Some(("live", v)) => self.live = v == "1",
+        Some(("speed", v)) => self.speed = v.parse().unwrap_or(self.speed).clamp(0.5, 1000.0),
+        Some(("grid", v)) => self.show_grid = v == "1",
+        Some(("wrap", v)) => self.show_wrap = v == "1",
+        _ => {}
+      }
+    }
+  }
+
+  fn settings_string(&self) -> String {
+    format!(
+      "live={};speed={};grid={};wrap={}",
+      self.live as u8, self.speed, self.show_grid as u8, self.show_wrap as u8
+    )
+  }
+
+  // ---------------------------------------------------------------- document
+
+  /// Replace the whole document (new, open, example): clears undo and the run.
+  fn set_image(&mut self, img: RgbaImage) {
+    self.img = img;
+    self.history.clear();
+    self.stop_run();
+    self.sel_rect = None;
+    self.pasting = false;
+    self.region_anchor = None;
+    self.fit_pending = true;
+    self.edit_gen += 1;
+    self.img_gen += 1;
+    self.compile();
+  }
+
+  fn load_example(&mut self, i: usize) {
+    let (name, bytes) = EXAMPLES[i];
+    match doc::decode_png(bytes) {
+      Ok(img) => {
+        self.name = name.to_string();
+        self.set_image(img);
+        self.message = format!("Opened example {name}");
+      }
+      Err(e) => self.message = format!("Could not open example {name}: {e}"),
+    }
+  }
+
+  fn open_bytes(&mut self, name: String, bytes: &[u8]) {
+    match doc::decode_png(bytes) {
+      Ok(img) => {
+        self.name = name.trim_end_matches(".png").to_string();
+        self.set_image(img);
+        self.message = format!("Opened {name}");
+      }
+      Err(e) => self.message = format!("Could not open {name}: {e}"),
+    }
+  }
+
+  /// Apply a user edit. Records undo if the edit changed anything.
+  fn edit(&mut self, f: impl FnOnce(&mut RgbaImage) -> bool) -> bool {
+    let before = self.img.clone();
+    let changed = f(&mut self.img);
+    if changed {
+      self.history.push(before);
+      self.after_edit();
+    }
+    changed
+  }
+
+  /// Replace the image with a transformed copy (shift, resize). Always recompiles.
+  fn transform(&mut self, f: impl FnOnce(&RgbaImage) -> RgbaImage) {
+    let next = f(&self.img);
+    let before = std::mem::replace(&mut self.img, next);
+    self.history.push(before);
+    self.after_edit();
+    self.compile();
+  }
+
+  fn after_edit(&mut self) {
+    self.img_gen += 1;
+    self.edit_gen += 1;
+  }
+
+  fn undo(&mut self) {
+    if self.history.undo(&mut self.img) {
+      self.after_edit();
+      if self.size_changed() { self.compile() }
+    }
+  }
+
+  fn redo(&mut self) {
+    if self.history.redo(&mut self.img) {
+      self.after_edit();
+      if self.size_changed() { self.compile() }
+    }
+  }
+
+  fn size_changed(&self) -> bool {
+    self.rc.as_ref().is_some_and(|rc| (rc.rm.width as u32, rc.rm.height as u32) != self.img.dimensions())
+  }
+
+  // ---------------------------------------------------------------- circuit
+
+  fn compile(&mut self) {
+    let rc = sim::compile(&self.img);
+    self.stats = sim::stats(&rc);
+    self.rc = Some(rc);
+    self.compiled_edit_gen = self.edit_gen;
+    self.refresh_region_selection();
+  }
+
+  fn stale(&self) -> bool {
+    self.compiled_edit_gen != self.edit_gen
+  }
+
+  fn refresh_region_selection(&mut self) {
+    self.region_sel = match (&self.rc, self.region_anchor) {
+      (Some(rc), Some((x, y))) => sim::select_at(rc, x, y),
+      _ => None,
+    };
+    self.sel_texture = None;
+  }
+
+  fn begin_run_if_needed(&mut self) {
+    if self.run_start.is_none() {
+      self.run_start = Some(self.img.clone());
+      self.steps = 0;
+    }
+    if self.rc.is_none() {
+      self.compile();
+    }
+  }
+
+  fn step(&mut self, n: u64) {
+    self.begin_run_if_needed();
+    let Some(rc) = self.rc.as_mut() else { return };
+    for _ in 0..n {
+      rc.iterate();
+    }
+    self.steps += n;
+    if sim::write_state(rc, &mut self.img) {
+      self.img_gen += 1;
+    }
+    self.stats = sim::stats(rc);
+    if let Some(sel) = self.region_sel.as_mut() {
+      if let (Some(_), Some((x, y))) = (sel.on, self.region_anchor) {
+        let wi = rc.rm.reverse_dense[rc.rm.xy_to_region[x][y]];
+        sel.on = Some(rc.wire_state[wi]);
+      }
+    }
+  }
+
+  fn toggle_run(&mut self) {
+    if self.running {
+      self.running = false;
+    } else {
+      self.begin_run_if_needed();
+      self.running = true;
+      self.last_time = None;
+      self.step_acc = 0.0;
+    }
+  }
+
+  fn stop_run(&mut self) {
+    self.running = false;
+    self.run_start = None;
+    self.steps = 0;
+  }
+
+  /// Return to the image as it was when the run started, and recompile.
+  fn reset(&mut self) {
+    self.running = false;
+    if let Some(start) = self.run_start.take() {
+      let before = std::mem::replace(&mut self.img, start);
+      if before != self.img {
+        self.history.push(before);
+      }
+      self.after_edit();
+    }
+    self.steps = 0;
+    self.compile();
+    self.message = "Reset to the start of the run".into();
+  }
+
+  fn run_frame(&mut self, now: f64) {
+    if !self.running {
+      return;
+    }
+    let dt = self.last_time.map(|t| (now - t).clamp(0.0, 0.25)).unwrap_or(0.0);
+    self.last_time = Some(now);
+    self.step_acc += dt * self.speed as f64;
+    let n = self.step_acc.floor();
+    self.step_acc -= n;
+    if n >= 1.0 {
+      self.step((n as u64).min(10_000));
+    }
+  }
+
+  // ---------------------------------------------------------------- clipboard
+
+  fn copy(&mut self) {
+    if let Some((a, b)) = self.sel_rect {
+      self.clipboard = doc::copy_rect(&self.img, a, b);
+      self.clip_texture = None;
+      if let Some(c) = &self.clipboard {
+        self.message = format!("Copied {}x{}", c.width(), c.height());
+      }
+    }
+  }
+
+  fn cut(&mut self) {
+    self.copy();
+    self.delete_selection();
+  }
+
+  fn delete_selection(&mut self) {
+    if let Some((a, b)) = self.sel_rect {
+      self.edit(|img| doc::clear_rect(img, a, b));
+    }
+  }
+
+  fn start_paste(&mut self) {
+    if self.clipboard.is_some() {
+      self.pasting = true;
+      self.tool = Tool::Select;
+      self.message = "Click to place. Esc or right-click to cancel.".into();
+    }
+  }
+
+  // ---------------------------------------------------------------- files
+
+  fn save_png(&mut self) {
+    let name = format!("{}.png", self.display_name());
+    self.message = match doc::encode_png(&self.img).and_then(|b| io::save_bytes(&name, &b, "png", "image/png")) {
+      Ok(where_) => format!("Saved: {where_}"),
+      Err(e) => format!("Not saved: {e}"),
+    };
+  }
+
+  fn export_gif(&mut self, steps: usize, delay_ms: u32, scale: u32) {
+    let mut rc = ResoCircuit::from(reso::ReselBoard::from(image::DynamicImage::ImageRgba8(self.img.clone())));
+    let mut bytes = Vec::new();
+    let opts = reso::GifOptions { delay_ms, scale };
+    let name = format!("{}.gif", self.display_name());
+    self.message = match reso::simulate_to_gif(&mut rc, steps, &mut bytes, opts) {
+      Ok(()) => match io::save_bytes(&name, &bytes, "gif", "image/gif") {
+        Ok(where_) => format!("Exported {} frames: {where_}", steps + 1),
+        Err(e) => format!("GIF not saved: {e}"),
+      },
+      Err(e) => format!("GIF export failed: {e}"),
+    };
+  }
+
+  // ---------------------------------------------------------------- input
+
+  fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+    if ctx.egui_wants_keyboard_input() {
+      return;
+    }
+    let mut copy = false;
+    let mut cut = false;
+    let mut paste = false;
+    ctx.input(|i| {
+      for e in &i.events {
+        match e {
+          egui::Event::Copy => copy = true,
+          egui::Event::Cut => cut = true,
+          egui::Event::Paste(_) => paste = true,
+          _ => {}
+        }
+      }
+    });
+    let cmd = egui::Modifiers::COMMAND;
+    let shift_cmd = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    ctx.input_mut(|i| {
+      if i.consume_key(shift_cmd, Key::Z) {
+        self.redo();
+      }
+      if i.consume_key(cmd, Key::Z) {
+        self.undo();
+      }
+      if i.consume_key(cmd, Key::Y) {
+        self.redo();
+      }
+      if i.consume_key(cmd, Key::S) {
+        self.save_png();
+      }
+      if i.consume_key(cmd, Key::O) {
+        io::open_png(self.inbox.clone(), ctx.clone());
+      }
+      if i.consume_key(cmd, Key::V) {
+        paste = true;
+      }
+      if i.consume_key(cmd, Key::A) {
+        let (w, h) = self.img.dimensions();
+        self.tool = Tool::Select;
+        self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::Space) {
+        self.toggle_run();
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::Period) {
+        self.running = false;
+        self.step(1);
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::Escape) {
+        self.pasting = false;
+        self.sel_rect = None;
+        self.region_anchor = None;
+        self.refresh_region_selection();
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::Delete) || i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
+        self.delete_selection();
+      }
+      for (key, dx, dy) in [(Key::ArrowLeft, -1, 0), (Key::ArrowRight, 1, 0), (Key::ArrowUp, 0, -1), (Key::ArrowDown, 0, 1)] {
+        if i.consume_key(egui::Modifiers::SHIFT, key) {
+          self.transform(|img| doc::shift(img, dx, dy));
+        }
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::X) {
+        std::mem::swap(&mut self.primary, &mut self.secondary);
+      }
+      for tool in Tool::ALL {
+        if i.consume_key(egui::Modifiers::NONE, tool.key()) {
+          self.tool = tool;
+          self.pasting = false;
+        }
+      }
+      let num_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0];
+      for (k, resel) in num_keys.iter().zip(reso::resel::PALETTE_RESEL) {
+        if i.consume_key(egui::Modifiers::NONE, *k) {
+          self.primary = doc::px_of(resel);
+        }
+      }
+    });
+    if copy {
+      self.copy();
+    }
+    if cut {
+      self.cut();
+    }
+    if paste {
+      self.start_paste();
+    }
+  }
+
+  fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+    let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+    for f in dropped {
+      let name = f.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+      #[cfg(not(target_arch = "wasm32"))]
+      match f.bytes() {
+        Ok(bytes) => self.open_bytes(name, &bytes),
+        Err(e) => self.message = format!("Could not read {name}: {e}"),
+      }
+      #[cfg(target_arch = "wasm32")]
+      {
+        let inbox = self.inbox.clone();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+          match f.bytes_async().await {
+            Ok(bytes) => inbox.lock().unwrap().push((name, bytes)),
+            Err(e) => log::error!("Could not read {name}: {e}"),
+          }
+          ctx.request_repaint();
+        });
+      }
+    }
+    let opened: Vec<_> = std::mem::take(&mut *self.inbox.lock().unwrap());
+    for (name, bytes) in opened {
+      self.open_bytes(name, &bytes);
+    }
+  }
+
+  // ---------------------------------------------------------------- panels
+
+  fn menu_bar(&mut self, ui: &mut egui::Ui) {
+    egui::MenuBar::new().ui(ui, |ui| {
+      ui.menu_button("File", |ui| {
+        if ui.button("New…").clicked() {
+          self.new_dialog = Some(self.img.dimensions());
+        }
+        if ui.button("Open PNG…  (⌘O)").clicked() {
+          io::open_png(self.inbox.clone(), ui.ctx().clone());
+        }
+        if ui.button("Save PNG  (⌘S)").clicked() {
+          self.save_png();
+        }
+        if ui.button("Export GIF…").clicked() {
+          self.gif_dialog = Some(GifDialog { steps: 16, delay_ms: 100, scale: 8 });
+        }
+        ui.separator();
+        ui.menu_button("Examples", |ui| {
+          for (i, (name, _)) in EXAMPLES.iter().enumerate() {
+            if ui.button(*name).clicked() {
+              self.load_example(i);
+            }
+          }
+        });
+      });
+      ui.menu_button("Edit", |ui| {
+        if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo  (⌘Z)")).clicked() {
+          self.undo();
+        }
+        if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo  (⇧⌘Z)")).clicked() {
+          self.redo();
+        }
+        ui.separator();
+        let has_sel = self.sel_rect.is_some();
+        if ui.add_enabled(has_sel, egui::Button::new("Copy  (⌘C)")).clicked() {
+          self.copy();
+        }
+        if ui.add_enabled(has_sel, egui::Button::new("Cut  (⌘X)")).clicked() {
+          self.cut();
+        }
+        if ui.add_enabled(self.clipboard.is_some(), egui::Button::new("Paste  (⌘V)")).clicked() {
+          self.start_paste();
+        }
+        if ui.add_enabled(has_sel, egui::Button::new("Delete  (⌫)")).clicked() {
+          self.delete_selection();
+        }
+        if ui.button("Select all  (⌘A)").clicked() {
+          let (w, h) = self.img.dimensions();
+          self.tool = Tool::Select;
+          self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+        }
+      });
+      ui.menu_button("Board", |ui| {
+        ui.label("Shift (wraps around the torus):");
+        ui.horizontal(|ui| {
+          for (label, dx, dy) in [("←", -1, 0), ("→", 1, 0), ("↑", 0, -1), ("↓", 0, 1)] {
+            if ui.button(label).on_hover_text("Shift+arrow key").clicked() {
+              self.transform(|img| doc::shift(img, dx, dy));
+            }
+          }
+        });
+        ui.separator();
+        if ui.button("Resize…").clicked() {
+          self.resize_dialog = Some(self.img.dimensions());
+        }
+      });
+      ui.menu_button("View", |ui| {
+        if ui.button("Fit to window").clicked() {
+          self.fit_pending = true;
+        }
+        if ui.button("Actual pixels ×1").clicked() {
+          self.zoom = 1.0;
+        }
+        ui.checkbox(&mut self.show_grid, "Pixel grid");
+        ui.checkbox(&mut self.show_wrap, "Show wrap-around (torus)");
+      });
+      if ui.button("Help").clicked() {
+        self.show_help = !self.show_help;
+      }
+    });
+  }
+
+  fn run_bar(&mut self, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+      let play = if self.running { "⏸ Pause" } else { "▶ Play" };
+      if ui.button(play).on_hover_text("Space").clicked() {
+        self.toggle_run();
+      }
+      if ui.button("⏭ Step").on_hover_text(".").clicked() {
+        self.running = false;
+        self.step(1);
+      }
+      if ui
+        .add_enabled(self.run_start.is_some(), egui::Button::new("⏮ Reset"))
+        .on_hover_text("Back to the image as it was when the run started")
+        .clicked()
+      {
+        self.reset();
+      }
+      ui.separator();
+      ui.label("Speed");
+      ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(" steps/s"));
+      ui.separator();
+      ui.checkbox(&mut self.live, "Live compile")
+        .on_hover_text("Recompile after every edit. When off, edits wait for Compile or Reset.");
+      let stale = self.stale();
+      if ui
+        .add_enabled(stale, egui::Button::new(if stale { "⚙ Compile*" } else { "⚙ Compile" }))
+        .on_hover_text("Recompile the circuit from the image")
+        .clicked()
+      {
+        self.compile();
+      }
+      ui.separator();
+      if self.run_start.is_some() {
+        ui.label(format!("step {}", self.steps));
+      }
+    });
+  }
+
+  fn side_panel(&mut self, ui: &mut egui::Ui) {
+    ui.heading("Tools");
+    egui::Grid::new("tools").num_columns(2).show(ui, |ui| {
+      for (i, tool) in Tool::ALL.into_iter().enumerate() {
+        let r = ui
+          .selectable_label(self.tool == tool, tool.label())
+          .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()));
+        if r.clicked() {
+          self.tool = tool;
+          self.pasting = false;
+        }
+        if i % 2 == 1 {
+          ui.end_row();
+        }
+      }
+    });
+    ui.small(self.tool.help());
+    if self.tool == Tool::Rect {
+      ui.checkbox(&mut self.rect_filled, "Filled");
+    }
+
+    ui.separator();
+    ui.heading("Colors");
+    ui.horizontal(|ui| {
+      color_chip(ui, self.primary, 28.0).on_hover_text("Primary (left click)");
+      color_chip(ui, self.secondary, 20.0).on_hover_text("Secondary (right click)");
+      if ui.small_button("⇄").on_hover_text("Swap (X)").clicked() {
+        std::mem::swap(&mut self.primary, &mut self.secondary);
+      }
+      ui.label(px_name(self.primary));
+    });
+    ui.add_space(4.0);
+    for (i, resel) in reso::resel::PALETTE_RESEL.into_iter().enumerate() {
+      let px = doc::px_of(resel);
+      ui.horizontal(|ui| {
+        let r = color_chip(ui, px, 18.0);
+        let label = format!("{}  {}", (i + 1) % 10, resel_name(resel));
+        let r = r | ui.selectable_label(self.primary == px, label);
+        if r.clicked() {
+          self.primary = px;
+        }
+        if r.secondary_clicked() {
+          self.secondary = px;
+        }
+      });
+    }
+    ui.horizontal(|ui| {
+      let mut c = Color32::from_rgba_unmultiplied(self.primary[0], self.primary[1], self.primary[2], self.primary[3]);
+      if ui.color_edit_button_srgba(&mut c).changed() {
+        self.primary = Rgba(c.to_srgba_unmultiplied());
+      }
+      ui.label("Custom (decoration)");
+    });
+    ui.small("Colors outside the palette are decoration: they don't take part in the circuit, and are kept when you save.");
+
+    ui.separator();
+    ui.heading("Selection");
+    if let Some(sel) = self.region_sel.clone() {
+      ui.label(sel.describe());
+      ui.small(format!("{} adjacent region(s)", sel.adjacent));
+      if sel.group.is_some() {
+        ui.horizontal(|ui| {
+          ui.label("Recolor group:");
+          for color in WireColor::ALL {
+            let px = doc::px_of(color.resel(true));
+            let resp = color_chip(ui, px, 18.0).on_hover_text(color.name());
+            if resp.clicked() {
+              let xys = sel.xys.clone();
+              self.edit(|img| doc::recolor_wires(img, &xys, color));
+              if !self.live {
+                self.compile();
+              }
+            }
+          }
+        });
+      }
+      if self.stale() {
+        ui.colored_label(Color32::YELLOW, "Circuit is stale: compile to update.");
+      }
+    } else if let Some((a, b)) = self.sel_rect {
+      let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
+      ui.label(format!("Rectangle {}x{} at ({x0}, {y0})", x1 - x0 + 1, y1 - y0 + 1));
+    } else {
+      ui.small("Nothing selected. Use ◎ Region (G) to inspect circuit regions.");
+    }
+  }
+
+  fn status_bar(&mut self, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+      let s = self.stats;
+      ui.label(format!(
+        "{} {}x{}  |  wires {} ({} on) in {} groups, inputs {}, logic {}, outputs {}",
+        self.display_name(),
+        self.img.width(),
+        self.img.height(),
+        s.wires,
+        s.wires_on,
+        s.groups,
+        s.inputs,
+        s.logic,
+        s.outputs
+      ));
+      if self.stale() {
+        ui.colored_label(Color32::YELLOW, "(not compiled)");
+      }
+      ui.separator();
+      if let Some((x, y)) = self.hover {
+        if let Some(px) = self.img.get_pixel_checked(x as u32, y as u32) {
+          ui.label(format!("({x}, {y}) {}", px_name(*px)));
+        }
+      }
+      ui.separator();
+      ui.label(&self.message);
+    });
+  }
+
+  fn dialogs(&mut self, ctx: &egui::Context) {
+    if let Some((mut w, mut h)) = self.new_dialog {
+      let mut open = true;
+      let mut create = false;
+      egui::Window::new("New board").open(&mut open).collapsible(false).show(ctx, |ui| {
+        size_fields(ui, &mut w, &mut h);
+        create = ui.button("Create").clicked();
+      });
+      self.new_dialog = if create || !open { None } else { Some((w, h)) };
+      if create {
+        self.name.clear();
+        self.set_image(doc::blank(w, h));
+        self.message = format!("New {w}x{h} board");
+      }
+    }
+    if let Some((mut w, mut h)) = self.resize_dialog {
+      let mut open = true;
+      let mut apply = false;
+      egui::Window::new("Resize board").open(&mut open).collapsible(false).show(ctx, |ui| {
+        size_fields(ui, &mut w, &mut h);
+        ui.small("Anchored at the top-left. New area is empty. Remember the board wraps around.");
+        apply = ui.button("Resize").clicked();
+      });
+      self.resize_dialog = if apply || !open { None } else { Some((w, h)) };
+      if apply {
+        self.transform(|img| doc::resize(img, w, h));
+        self.fit_pending = true;
+      }
+    }
+    if let Some(mut d) = self.gif_dialog.take() {
+      let mut open = true;
+      let mut export = false;
+      let max_scale = (doc::MAX_SIDE / self.img.width().max(self.img.height())).max(1);
+      egui::Window::new("Export GIF").open(&mut open).collapsible(false).show(ctx, |ui| {
+        ui.add(egui::Slider::new(&mut d.steps, 1..=512).text("steps"));
+        ui.add(egui::Slider::new(&mut d.delay_ms, 10..=2000).text("ms per frame"));
+        ui.add(egui::Slider::new(&mut d.scale, 1..=max_scale.min(64)).text("scale"));
+        ui.small("Simulates from the current image. Frame 0 is the image itself.");
+        export = ui.button("Export").clicked();
+      });
+      if export {
+        self.export_gif(d.steps, d.delay_ms, d.scale);
+      } else if open {
+        self.gif_dialog = Some(d);
+      }
+    }
+    if self.show_help {
+      egui::Window::new("Reso editor help").open(&mut self.show_help).show(ctx, |ui| {
+        ui.label(HELP);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- canvas
+
+  fn canvas(&mut self, ui: &mut egui::Ui) {
+    let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    let area = resp.rect;
+    let (w, h) = (self.img.width() as f32, self.img.height() as f32);
+
+    if self.fit_pending {
+      self.zoom = ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(0.25, 64.0);
+      if self.zoom >= 1.0 {
+        self.zoom = self.zoom.floor();
+      }
+      self.pan = Vec2::ZERO;
+      self.fit_pending = false;
+    }
+
+    // Zoom (pinch / ctrl+scroll) about the cursor, and scroll to pan
+    if resp.hovered() {
+      let (zoom_delta, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta()));
+      if zoom_delta != 1.0 {
+        if let Some(p) = resp.hover_pos() {
+          let new_zoom = (self.zoom * zoom_delta).clamp(0.25, 128.0);
+          let center = area.center() + self.pan;
+          self.pan += (p - center) * (1.0 - new_zoom / self.zoom);
+          self.zoom = new_zoom;
+        }
+      }
+      self.pan += scroll;
+    }
+    let pan_drag = resp.dragged_by(egui::PointerButton::Middle) || (self.tool == Tool::Pan && resp.dragged());
+    if pan_drag {
+      self.pan += resp.drag_delta();
+    }
+
+    let size = Vec2::new(w, h) * self.zoom;
+    let img_rect = Rect::from_center_size(area.center() + self.pan, size);
+    let zoom = self.zoom;
+    let to_px = move |p: Pos2| -> (i64, i64) {
+      let v = (p - img_rect.min) / zoom;
+      (v.x.floor() as i64, v.y.floor() as i64)
+    };
+    let px_rect = move |x: i64, y: i64| -> Rect {
+      Rect::from_min_size(img_rect.min + Vec2::new(x as f32, y as f32) * zoom, Vec2::splat(zoom))
+    };
+
+    self.hover = resp.hover_pos().map(to_px).filter(|&(x, y)| x >= 0 && y >= 0 && x < w as i64 && y < h as i64);
+
+    if !pan_drag && self.tool != Tool::Pan {
+      self.canvas_input(ui, &resp, to_px);
+    }
+
+    // Textures
+    if self.texture.is_none() || self.tex_gen != self.img_gen {
+      let image = color_image(&self.img);
+      match &mut self.texture {
+        Some(t) => t.set(image, TextureOptions::NEAREST),
+        None => self.texture = Some(ui.ctx().load_texture("board", image, TextureOptions::NEAREST)),
+      }
+      self.tex_gen = self.img_gen;
+    }
+    if self.sel_texture.is_none() {
+      if let Some(sel) = &self.region_sel {
+        let mut mask = RgbaImage::from_pixel(self.img.width(), self.img.height(), Rgba([0, 0, 0, 150]));
+        for &(x, y) in &sel.xys {
+          if x < mask.width() as usize && y < mask.height() as usize {
+            mask.put_pixel(x as u32, y as u32, Rgba([0, 0, 0, 0]));
+          }
+        }
+        self.sel_texture = Some(ui.ctx().load_texture("selection", color_image(&mask), TextureOptions::NEAREST));
+      }
+    }
+
+    // Draw
+    painter.rect_filled(area, 0.0, Color32::from_gray(40));
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    let tex = self.texture.as_ref().unwrap().id();
+    if self.show_wrap {
+      for dy in -1..=1 {
+        for dx in -1..=1 {
+          if dx != 0 || dy != 0 {
+            let r = img_rect.translate(Vec2::new(dx as f32 * size.x, dy as f32 * size.y));
+            painter.image(tex, r, uv, Color32::from_white_alpha(90));
+          }
+        }
+      }
+    }
+    painter.image(tex, img_rect, uv, Color32::WHITE);
+    if let Some(t) = &self.sel_texture {
+      painter.image(t.id(), img_rect, uv, Color32::WHITE);
+    }
+    if self.show_grid && self.zoom >= 8.0 {
+      let stroke = Stroke::new(1.0, Color32::from_white_alpha(18));
+      let vis = img_rect.intersect(area);
+      let (x0, y0) = to_px(vis.min);
+      let (x1, y1) = to_px(vis.max);
+      for x in x0.max(0)..=(x1 + 1).min(w as i64) {
+        let sx = img_rect.min.x + x as f32 * self.zoom;
+        painter.line_segment([Pos2::new(sx, vis.min.y), Pos2::new(sx, vis.max.y)], stroke);
+      }
+      for y in y0.max(0)..=(y1 + 1).min(h as i64) {
+        let sy = img_rect.min.y + y as f32 * self.zoom;
+        painter.line_segment([Pos2::new(vis.min.x, sy), Pos2::new(vis.max.x, sy)], stroke);
+      }
+    }
+    painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+
+    // Previews
+    if let Some(d) = &self.drag {
+      let color = if d.secondary { self.secondary } else { self.primary };
+      let c = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 200);
+      match self.tool {
+        Tool::Line => {
+          for (x, y) in doc::line_points(d.start, d.last) {
+            painter.rect_filled(px_rect(x, y), 0.0, c);
+          }
+        }
+        Tool::Rect => {
+          let (x0, y0, x1, y1) = doc::rect_bounds(d.start, d.last);
+          if self.rect_filled {
+            painter.rect_filled(px_rect(x0, y0).union(px_rect(x1, y1)), 0.0, c);
+          } else {
+            let r = px_rect(x0, y0).union(px_rect(x1, y1));
+            painter.rect_stroke(r.shrink(self.zoom / 2.0), 0.0, Stroke::new(self.zoom, c), egui::StrokeKind::Middle);
+          }
+        }
+        _ => {}
+      }
+    }
+    if let Some((a, b)) = self.sel_rect {
+      let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
+      let r = px_rect(x0, y0).union(px_rect(x1, y1));
+      painter.rect_stroke(r, 0.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
+      painter.rect_stroke(r.expand(1.5), 0.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
+    }
+    if self.pasting {
+      if let (Some(clip), Some((x, y))) = (&self.clipboard, resp.hover_pos().map(to_px)) {
+        if self.clip_texture.is_none() {
+          self.clip_texture = Some(ui.ctx().load_texture("clipboard", color_image(clip), TextureOptions::NEAREST));
+        }
+        let r = Rect::from_min_size(px_rect(x, y).min, Vec2::new(clip.width() as f32, clip.height() as f32) * self.zoom);
+        painter.image(self.clip_texture.as_ref().unwrap().id(), r, uv, Color32::from_white_alpha(200));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
+      }
+    }
+    if let Some((x, y)) = self.hover {
+      if matches!(self.tool, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Fill | Tool::Eyedropper) {
+        painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+      }
+    }
+  }
+
+  fn canvas_input(&mut self, ui: &egui::Ui, resp: &egui::Response, to_px: impl Fn(Pos2) -> (i64, i64)) {
+    let pointer = ui.input(|i| i.pointer.clone());
+    let Some(pos) = pointer.interact_pos() else { return };
+    let p = to_px(pos);
+    let secondary_down = pointer.secondary_down();
+    let pressed = resp.drag_started_by(egui::PointerButton::Primary)
+      || resp.drag_started_by(egui::PointerButton::Secondary)
+      || (resp.clicked() || resp.secondary_clicked()) && self.drag.is_none();
+
+    // Paste mode: click to place, right-click to cancel
+    if self.pasting {
+      if resp.secondary_clicked() {
+        self.pasting = false;
+      } else if resp.clicked() {
+        if let Some(clip) = self.clipboard.clone() {
+          self.edit(|img| doc::paste(img, &clip, p.0, p.1));
+          self.sel_rect = Some((p, (p.0 + clip.width() as i64 - 1, p.1 + clip.height() as i64 - 1)));
+        }
+        self.pasting = false;
+      }
+      return;
+    }
+
+    let secondary = resp.secondary_clicked() || resp.drag_started_by(egui::PointerButton::Secondary) || secondary_down;
+    let color = if secondary { self.secondary } else { self.primary };
+
+    match self.tool {
+      Tool::Pencil | Tool::Line | Tool::Rect | Tool::Select => {
+        if pressed && self.drag.is_none() {
+          let before = (self.tool == Tool::Pencil).then(|| self.img.clone());
+          self.drag = Some(Drag { secondary, start: p, last: p, before });
+          if self.tool == Tool::Pencil && doc::put(&mut self.img, p.0, p.1, color) {
+            self.after_edit();
+          }
+          if self.tool == Tool::Select {
+            self.region_anchor = None;
+            self.refresh_region_selection();
+          }
+        }
+        if let Some(d) = self.drag.as_mut() {
+          let color = if d.secondary { self.secondary } else { self.primary };
+          if p != d.last {
+            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color) {
+              self.img_gen += 1;
+              self.edit_gen += 1;
+            }
+            d.last = p;
+          }
+          if self.tool == Tool::Select {
+            self.sel_rect = Some((d.start, d.last));
+          }
+        }
+        let released = resp.drag_stopped() || resp.clicked() || resp.secondary_clicked() || !pointer.any_down();
+        if released {
+          if let Some(d) = self.drag.take() {
+            let color = if d.secondary { self.secondary } else { self.primary };
+            match self.tool {
+              Tool::Pencil => {
+                if let Some(before) = d.before {
+                  if before != self.img {
+                    self.history.push(before);
+                  }
+                }
+              }
+              Tool::Line => {
+                self.edit(|img| doc::draw_line(img, d.start, d.last, color));
+              }
+              Tool::Rect => {
+                let filled = self.rect_filled;
+                self.edit(|img| doc::draw_rect(img, d.start, d.last, color, filled));
+              }
+              Tool::Select
+                if d.start == d.last && resp.clicked() => {
+                  self.sel_rect = None;
+                }
+              _ => {}
+            }
+          }
+        }
+      }
+      Tool::Fill => {
+        if resp.clicked() || resp.secondary_clicked() {
+          self.edit(|img| doc::flood_fill(img, p.0, p.1, color));
+        }
+      }
+      Tool::Eyedropper => {
+        if resp.clicked() || resp.secondary_clicked() {
+          if let Some(px) = self.img.get_pixel_checked(p.0.max(0) as u32, p.1.max(0) as u32).copied() {
+            if p.0 >= 0 && p.1 >= 0 {
+              if resp.secondary_clicked() { self.secondary = px } else { self.primary = px }
+            }
+          }
+        }
+      }
+      Tool::Region => {
+        if resp.clicked() {
+          if self.rc.is_none() {
+            self.compile();
+          }
+          self.sel_rect = None;
+          self.region_anchor = (p.0 >= 0 && p.1 >= 0).then_some((p.0 as usize, p.1 as usize));
+          self.refresh_region_selection();
+          if self.region_sel.is_none() {
+            self.region_anchor = None;
+          }
+        }
+      }
+      Tool::Pan => {}
+    }
+  }
+}
+
+impl eframe::App for EditorApp {
+  fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    let ctx = ui.ctx().clone();
+    self.handle_dropped_files(&ctx);
+    self.handle_shortcuts(&ctx);
+
+    egui::Panel::top("menu").show(ui, |ui| {
+      self.menu_bar(ui);
+      self.run_bar(ui);
+    });
+    egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+    egui::Panel::left("side").resizable(false).show(ui, |ui| {
+      egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+    });
+    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
+    self.dialogs(&ctx);
+
+    // Live compile: after edits, recompile before simulating further
+    if self.live && self.stale() {
+      self.compile();
+    }
+    self.run_frame(ctx.input(|i| i.time));
+    if self.running {
+      ctx.request_repaint();
+    }
+  }
+
+  fn save(&mut self, storage: &mut dyn eframe::Storage) {
+    if self.saved_gen != self.img_gen {
+      if let Ok(bytes) = doc::encode_png(&self.img) {
+        storage.set_string(KEY_DOC, base64::engine::general_purpose::STANDARD.encode(bytes));
+        storage.set_string(KEY_NAME, self.name.clone());
+        self.saved_gen = self.img_gen;
+      }
+    }
+    storage.set_string(KEY_SETTINGS, self.settings_string());
+  }
+
+  fn auto_save_interval(&self) -> std::time::Duration {
+    std::time::Duration::from_secs(5)
+  }
+
+  #[cfg(target_arch = "wasm32")]
+  fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+    Some(&mut *self)
+  }
+}
+
+// -------------------------------------------------------------------- helpers
+
+const HELP: &str = "\
+Reso circuits are pixel art. Wires (orange, sapphire, lime; dark = off, bright = on) \
+carry signals into input nodes (+), through AND (&) / XOR (^) nodes, to output nodes (=), \
+which drive wires. An input touching no logic or output is a wire crossing.
+
+Tools: B pencil, L line, R rect, F fill, I pick, M select, G region, H pan.
+Colors: 1–0 pick the palette, X swaps primary/secondary. Right click draws with secondary.
+Run: Space play/pause, . single step. Reset returns to the image when the run started.
+Board: Shift+arrows shift the board around the torus.
+Edit: ⌘Z / ⇧⌘Z undo/redo, ⌘C/⌘X/⌘V, ⌫ delete, ⌘A select all, Esc deselect.
+View: scroll to pan, pinch or ctrl+scroll to zoom, middle-drag to pan.
+
+Live compile recompiles after every edit. With it off, the running circuit keeps its \
+old shape (only wire pixels still of their old color are updated) until you Compile or Reset. \
+Shift and resize always recompile.
+
+Files: open/save PNG, or drop a PNG on the window. Your work is autosaved locally.";
+
+fn color_image(img: &RgbaImage) -> egui::ColorImage {
+  egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
+}
+
+fn color_chip(ui: &mut egui::Ui, px: Px, size: f32) -> egui::Response {
+  let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+  ui.painter().rect_filled(rect, 2.0, Color32::from_rgba_unmultiplied(px[0], px[1], px[2], px[3]));
+  ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, Color32::from_gray(140)), egui::StrokeKind::Inside);
+  resp
+}
+
+fn resel_name(r: Resel) -> &'static str {
+  match r {
+    Resel::WireOrangeOff => "orange wire (off)",
+    Resel::WireOrangeOn => "orange wire (on)",
+    Resel::WireSapphireOff => "sapphire wire (off)",
+    Resel::WireSapphireOn => "sapphire wire (on)",
+    Resel::WireLimeOff => "lime wire (off)",
+    Resel::WireLimeOn => "lime wire (on)",
+    Resel::AND => "AND",
+    Resel::XOR => "XOR",
+    Resel::Input => "input",
+    Resel::Output => "output",
+    Resel::Empty => "empty",
+  }
+}
+
+fn px_name(px: Px) -> String {
+  let hex = format!("#{:02x}{:02x}{:02x}", px[0], px[1], px[2]);
+  match doc::resel_of(px) {
+    Resel::Empty if px != EMPTY => format!("{hex} decoration"),
+    r => format!("{hex} {}", resel_name(r)),
+  }
+}
+
+fn size_fields(ui: &mut egui::Ui, w: &mut u32, h: &mut u32) {
+  ui.horizontal(|ui| {
+    ui.label("Width");
+    ui.add(egui::DragValue::new(w).range(1..=doc::MAX_SIDE));
+    ui.label("Height");
+    ui.add(egui::DragValue::new(h).range(1..=doc::MAX_SIDE));
+  });
+}

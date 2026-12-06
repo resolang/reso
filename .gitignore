@@ -3,3 +3,4 @@
 *.vscode
 
 
+/crates/reso-editor/dist

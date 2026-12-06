@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reso editor</title>
+  <link data-trunk rel="rust" data-bin="reso-editor" data-wasm-opt="2" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #282828; }
+    #reso_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+    #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+               color: #ccc; font: 16px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <canvas id="reso_canvas"></canvas>
+  <div id="loading"><p>Loading the Reso editor…</p></div>
+</body>
+</html>

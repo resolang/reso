@@ -14,6 +14,7 @@ mod incidencemap;
 mod wiregroup;
 #[allow(unused_parens)]
 mod resocircuit;
+mod animate;
 
 use image::{DynamicImage};
 use std::time::{SystemTime, UNIX_EPOCH, SystemTimeError, Duration};
@@ -25,8 +26,9 @@ use reselboard::{
 };
 //use regionmap::{RegionMap};
 use resocircuit::{ResoCircuit};
+use animate::{GifOptions, GifRecorder};
 
-/// Simple program to greet a person
+/// Reso: simulate pixel-art logic circuits
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
@@ -41,6 +43,19 @@ struct Args {
     /// Number of simulation steps to run
     #[arg(short, long, default_value_t = 1)]
     numiter: usize,
+
+    /// Save the simulation as an animated GIF, e.g. `out.gif`.
+    /// Frame 0 is the input image, then one frame per step.
+    #[arg(short, long)]
+    gif: Option<String>,
+
+    /// GIF frame delay, in milliseconds (rounded to 10ms by the GIF format)
+    #[arg(long, default_value_t = 100)]
+    gif_delay: u32,
+
+    /// GIF upscale factor (nearest neighbor), e.g. 8 makes each pixel 8x8
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
+    gif_scale: u32,
 
     /// Print to console
     #[arg(short, long)]
@@ -67,6 +82,17 @@ pub fn main() {
   }
 
 
+  // Optional GIF recorder; frame 0 is the input image
+  let mut gif_recorder = args.gif.as_ref().map(|path| {
+    let file = std::fs::File::create(path)
+      .unwrap_or_else(|e| panic!("Could not create GIF file {}: {}", path, e));
+    let options = GifOptions { delay_ms: args.gif_delay, scale: args.gif_scale };
+    let mut recorder = GifRecorder::new(std::io::BufWriter::new(file), options)
+      .expect("Could not start GIF");
+    recorder.push(&rc).expect("Could not write GIF frame");
+    recorder
+  });
+
   let mut tt_interpolated: String;
   let start_time = SystemTime::now();
 
@@ -85,8 +111,15 @@ pub fn main() {
     }
     rc.iterate();
 
-    if args.output.is_some() {
+    if args.output.is_some() || gif_recorder.is_some() {
       rc.update_pixels();
+    }
+
+    if let Some(recorder) = gif_recorder.as_mut() {
+      recorder.push(&rc).expect("Could not write GIF frame");
+    }
+
+    if args.output.is_some() {
       rc.get_image().unwrap().save(
         format!(
           "{}{}.png",
@@ -95,6 +128,14 @@ pub fn main() {
         )
       );
     }   
+  }
+
+  // Finish the GIF (flushes and closes the file)
+  drop(gif_recorder);
+  if args.verbose {
+    if let Some(path) = &args.gif {
+      println!("Saved {} frames to {}", args.numiter + 1, path);
+    }
   }
 
   // Print time

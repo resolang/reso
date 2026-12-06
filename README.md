@@ -20,6 +20,15 @@ cargo install reso
 reso --input reso_logo.png --output out_ --numiter 16 --verbose
 ```
 
+To save the simulation as a looping animated GIF instead of (or as well as) PNG frames, use `--gif`. Frame 0 is the input image, then one frame per step:
+
+```sh
+# 12 steps, each pixel scaled up 16x, 300ms per frame
+reso --input src/testing/demo_all_features.png --numiter 12 --gif demo.gif --gif-scale 16 --gif-delay 300
+```
+
+`src/testing/demo_all_features.png` is a small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
+
 Alternatively, you can clone Reso [from GitHub](https://github.com/resolang/reso) or [from GitLab](https://gitlab.com/resolang/reso/):
 
 

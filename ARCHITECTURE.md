@@ -9,6 +9,7 @@ Each module builds on the one before it. Imports confirm this chain:
 graph LR;
   resel.rs-->reselboard.rs-->regionmap.rs-->incidencemap.rs-->resocircuit.rs-->main.rs
   regionmap.rs-->wiregroup.rs-->resocircuit.rs
+  resocircuit.rs-->animate.rs-->main.rs
 ```
 
 Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel`, `ReselBoard`, `RegionMap`, `IncidenceMap` and `WireGroups`; `regionmap.rs` uses `get_neighbors` from `reselboard.rs`), and almost everything uses `Resel`.
@@ -25,7 +26,8 @@ Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel
 | IncidenceMap | Edges in a graph | `incidencemap.rs` | Circuits are graphs, and an incidence map is like an adjacency map, but it fits this use case better. It is stored per element class (e.g. `input_inc_wires`, `wire_inc_outputs`) using *dense indices* (see below). |
 | WireGroups | Wires soldered together | `wiregroup.rs` | Groups of wire regions linked by *wire crossings* (v2). Every wire in a group shares one state. See "Wire crossings" below. |
 | ResoCircuit | A logic graph | `resocircuit.rs` | The executable logic graph. Owns the `ReselBoard`, `RegionMap`, `IncidenceMap`, `WireGroups`, and the per-iteration state. |
-| `main.rs` | | `main.rs` | `clap` CLI. Compiles the input image, calls `iterate()` + `update_pixels()` `numiter` times, and saves each frame as a PNG. |
+| GifRecorder | Screen recorder | `animate.rs` | Writes a `ResoCircuit`'s image as GIF frames (exact palette, optional nearest-neighbor upscale, loops forever). `simulate_to_gif()` runs a whole simulation into a GIF. |
+| `main.rs` | | `main.rs` | `clap` CLI. Compiles the input image, calls `iterate()` + `update_pixels()` `numiter` times, and saves each frame as a PNG (`--output`) and/or an animated GIF (`--gif`). |
 
 Reso is a toy for simulating logic circuits defined by pixel art. It does so by compiling regions of pixels into their corresponding logical elements, and compiling a logic graph from adjacent regions of pixels. The major inspiration is Minecraft's redstone and esolangs like Piet.
 

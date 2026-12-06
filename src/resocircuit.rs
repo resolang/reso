@@ -430,6 +430,40 @@ use super::*;
   }
 
   #[test]
+  fn test_demo_all_features() {
+    // demo_all_features.png: a 3-phase ring (orange -> sapphire -> lime)
+    // drives a half adder; the lime ring and both adder outputs pass through
+    // one wide crossing (lime over lime, and AND changes lime -> sapphire).
+    let mut rc = ResoCircuit::from(
+      ReselBoard::from(
+        load_image_from_filename("./src/testing/demo_all_features.png").unwrap()
+      )
+    );
+    let wire_at = |rc: &ResoCircuit, x: usize, y: usize| {
+      rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[x][y]]]
+    };
+    // (ring O, ring S, ring L left, ring L right, XOR above, XOR below, AND above, AND below)
+    let probes = [(1,1), (21,1), (1,14), (21,14), (8,7), (8,16), (10,7), (10,16)];
+    let states = |rc: &ResoCircuit| probes.map(|(x, y)| wire_at(rc, x, y));
+
+    // 3 groups of linked wires: lime ring, XOR out, AND out
+    assert_eq!(rc.wg.group_to_wires.iter().filter(|g| g.len() == 2).count(), 3);
+
+    let expected = [
+      // O     S      L      L      XOR    XOR    AND    AND
+      [true,  true,  false, false, false, false, false, false], // t=0
+      [false, true,  true,  true,  false, false, true,  true ], // t=1
+      [true,  false, true,  true,  true,  true,  false, false], // t=2
+      [true,  true,  false, false, true,  true,  false, false], // t=3
+      [false, true,  true,  true,  false, false, true,  true ], // t=4 (period 3)
+    ];
+    for (tt, want) in expected.iter().enumerate() {
+      if tt > 0 { rc.iterate() }
+      assert_eq!(states(&rc), *want, "t={}", tt);
+    }
+  }
+
+  #[test]
   fn test_reso_logo() {
     let mut rc = ResoCircuit::from(
       ReselBoard::from(

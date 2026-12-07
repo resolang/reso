@@ -25,69 +25,53 @@ pub const EXAMPLES: &[(&str, &[u8])] = &[
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
-  Pencil,
-  Line,
-  Rect,
-  Fill,
-  Eyedropper,
+  Cursor,
   Select,
-  Region,
-  Move,
-  Pan,
+  Pencil,
+  Eyedropper,
+  Line,
+  Fill,
+  Rect,
 }
 
 impl Tool {
-  const ALL: [Tool; 9] = [
-    Tool::Pencil,
-    Tool::Line,
-    Tool::Rect,
-    Tool::Fill,
-    Tool::Eyedropper,
-    Tool::Select,
-    Tool::Region,
-    Tool::Move,
-    Tool::Pan,
-  ];
+  /// In the order of the tool grid, two per row
+  const ALL: [Tool; 7] = [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect];
 
   fn label(self) -> &'static str {
     match self {
-      Tool::Pencil => "Pencil",
-      Tool::Line => "Line",
-      Tool::Rect => "Rect",
-      Tool::Fill => "Fill",
-      Tool::Eyedropper => "Pick",
+      Tool::Cursor => "Cursor",
       Tool::Select => "Select",
-      Tool::Region => "Region",
-      Tool::Move => "Move",
-      Tool::Pan => "Pan",
+      Tool::Pencil => "Pencil",
+      Tool::Eyedropper => "Pick",
+      Tool::Line => "Line",
+      Tool::Fill => "Fill",
+      Tool::Rect => "Rect",
     }
   }
 
   fn key(self) -> Key {
     match self {
-      Tool::Pencil => Key::B,
-      Tool::Line => Key::L,
-      Tool::Rect => Key::R,
-      Tool::Fill => Key::F,
-      Tool::Eyedropper => Key::I,
+      Tool::Cursor => Key::V,
       Tool::Select => Key::M,
-      Tool::Region => Key::G,
-      Tool::Move => Key::V,
-      Tool::Pan => Key::H,
+      Tool::Pencil => Key::B,
+      Tool::Eyedropper => Key::I,
+      Tool::Line => Key::L,
+      Tool::Fill => Key::F,
+      Tool::Rect => Key::R,
     }
   }
 
   fn help(self) -> &'static str {
     match self {
+      Tool::Cursor => "Click a region to select it (wires select their whole group). Drag the selection to move it, \
+wrapping around the torus; drag anywhere else to pan.",
+      Tool::Select => "Drag to select a rectangle. Move it with the Cursor; copy, cut and paste from the Edit menu.",
       Tool::Pencil => "Draw pixels. Left: primary color, right: secondary.",
+      Tool::Eyedropper => "Click to pick a color. Left: primary, right: secondary.",
       Tool::Line => "Drag a straight line.",
-      Tool::Rect => "Drag a rectangle (outline, or filled with the option below).",
       Tool::Fill => "Flood-fill the area of one exact color (doesn't wrap).",
-      Tool::Eyedropper => "Pick a color. Left: primary, right: secondary.",
-      Tool::Select => "Drag to select a rectangle. Copy/cut/paste/delete via the Edit menu or shortcuts.",
-      Tool::Region => "Click to select a circuit region. Wires select their whole wire group, across crossings.",
-      Tool::Move => "Drag to move the selection, or the whole board if nothing is selected. Wraps around the torus. Shift+arrows nudge by one pixel.",
-      Tool::Pan => "Drag to move the view. (Middle-drag or scroll works with any tool.)",
+      Tool::Rect => "Drag a rectangle (outline, or filled with the option below).",
     }
   }
 }
@@ -101,13 +85,19 @@ struct Drag {
   before: Option<RgbaImage>,
 }
 
-/// A Move-tool drag in progress
+/// A Cursor drag that moves the selection
 struct MoveDrag {
   before: RgbaImage,
   start: (i64, i64),
   offset: (i64, i64),
-  /// The selection being moved, or None for the whole board
-  rect: Option<((i64, i64), (i64, i64))>,
+  what: Moving,
+}
+
+/// What a move drag carries
+enum Moving {
+  Rect((i64, i64), (i64, i64)),
+  /// A region selection: its pixels, and the clicked pixel
+  Pixels(Vec<(usize, usize)>, (usize, usize)),
 }
 
 struct GifDialog {
@@ -128,6 +118,8 @@ pub struct EditorApp {
   tool: Tool,
   primary: Px,
   secondary: Px,
+  /// The "other" (off-palette, decoration) color in the palette
+  custom: Px,
   rect_filled: bool,
 
   // View
@@ -146,11 +138,16 @@ pub struct EditorApp {
   // Canvas interaction
   drag: Option<Drag>,
   move_drag: Option<MoveDrag>,
+  /// The current Cursor drag pans the view (it didn't start on the selection)
+  cursor_pan: bool,
   sel_rect: Option<((i64, i64), (i64, i64))>,
   clipboard: Option<RgbaImage>,
   clip_texture: Option<TextureHandle>,
   pasting: bool,
   region_anchor: Option<(usize, usize)>,
+  /// After moving a region selection: the pixels moved, which stay the
+  /// selection even if they now touch (and merge with) other regions
+  moved_xys: Option<Vec<(usize, usize)>>,
   region_sel: Option<Selection>,
 
   // Circuit and simulation
@@ -198,6 +195,12 @@ impl EditorApp {
 
   /// Move the selection (or the whole board) by one step, wrapping. Recompiles.
   fn nudge(&mut self, dx: i64, dy: i64) {
+    if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
+      let (x, y) = doc::moved_pixels(&self.img, &[anchor], dx, dy)[0];
+      self.region_anchor = Some((x, y));
+      self.moved_xys = Some(doc::moved_pixels(&self.img, &sel.xys, dx, dy));
+      return self.transform(|img| doc::move_pixels(img, &sel.xys, dx, dy));
+    }
     let rect = self.sel_rect;
     if let Some((a, b)) = rect {
       self.sel_rect = doc::moved_rect(&self.img, a, b, dx, dy);
@@ -215,6 +218,7 @@ impl EditorApp {
       tool: Tool::Pencil,
       primary: doc::px_of(Resel::WireOrangeOff),
       secondary: EMPTY,
+      custom: Rgba([0x8a, 0x6f, 0xb0, 0xff]),
       rect_filled: false,
       zoom: 8.0,
       pan: Vec2::ZERO,
@@ -228,11 +232,13 @@ impl EditorApp {
       last_img_rect: Rect::NOTHING,
       drag: None,
       move_drag: None,
+      cursor_pan: false,
       sel_rect: None,
       clipboard: None,
       clip_texture: None,
       pasting: false,
       region_anchor: None,
+      moved_xys: None,
       region_sel: None,
       rc: None,
       compiled_edit_gen: 0,
@@ -309,6 +315,7 @@ impl EditorApp {
     self.sel_rect = None;
     self.pasting = false;
     self.region_anchor = None;
+    self.moved_xys = None;
     self.fit_pending = true;
     self.edit_gen += 1;
     self.img_gen += 1;
@@ -400,6 +407,9 @@ impl EditorApp {
       (Some(rc), Some((x, y))) => sim::select_at(rc, x, y),
       _ => None,
     };
+    if let (Some(sel), Some(xys)) = (self.region_sel.as_mut(), &self.moved_xys) {
+      sel.xys = xys.clone();
+    }
     self.sel_texture = None;
   }
 
@@ -589,6 +599,7 @@ impl EditorApp {
         self.pasting = false;
         self.sel_rect = None;
         self.region_anchor = None;
+        self.moved_xys = None;
         self.refresh_region_selection();
       }
       if i.consume_key(egui::Modifiers::NONE, Key::Delete) || i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
@@ -811,30 +822,7 @@ impl EditorApp {
       }
     });
     ui.small(px_name(self.primary));
-    ui.add_space(4.0);
-    for (i, resel) in reso::resel::PALETTE_RESEL.into_iter().enumerate() {
-      let px = doc::px_of(resel);
-      ui.horizontal(|ui| {
-        let r = color_chip(ui, px, 18.0);
-        let key = if i < 10 { format!("{}", (i + 1) % 10) } else { " ".to_string() };
-        let label = format!("{key}  {}", resel_name(resel));
-        let r = r | ui.selectable_label(self.primary == px, label);
-        if r.clicked() {
-          self.primary = px;
-        }
-        if r.secondary_clicked() {
-          self.secondary = px;
-        }
-      });
-    }
-    ui.horizontal(|ui| {
-      let mut c = Color32::from_rgba_unmultiplied(self.primary[0], self.primary[1], self.primary[2], self.primary[3]);
-      if ui.color_edit_button_srgba(&mut c).changed() {
-        self.primary = Rgba(c.to_srgba_unmultiplied());
-      }
-      ui.label("Custom (decoration)");
-    });
-    ui.small("Colors outside the palette are decoration: they don't take part in the circuit, and are kept when you save.");
+    self.palette(ui);
 
     ui.separator();
     theme::heading(ui, "Selection");
@@ -864,8 +852,70 @@ impl EditorApp {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
       ui.label(format!("Rectangle {}x{} at ({x0}, {y0})", x1 - x0 + 1, y1 - y0 + 1));
     } else {
-      ui.small("Nothing selected. Use the Region tool (G) to inspect circuit regions.");
+      ui.small("Nothing selected. Click a region with the Cursor (V) to inspect it.");
     }
+  }
+
+  /// Palette buttons, grouped: wires by color (off, on), then nodes, then other colors.
+  fn palette(&mut self, ui: &mut egui::Ui) {
+    // An off-palette primary (e.g. from the eyedropper) becomes "other"
+    if doc::resel_of(self.primary) == Resel::Empty && self.primary != EMPTY {
+      self.custom = self.primary;
+    }
+    let gap = ui.spacing().item_spacing.x;
+    let full = ui.available_width();
+    let half = (full - gap) / 2.0;
+    let label_w = 58.0;
+    let wire_w = (full - label_w - 2.0 * gap) / 2.0;
+    let key_of = |resel: Resel| {
+      let i = reso::resel::PALETTE_RESEL.iter().position(|&r| r == resel)?;
+      (i < 10).then(|| ((i + 1) % 10).to_string())
+    };
+    theme::heading_compact(ui, "Wires");
+    egui::Grid::new("palette-wires").num_columns(3).spacing([gap, 6.0]).show(ui, |ui| {
+      for color in WireColor::ALL {
+        theme::cell_label(ui, capitalize(color.name()).as_str(), label_w);
+        for on in [false, true] {
+          let resel = color.resel(on);
+          self.pick(ui, doc::px_of(resel), if on { "on" } else { "off" }, key_of(resel), wire_w);
+        }
+        ui.end_row();
+      }
+    });
+    theme::heading_compact(ui, "Nodes");
+    egui::Grid::new("palette-nodes").num_columns(2).spacing([gap, 6.0]).show(ui, |ui| {
+      for row in [[(Resel::AND, "AND"), (Resel::XOR, "XOR")], [(Resel::Input, "Input"), (Resel::Output, "Output")]] {
+        for (resel, text) in row {
+          self.pick(ui, doc::px_of(resel), text, key_of(resel), half);
+        }
+        ui.end_row();
+      }
+      self.pick(ui, EMPTY, "Empty", None, half);
+      // Any color off the palette: decoration. Click to pick it and edit it.
+      let custom = self.custom;
+      let r = self.pick(ui, custom, "other", None, half);
+      egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        let mut c = color32(self.custom);
+        if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::OnlyBlend) {
+          self.custom = Rgba(c.to_srgba_unmultiplied());
+          self.primary = self.custom;
+        }
+      });
+      ui.end_row();
+    });
+  }
+
+  /// One palette button: left click sets the primary color, right click the secondary.
+  fn pick(&mut self, ui: &mut egui::Ui, px: Px, text: &str, hint: Option<String>, width: f32) -> egui::Response {
+    let r = theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, self.primary == px)
+      .on_hover_text(format!("{}\nLeft click: primary, right click: secondary", px_name(px)));
+    if r.clicked() {
+      self.primary = px;
+    }
+    if r.secondary_clicked() {
+      self.secondary = px;
+    }
+    r
   }
 
   fn status_bar(&mut self, ui: &mut egui::Ui) {
@@ -1000,7 +1050,16 @@ impl EditorApp {
       }
       self.pan += scroll;
     }
-    let pan_drag = resp.dragged_by(egui::PointerButton::Middle) || (self.tool == Tool::Pan && resp.dragged());
+    // The Cursor pans when a drag starts off the selection
+    if self.tool == Tool::Cursor && resp.drag_started_by(egui::PointerButton::Primary) && !self.pasting {
+      let (r, z) = (self.last_img_rect, self.zoom);
+      let origin = ui.input(|i| i.pointer.press_origin()).map(|p| (p - r.min) / z);
+      self.cursor_pan = !origin.is_some_and(|v| self.on_selection((v.x.floor() as i64, v.y.floor() as i64)));
+    }
+    if !resp.dragged() {
+      self.cursor_pan = false;
+    }
+    let pan_drag = resp.dragged_by(egui::PointerButton::Middle) || (self.cursor_pan && resp.dragged());
     if pan_drag {
       self.pan += resp.drag_delta();
     }
@@ -1019,15 +1078,17 @@ impl EditorApp {
 
     self.hover = resp.hover_pos().map(to_px).filter(|&(x, y)| x >= 0 && y >= 0 && x < w as i64 && y < h as i64);
 
-    if resp.hovered() {
-      match self.tool {
-        Tool::Move if self.move_drag.is_some() => ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing),
-        Tool::Move => ui.ctx().set_cursor_icon(egui::CursorIcon::Move),
-        Tool::Pan => ui.ctx().set_cursor_icon(egui::CursorIcon::Grab),
-        _ => {}
-      }
+    if resp.hovered() && self.tool == Tool::Cursor && !self.pasting {
+      let icon = if self.move_drag.is_some() || pan_drag {
+        egui::CursorIcon::Grabbing
+      } else if self.hover.is_some_and(|p| self.on_selection(p)) {
+        egui::CursorIcon::Grab
+      } else {
+        egui::CursorIcon::Default
+      };
+      ui.ctx().set_cursor_icon(icon);
     }
-    if !pan_drag && self.tool != Tool::Pan {
+    if !pan_drag {
       self.canvas_input(ui, &resp, to_px);
     }
 
@@ -1169,6 +1230,7 @@ impl EditorApp {
           }
           if self.tool == Tool::Select {
             self.region_anchor = None;
+            self.moved_xys = None;
             self.refresh_region_selection();
           }
         }
@@ -1227,38 +1289,66 @@ impl EditorApp {
           }
         }
       }
-      Tool::Region => {
-        if resp.clicked() {
-          if self.rc.is_none() {
-            self.compile();
-          }
-          self.sel_rect = None;
-          self.region_anchor = (p.0 >= 0 && p.1 >= 0).then_some((p.0 as usize, p.1 as usize));
-          self.refresh_region_selection();
-          if self.region_sel.is_none() {
-            self.region_anchor = None;
-          }
-        }
-      }
-      Tool::Move => self.move_input(resp, &pointer, p, to_px),
-      Tool::Pan => {}
+      Tool::Cursor => self.cursor_input(resp, &pointer, p, to_px),
     }
   }
 
-  fn move_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
-    if resp.drag_started_by(egui::PointerButton::Primary) && self.move_drag.is_none() {
-      let start = pointer.press_origin().map(&to_px).unwrap_or(p);
-      self.region_anchor = None;
+  /// Whether pixel `p` is in the current selection (rectangle or region)
+  fn on_selection(&self, p: (i64, i64)) -> bool {
+    if let Some((a, b)) = self.sel_rect {
+      let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
+      return (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1);
+    }
+    let (Some(sel), Ok(x), Ok(y)) = (&self.region_sel, usize::try_from(p.0), usize::try_from(p.1)) else { return false };
+    sel.xys.contains(&(x, y))
+  }
+
+  /// Cursor: click selects a region; a drag that starts on the selection moves it.
+  /// (Drags that start elsewhere pan the view; `canvas` handles those.)
+  fn cursor_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
+    if resp.clicked() && self.move_drag.is_none() {
+      if self.rc.is_none() || self.stale() {
+        self.compile();
+      }
+      self.sel_rect = None;
+      self.region_anchor = (p.0 >= 0 && p.1 >= 0).then_some((p.0 as usize, p.1 as usize));
+      self.moved_xys = None;
       self.refresh_region_selection();
-      self.move_drag = Some(MoveDrag { before: self.img.clone(), start, offset: (0, 0), rect: self.sel_rect });
+      if self.region_sel.is_none() {
+        self.region_anchor = None;
+        self.moved_xys = None;
+      }
+      return;
+    }
+    if resp.drag_started_by(egui::PointerButton::Primary) && self.move_drag.is_none() && !self.cursor_pan {
+      let start = pointer.press_origin().map(&to_px).unwrap_or(p);
+      let what = match (self.sel_rect, &self.region_sel, self.region_anchor) {
+        (Some((a, b)), _, _) => Some(Moving::Rect(a, b)),
+        (None, Some(sel), Some(anchor)) => Some(Moving::Pixels(sel.xys.clone(), anchor)),
+        _ => None,
+      };
+      if let Some(what) = what {
+        self.move_drag = Some(MoveDrag { before: self.img.clone(), start, offset: (0, 0), what });
+      }
     }
     if let Some(m) = self.move_drag.as_mut() {
       let offset = (p.0 - m.start.0, p.1 - m.start.1);
       if offset != m.offset {
         m.offset = offset;
-        self.img = doc::move_area(&m.before, m.rect, offset.0, offset.1);
-        if let Some((a, b)) = m.rect {
-          self.sel_rect = doc::moved_rect(&m.before, a, b, offset.0, offset.1);
+        match &m.what {
+          Moving::Rect(a, b) => {
+            self.img = doc::move_area(&m.before, Some((*a, *b)), offset.0, offset.1);
+            self.sel_rect = doc::moved_rect(&m.before, *a, *b, offset.0, offset.1);
+          }
+          Moving::Pixels(xys, anchor) => {
+            self.img = doc::move_pixels(&m.before, xys, offset.0, offset.1);
+            self.region_anchor = Some(doc::moved_pixels(&m.before, &[*anchor], offset.0, offset.1)[0]);
+            self.moved_xys = Some(doc::moved_pixels(&m.before, xys, offset.0, offset.1));
+            if let Some(sel) = self.region_sel.as_mut() {
+              sel.xys = self.moved_xys.clone().unwrap();
+            }
+            self.sel_texture = None;
+          }
         }
         self.after_edit();
       }
@@ -1269,6 +1359,8 @@ impl EditorApp {
           self.history.push(m.before);
           let (w, h) = (self.img.width() as i64, self.img.height() as i64);
           self.message = format!("Moved by ({}, {})", m.offset.0.rem_euclid(w), m.offset.1.rem_euclid(h));
+          // Moving always recompiles, so the selection follows what moved
+          self.compile();
         }
       }
     }
@@ -1353,15 +1445,13 @@ An input that touches no logic or output node is a wire crossing.";
 /// Keyboard and mouse bindings, by section: (keys, action). "Cmd" means Cmd on macOS, Ctrl elsewhere.
 const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
   ("Tools", &[
-    ("B", "Pencil"),
-    ("L", "Line"),
-    ("R", "Rectangle"),
-    ("F", "Fill"),
-    ("I", "Pick a color"),
+    ("V", "Cursor: click a region or wire group to select it, drag the selection to move it, drag elsewhere to pan"),
     ("M", "Select a rectangle"),
-    ("G", "Select a region or wire group"),
-    ("V", "Move the selection or the whole board"),
-    ("H", "Pan the view"),
+    ("B", "Pencil"),
+    ("I", "Pick a color"),
+    ("L", "Line"),
+    ("F", "Fill"),
+    ("R", "Rectangle"),
   ]),
   ("Colors", &[
     ("1 … 0", "Palette colors"),
@@ -1379,7 +1469,7 @@ const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("Delete", "Clear the selection"),
     ("Cmd+A", "Select all"),
     ("Esc", "Deselect, cancel paste"),
-    ("Shift+Arrows", "Nudge the selection (or the board) one pixel, wrapping"),
+    ("Shift+Arrows", "Nudge the selection (or the whole board) one pixel, wrapping"),
   ]),
   ("File", &[
     ("Cmd+O", "Open a PNG"),
@@ -1387,9 +1477,9 @@ const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("Drop a PNG", "Open it"),
   ]),
   ("View", &[
-    ("Scroll", "Pan"),
+    ("Scroll, two fingers", "Pan"),
     ("Pinch, Ctrl+Scroll", "Zoom"),
-    ("Middle drag", "Pan"),
+    ("Middle drag", "Pan (any tool)"),
   ]),
 ];
 
@@ -1431,6 +1521,15 @@ fn shortcut(ctx: &egui::Context, key: &str) -> String {
 
 fn color_image(img: &RgbaImage) -> egui::ColorImage {
   egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
+}
+
+fn color32(px: Px) -> Color32 {
+  Color32::from_rgba_unmultiplied(px[0], px[1], px[2], px[3])
+}
+
+fn capitalize(s: &str) -> String {
+  let mut c = s.chars();
+  c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn color_chip(ui: &mut egui::Ui, px: Px, size: f32) -> egui::Response {
@@ -1627,7 +1726,7 @@ mod tests {
   #[test]
   fn region_select_wire_group_and_recolor() {
     let mut h = Harness::new();
-    h.key(Key::G, Modifiers::NONE);
+    h.key(Key::V, Modifiers::NONE);
     h.click(1, 1); // the orange ring wire
     let sel = h.app.region_sel.clone().expect("a wire should be selected");
     assert!(sel.group.is_some());
@@ -1660,15 +1759,39 @@ mod tests {
   }
 
   #[test]
-  fn move_tool_slides_whole_board_and_nudges() {
+  fn cursor_pans_off_the_selection_and_nudges_the_board() {
     let mut h = Harness::new();
     let start = h.app.img.clone();
+    let pan = h.app.pan;
     h.key(Key::V, Modifiers::NONE);
     h.drag((5, 5), (7, 4));
-    assert_eq!(h.app.img, doc::shift(&start, 2, -1));
-    assert!(!h.app.stale());
+    assert_eq!(h.app.img, start, "dragging with nothing selected only pans");
+    assert_ne!(h.app.pan, pan);
     h.key(Key::ArrowLeft, Modifiers::SHIFT);
-    assert_eq!(h.app.img, doc::shift(&start, 1, -1));
+    assert_eq!(h.app.img, doc::shift(&start, -1, 0));
+    assert!(!h.app.stale());
+  }
+
+  #[test]
+  fn cursor_moves_a_selected_region() {
+    let mut h = Harness::new();
+    h.key(Key::V, Modifiers::NONE);
+    h.click(1, 1); // the orange ring wire group
+    let sel = h.app.region_sel.clone().expect("selected");
+    let before = h.app.img.clone();
+    h.drag((1, 1), (1, 2));
+    let moved = doc::move_pixels(&before, &sel.xys, 0, 1);
+    assert!(h.app.img == moved);
+    assert!(h.app.region_sel.as_ref().is_some_and(|s| s.xys.contains(&(1, 2))), "the selection follows");
+    assert!(!h.app.stale());
+    let moved_xys = doc::moved_pixels(&before, &sel.xys, 0, 1);
+    h.key(Key::ArrowRight, Modifiers::SHIFT);
+    assert!(h.app.img == doc::move_pixels(&moved, &moved_xys, 1, 0), "nudge moves the same pixels again");
+    let n = h.app.region_sel.as_ref().map(|s| s.xys.len());
+    assert_eq!(n, Some(sel.xys.len()), "the selection stays what was moved, even if it merged");
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert!(h.app.img == before);
   }
 
   #[test]
@@ -1742,7 +1865,7 @@ mod tests {
   fn screenshot() {
     let path = std::env::var("RESO_SCREENSHOT").expect("set RESO_SCREENSHOT");
     let mut app = EditorApp::with_storage(None);
-    app.tool = Tool::Region;
+    app.tool = Tool::Cursor;
     let mut harness = egui_kittest::Harness::builder()
       .with_size(Vec2::new(1280.0, 800.0))
       .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), app);

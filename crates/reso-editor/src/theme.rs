@@ -217,14 +217,35 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, enabled
 /// Like `button`, but fills the given width (for tool grids), with an optional
 /// subtle keyboard-shortcut hint in the right corner.
 pub fn button_wide(ui: &mut egui::Ui, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
+  wide_button(ui, None, text, hint, width, selected)
+}
+
+/// Like `button_wide`, with a color swatch on the left (for the palette).
+pub fn swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
+  wide_button(ui, Some(swatch), text, hint, width, selected)
+}
+
+fn wide_button(ui: &mut egui::Ui, swatch: Option<Color32>, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
   let font = FontId::new(14.0, FontFamily::Name(BOLD.into()));
   let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
   resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
   if ui.is_rect_visible(rect) {
     let down = resp.is_pointer_button_down_on();
-    paint_button(ui.painter(), rect, rect, text, font, selected, true, resp.hovered(), down);
+    let nudge = Vec2::new(0.0, if down { 1.0 } else { 0.0 });
+    // With a swatch, center the text between the swatch and the hint
+    let text_rect = match swatch {
+      Some(_) => Rect::from_min_max(rect.min + Vec2::new(26.0, 0.0), rect.max - Vec2::new(if hint.is_some() { 14.0 } else { 4.0 }, 0.0)),
+      None => rect,
+    };
+    paint_button(ui.painter(), rect, text_rect, text, font, selected, true, resp.hovered(), down);
+    if let Some(color) = swatch {
+      let sw = Rect::from_center_size(rect.left_center() + Vec2::new(15.0, 0.0) + nudge, Vec2::splat(13.0));
+      ui.painter().rect_filled(sw.translate(Vec2::new(0.0, 1.0)), 3.0, c::ENGRAVE_LIGHT);
+      ui.painter().rect_filled(sw, 3.0, color);
+      ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
+    }
     if let Some(hint) = hint {
-      let pos = rect.right_center() + Vec2::new(-8.0, if down { 1.0 } else { 0.0 });
+      let pos = rect.right_center() + Vec2::new(-8.0, 0.0) + nudge;
       let small = FontId::new(10.5, FontFamily::Name(BOLD.into()));
       if selected {
         ui.painter().text(pos, Align2::RIGHT_CENTER, hint, small, Color32::from_white_alpha(150));
@@ -234,6 +255,13 @@ pub fn button_wide(ui: &mut egui::Ui, text: &str, hint: Option<&str>, width: f32
     }
   }
   resp
+}
+
+/// Small engraved text in a fixed-size cell (row labels in grids).
+pub fn cell_label(ui: &mut egui::Ui, text: &str, width: f32) {
+  let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
+  let font = FontId::new(13.0, FontFamily::Name(BOLD.into()));
+  engraved(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, text, font, c::TEXT_WEAK);
 }
 
 /// A key label drawn as a small raised keycap (for the help table).

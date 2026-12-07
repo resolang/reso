@@ -78,7 +78,7 @@ Decisions:
 - **Running.** Play, pause, single step, speed. Edits while running: write state back into the pixels, apply the edit, recompile. With live-compile off, edits wait until Compile or Reset. **Reset** returns to the image as it was when the run started.
 - **First version:** pencil, line, rectangle, fill, eyedropper, rectangle select (copy/cut/paste/delete), region/group select; undo/redo; torus shift; board resize; play/pause/step/speed; PNG load/save (file dialog, drag-and-drop); GIF export (via the engine's `animate`); autosave (localStorage on web, app storage on desktop).
 
-**Status: first version implemented**, plus: open from URL (`?src=`), a Move tool (selection or whole board, torus wrap), and `reso-player`, a simulator-only build for embedding.
+**Status: first version implemented**, plus: open from URL (`?src=`), a Cursor tool (click selects a region, drag moves the selection with torus wrap or pans), grouped palette, and `reso-player`, a simulator-only build for embedding.
 
 Code is in `crates/reso-editor` (branch `editor`). See ARCHITECTURE.md "Editor".
 

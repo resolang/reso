@@ -226,6 +226,25 @@ pub fn moved_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), dx: i64, dy: i6
   Some(((nx, ny), (nx + (x1 - x0) as i64, ny + (y1 - y0) as i64)))
 }
 
+/// Move a set of pixels (e.g. a selected region) by (dx, dy), wrapping
+/// around the torus. The pixels left behind become Empty.
+pub fn move_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> RgbaImage {
+  let mut out = img.clone();
+  for &(x, y) in xys {
+    put(&mut out, x as i64, y as i64, EMPTY);
+  }
+  for (&(x, y), &(nx, ny)) in xys.iter().zip(&moved_pixels(img, xys, dx, dy)) {
+    put(&mut out, nx as i64, ny as i64, *img.get_pixel(x as u32, y as u32));
+  }
+  out
+}
+
+/// Where `move_pixels` puts each pixel.
+pub fn moved_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> Vec<(usize, usize)> {
+  let (w, h) = (img.width() as i64, img.height() as i64);
+  xys.iter().map(|&(x, y)| ((x as i64 + dx).rem_euclid(w) as usize, (y as i64 + dy).rem_euclid(h) as usize)).collect()
+}
+
 fn clip(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> Option<(u32, u32, u32, u32)> {
   let (x0, y0, x1, y1) = rect_bounds(a, b);
   let (w, h) = (img.width() as i64, img.height() as i64);
@@ -382,4 +401,18 @@ mod tests {
     let img = from_ascii(&["O?", "?+"]);
     assert_eq!(decode_png(&encode_png(&img).unwrap()).unwrap(), img);
   }
+
+  #[test]
+  fn move_pixels_wraps_and_clears() {
+    let mut img = blank(4, 3);
+    let red = Rgba([200, 0, 0, 255]);
+    put(&mut img, 3, 1, red);
+    put(&mut img, 0, 0, red);
+    let out = move_pixels(&img, &[(3, 1)], 2, -2);
+    assert_eq!(*out.get_pixel(3, 1), EMPTY);
+    assert_eq!(*out.get_pixel(1, 2), red);
+    assert_eq!(*out.get_pixel(0, 0), red, "unselected pixels stay");
+    assert_eq!(moved_pixels(&img, &[(3, 1)], 2, -2), vec![(1, 2)]);
+  }
+
 }

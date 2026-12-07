@@ -171,6 +171,10 @@ pub struct EditorApp {
   theme_pref: egui::ThemePreference,
   /// Recent (time, steps) samples while running, for the measured rate
   rate_samples: std::collections::VecDeque<(f64, u64)>,
+  /// Earlier states of this run, for stepping back: (steps, image, edit_gen)
+  run_back: std::collections::VecDeque<(u64, RgbaImage, u64)>,
+  /// Wire groups to watch, by a pixel in each: the run pauses when one changes
+  watches: Vec<(usize, usize)>,
   gif_dialog: Option<GifDialog>,
   show_help: bool,
   url_dialog: Option<String>,
@@ -283,6 +287,8 @@ impl EditorApp {
       tile_dialog: None,
       theme_pref: egui::ThemePreference::System,
       rate_samples: Default::default(),
+      run_back: Default::default(),
+      watches: Vec::new(),
       gif_dialog: None,
       show_help: false,
       inbox: Inbox::default(),
@@ -351,6 +357,7 @@ impl EditorApp {
     self.pasting = false;
     self.region_anchor = None;
     self.moved_xys = None;
+    self.watches.clear();
     self.fit_pending = true;
     self.edit_gen += 1;
     self.img_gen += 1;
@@ -460,11 +467,34 @@ impl EditorApp {
 
   fn step(&mut self, n: u64) {
     self.begin_run_if_needed();
+    self.remember_for_back();
     let Some(rc) = self.rc.as_mut() else { return };
-    for _ in 0..n {
+    // Watched wire groups (by one wire in each), and their states now
+    let watched: Vec<usize> = self
+      .watches
+      .iter()
+      .filter(|&&(x, y)| x < rc.rm.width && y < rc.rm.height)
+      .map(|&(x, y)| rc.rm.xy_to_region[x][y])
+      .filter(|&r| rc.rm.region_to_resel[r].is_wire())
+      .map(|r| rc.rm.reverse_dense[r])
+      .collect();
+    let before: Vec<bool> = watched.iter().map(|&wi| rc.wire_state[wi]).collect();
+    let mut done = 0;
+    let mut tripped = None;
+    while done < n {
       rc.iterate();
+      done += 1;
+      if let Some(i) = watched.iter().zip(&before).position(|(&wi, &was)| rc.wire_state[wi] != was) {
+        tripped = Some(rc.wire_state[watched[i]]);
+        break;
+      }
     }
-    self.steps += n;
+    self.steps += done;
+    if let Some(on) = tripped {
+      self.running = false;
+      self.message = format!("Paused at step {}: a watched wire turned {}", self.steps, if on { "on" } else { "off" });
+    }
+    let Some(rc) = self.rc.as_mut() else { return };
     if sim::write_state(rc, &mut self.img) {
       self.img_gen += 1;
     }
@@ -474,6 +504,65 @@ impl EditorApp {
         let wi = rc.rm.reverse_dense[rc.rm.xy_to_region[x][y]];
         sel.on = Some(rc.wire_state[wi]);
       }
+    }
+  }
+
+  /// Bytes of run states kept for stepping back
+  const BACK_BUDGET: usize = 64 << 20;
+
+  /// Keep the current state, to step back to. Forgets states from before an edit.
+  fn remember_for_back(&mut self) {
+    if self.run_back.back().is_some_and(|b| b.2 != self.edit_gen) {
+      self.run_back.clear();
+    }
+    let size = self.img.as_raw().len().max(1);
+    if size > Self::BACK_BUDGET / 8 {
+      return; // too big to keep many: no stepping back
+    }
+    while !self.run_back.is_empty() && (self.run_back.len() + 1) * size > Self::BACK_BUDGET {
+      self.run_back.pop_front();
+    }
+    self.run_back.push_back((self.steps, self.img.clone(), self.edit_gen));
+  }
+
+  /// (Not while edits wait for a compile: going back recompiles from the image.)
+  fn can_step_back(&self) -> bool {
+    !self.stale() && self.run_back.back().is_some_and(|b| b.2 == self.edit_gen)
+  }
+
+  /// Go back to the state before the last step (or the last frame's steps, when running fast).
+  fn step_back(&mut self) {
+    self.running = false;
+    if !self.can_step_back() {
+      self.run_back.clear();
+      return;
+    }
+    let (steps, img, _) = self.run_back.pop_back().unwrap();
+    self.img = img;
+    self.img_gen += 1;
+    self.steps = steps;
+    // Wire state lives in the pixels, so compiling the image restores the circuit
+    self.compile();
+    self.message = format!("Back to step {steps}");
+  }
+
+  /// The wire group (index) under a pixel, in the compiled circuit
+  fn group_at(&self, (x, y): (usize, usize)) -> Option<usize> {
+    self.rc.as_ref().and_then(|rc| sim::select_at(rc, x, y)).and_then(|s| s.group).map(|g| g.0)
+  }
+
+  fn is_watched(&self, anchor: (usize, usize)) -> bool {
+    let g = self.group_at(anchor);
+    g.is_some() && self.watches.iter().any(|&w| self.group_at(w) == g)
+  }
+
+  fn toggle_watch(&mut self, anchor: (usize, usize)) {
+    let g = self.group_at(anchor);
+    let before = self.watches.len();
+    let keep: Vec<_> = self.watches.iter().copied().filter(|&w| self.group_at(w) != g).collect();
+    self.watches = keep;
+    if self.watches.len() == before {
+      self.watches.push(anchor);
     }
   }
 
@@ -491,6 +580,7 @@ impl EditorApp {
 
   fn stop_run(&mut self) {
     self.running = false;
+    self.run_back.clear();
     self.run_start = None;
     self.steps = 0;
   }
@@ -498,6 +588,7 @@ impl EditorApp {
   /// Return to the image as it was when the run started, and recompile.
   fn reset(&mut self) {
     self.running = false;
+    self.run_back.clear();
     if let Some(start) = self.run_start.take() {
       let before = std::mem::replace(&mut self.img, start);
       if before != self.img {
@@ -637,6 +728,9 @@ impl EditorApp {
       }
       if i.consume_key(egui::Modifiers::NONE, Key::Space) {
         self.toggle_run();
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::Comma) {
+        self.step_back();
       }
       if i.consume_key(egui::Modifiers::NONE, Key::Period) {
         self.running = false;
@@ -825,6 +919,12 @@ impl EditorApp {
       if theme::button(ui, icon, play, self.running, true).on_hover_text("Space").clicked() {
         self.toggle_run();
       }
+      if theme::button(ui, Icon::Back, "Back", false, self.can_step_back())
+        .on_hover_text("Step back (,)")
+        .clicked()
+      {
+        self.step_back();
+      }
       if theme::button(ui, Icon::Step, "Step", false, true).on_hover_text(".").clicked() {
         self.running = false;
         self.step(1);
@@ -905,6 +1005,16 @@ impl EditorApp {
     if let Some(sel) = self.region_sel.clone() {
       ui.label(sel.describe());
       ui.small(format!("{} adjacent region(s)", sel.adjacent));
+      if let (Some(_), Some(anchor)) = (sel.group, self.region_anchor) {
+        let watched = self.is_watched(anchor);
+        if ui
+          .checkbox(&mut watched.clone(), "Watch: pause when it changes")
+          .on_hover_text("While running, pause as soon as this wire group turns on or off")
+          .clicked()
+        {
+          self.toggle_watch(anchor);
+        }
+      }
       if sel.group.is_some() {
         ui.horizontal(|ui| {
           ui.label("Recolor group:");
@@ -1012,6 +1122,13 @@ impl EditorApp {
       ));
       if self.stale() {
         ui.colored_label(theme::c().WARN, "(not compiled)");
+      }
+      if !self.watches.is_empty() {
+        ui.separator();
+        ui.label(format!("watching {}", self.watches.len()));
+        if ui.small_button("Clear").on_hover_text("Stop watching all wires").clicked() {
+          self.watches.clear();
+        }
       }
       ui.separator();
       if let Some((x, y)) = self.hover {
@@ -1298,6 +1415,13 @@ impl EditorApp {
         painter.image(self.clip_texture.as_ref().unwrap().id(), r, uv, Color32::from_white_alpha(200));
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
       }
+    }
+    // Watched wire groups: a ring on the pixel each was picked by
+    for &(x, y) in &self.watches {
+      let c = px_rect(x as i64, y as i64).center();
+      let r = (self.zoom * 0.32).max(3.0);
+      painter.circle_stroke(c, r + 1.0, Stroke::new(1.0, Color32::BLACK));
+      painter.circle_stroke(c, r, Stroke::new(1.5, Color32::from_rgb(0xff, 0xd8, 0x4a)));
     }
     if let Some((x, y)) = hover_raw.filter(|_| self.hover.is_some()) {
       if matches!(self.tool, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Fill | Tool::Eyedropper) {
@@ -1601,6 +1725,7 @@ const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
   ("Run", &[
     ("Space", "Play or pause"),
     (".", "Step once"),
+    (",", "Step back"),
   ]),
   ("Edit", &[
     ("Cmd+Z", "Undo"),
@@ -1969,6 +2094,53 @@ mod tests {
   }
 
   #[test]
+  fn step_back_returns_to_earlier_states() {
+    let mut h = Harness::new();
+    let start = h.app.img.clone();
+    h.key(Key::Period, Modifiers::NONE);
+    let one = h.app.img.clone();
+    h.key(Key::Period, Modifiers::NONE);
+    h.key(Key::Period, Modifiers::NONE);
+    assert_eq!(h.app.steps, 3);
+    h.key(Key::Comma, Modifiers::NONE);
+    h.key(Key::Comma, Modifiers::NONE);
+    assert_eq!(h.app.steps, 1);
+    assert!(h.app.img == one);
+    // and running forward again from there matches the first time
+    h.key(Key::Comma, Modifiers::NONE);
+    assert!(h.app.img == start);
+    h.key(Key::Period, Modifiers::NONE);
+    assert!(h.app.img == one);
+    // an edit forgets the earlier states
+    h.app.edit(|img| doc::put(img, 0, 0, px_of_test()));
+    assert!(!h.app.can_step_back());
+  }
+
+  fn px_of_test() -> Px {
+    Rgba([9, 9, 9, 255])
+  }
+
+  #[test]
+  fn a_watched_wire_pauses_the_run() {
+    let mut h = Harness::new();
+    // The demo's 3-phase ring: each ring wire changes within a few steps
+    h.key(Key::V, Modifiers::NONE);
+    h.click(1, 1);
+    let anchor = h.app.region_anchor.unwrap();
+    h.app.toggle_watch(anchor);
+    assert!(h.app.is_watched(anchor));
+    let was = h.app.region_sel.as_ref().unwrap().on;
+    h.app.running = true;
+    h.app.step(100);
+    assert!(!h.app.running, "paused");
+    assert!(h.app.steps < 100);
+    assert_ne!(h.app.region_sel.as_ref().unwrap().on, was);
+    assert!(h.app.message.contains("watched wire"), "{}", h.app.message);
+    h.app.toggle_watch(anchor);
+    assert!(h.app.watches.is_empty());
+  }
+
+  #[test]
   fn opens_from_url_or_path() {
     let mut h = Harness::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../reso/src/testing/test_crossing.png");
@@ -2046,6 +2218,7 @@ mod tests {
     harness.run_steps(4);
     harness.state_mut().region_anchor = Some((1, 1));
     harness.state_mut().refresh_region_selection();
+    harness.state_mut().toggle_watch((1, 1));
     for _ in 0..6 {
       harness.state_mut().step(1);
     }

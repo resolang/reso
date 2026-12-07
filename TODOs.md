@@ -78,7 +78,7 @@ Decisions:
 - **Running.** Play, pause, single step, speed. Edits while running: write state back into the pixels, apply the edit, recompile. With live-compile off, edits wait until Compile or Reset. **Reset** returns to the image as it was when the run started.
 - **First version:** pencil, line, rectangle, fill, eyedropper, rectangle select (copy/cut/paste/delete), region/group select; undo/redo; torus shift; board resize; play/pause/step/speed; PNG load/save (file dialog, drag-and-drop); GIF export (via the engine's `animate`); autosave (localStorage on web, app storage on desktop).
 
-**Status: first version implemented**, plus: open from URL (`?src=`), a Cursor tool (click selects a region, drag moves the selection with torus wrap or pans), grouped palette, and `reso-player`, a simulator-only build for embedding.
+**Status: first version implemented**, plus: open from URL (`?src=`), a Cursor tool (click selects a region, drag moves the selection with torus wrap or pans), grouped palette, dark theme (follows the OS), Board > Tile, measured steps/s, step back (`,`), watched wires that pause the run, share links, and `reso-player`, a simulator-only build for embedding.
 
 Code is in `crates/reso-editor` (branch `editor`). See ARCHITECTURE.md "Editor".
 
@@ -87,7 +87,7 @@ Later (planned, not in the first version):
 - **Incremental recompile.** Today every edit recompiles the whole board, O(pixels). Plan: recompile only regions touched by an edit, plus their neighbors and any wire groups that pass through changed input regions; fall back to full recompile when a region merge/split is ambiguous. Needs a benchmark board (CPU-scale) first, to know whether this is worth it.
 - **Touch and mobile.** Pinch-zoom and two-finger pan; long-press for the eyedropper; a bigger toolbar. egui handles touch input, so this is mostly layout and gestures.
 - **Custom palettes.** Engine: make the palette a value (`Palette` struct) instead of `const` tables, passed into `ReselBoard::from`. Editor: palette picker, and save the palette alongside the image (PNG text chunk). Old TODO.
-- **Share by URL.** Encode the PNG (it is already compact) as base64url in the URL fragment, so nothing is uploaded. Large boards need a size limit or a fallback to file download.
+- ~~**Share by URL.**~~ Done for small boards: File > Copy share link puts the PNG as base64url in the fragment (`#png=`, at most `io::SHARE_MAX` chars); bigger boards are told to share the file. The player reads it too.
 - **Select-and-move with auto-generated crossings.** Shelved, see above.
 
 ## New website

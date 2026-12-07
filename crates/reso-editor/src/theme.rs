@@ -270,6 +270,7 @@ pub enum Icon {
   Pause,
   Step,
   Reset,
+  Back,
 }
 
 const ICON_W: f32 = 12.0;
@@ -290,6 +291,7 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32)
     Icon::Pause => vec![bar(-4.5), bar(1.5)],
     Icon::Step => vec![tri(-5.0, 2.5), bar(2.5)],
     Icon::Reset => vec![bar(-5.5), tri(5.0, -2.5)],
+    Icon::Back => vec![tri(1.5, -6.0), bar(2.5)],
   };
   for s in shapes {
     painter.add(s);

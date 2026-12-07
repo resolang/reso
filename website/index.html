@@ -17,7 +17,7 @@
 
 <header class="bar">
   <div class="inner">
-    <a class="wordmark" href="./">Reso</a>
+    <a class="wordmark" href="index.html">Reso</a>
     <nav>
       <a href="#circuit-execution">Circuit execution</a>
       <a href="#examples">Examples</a>
@@ -36,9 +36,9 @@
     <p>Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.</p>
     <div class="buttons">
       <!-- Claude-written -->
-      <a class="button primary" href="editor/?src=../circuits/reso_logo.png">Edit the logo</a>
+      <a class="button primary" href="editor/index.html?src=../circuits/reso_logo.png" data-circuit="circuits/reso_logo.png">Edit the logo</a>
       <!-- Claude-written -->
-      <a class="button" href="editor/">Open the editor</a>
+      <a class="button" href="editor/index.html">Open the editor</a>
     </div>
   </div>
   <div class="screen" style="--aspect: 2 / 1.2" data-player="circuits/reso_logo.png" data-speed="2" data-autoplay>
@@ -90,7 +90,7 @@
       <img class="pixels" src="images/demo.gif" width="384" height="304" alt="The demo circuit, running">
     </div>
     <figcaption>A small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
-      <br><a href="editor/?src=../circuits/demo_all_features.png">Open in the editor</a></figcaption>
+      <br><a href="editor/index.html?src=../circuits/demo_all_features.png" data-circuit="circuits/demo_all_features.png">Open in the editor</a></figcaption>
   </figure>
   <figure style="margin-top: 22px">
     <div class="screen" style="--aspect: 1448 / 560" data-player="circuits/life_glider_8x8.png" data-speed="24">
@@ -98,7 +98,7 @@
     </div>
     <!-- Claude-written -->
     <figcaption>Conway's Game of Life, as a tileable Reso cell, tiled 8x8 with a glider.
-      <a href="editor/?src=../circuits/life_glider_8x8.png">Open in the editor</a></figcaption>
+      <a href="editor/index.html?src=../circuits/life_glider_8x8.png" data-circuit="circuits/life_glider_8x8.png">Open in the editor</a></figcaption>
   </figure>
 </section>
 
@@ -108,7 +108,7 @@
   <img class="shot light" src="images/editor_light.png" width="1460" height="760" alt="The Reso editor, running the Reso logo">
   <img class="shot dark" src="images/editor_dark.png" width="1460" height="760" alt="The Reso editor, running the Reso logo">
   <div class="buttons">
-    <a class="button primary" href="editor/">Open the editor</a>
+    <a class="button primary" href="editor/index.html">Open the editor</a>
     <a class="button" href="https://github.com/resolang/reso/blob/main/book/src/editor.md">Editor guide</a>
   </div>
 </section>
@@ -141,6 +141,7 @@ cargo run -p reso-editor --release</code></pre>
   Copyright 2018-2024 Lynn Pepin. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
 </footer>
 
+<script src="circuits.js"></script>
 <script src="site.js"></script>
 </body>
 </html>

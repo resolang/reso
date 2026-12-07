@@ -175,7 +175,7 @@ for (x,y) in (width, height):
 
 # Editor
 
-`crates/reso-editor` is a library with two egui/eframe apps, each native and web (wasm, built with `trunk`): the editor (`src/main.rs`, `index.html`) and the player (`src/bin/reso-player.rs`, `player.html`), a simulator-only view for embedding. `lib.rs` has the shared native/web launchers. One module per concern:
+`crates/reso-editor` is a library with two egui/eframe apps, each native and web (wasm, built with `trunk`): the editor (`src/main.rs`, `index.html`) and the player (`src/bin/reso-player.rs`, `player.html`), a simulator-only view for embedding. `lib.rs` has the shared native/web launchers. Web builds need no server (they also work opened from `file://`): `Trunk.toml` makes paths relative and runs `static_page.py` after each build, which replaces trunk's ES-module loader with plain scripts and adds the wasm as a base64 script, used only on `file://`, where browsers won't fetch files. One module per concern:
 
 | Module | What |
 | ------ | ---- |

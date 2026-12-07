@@ -64,6 +64,8 @@ cd crates/reso-editor && trunk serve --release
 # then open http://127.0.0.1:8080
 ```
 
+`trunk build --release` (in `crates/reso-editor`) puts the editor in `dist/`. It needs no server: put it on any static host, or open `dist/index.html` from the disk.
+
 ![Selecting a wire group in the editor](./book/src/images/editor_select.png)
 
 Click a region with the Cursor tool to select it: a gate, or a whole wire group, including wires joined through crossings. The Selection panel tells you what it is, lets you recolor it, and can watch it, pausing the run as soon as it turns on or off.

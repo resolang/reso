@@ -195,9 +195,10 @@ impl EditorApp {
     if let Some(src) = src.filter(|s| !s.is_empty()) {
       app.open_url(&src, &cc.egui_ctx);
     }
-    // A shared board in the link: `#png=...`
+    // A shared board in the link: `#png=...`, optionally with `&name=...`
     if let Some(value) = io::page_param("png") {
-      app.inbox.lock().unwrap().push(("shared".to_string(), io::decode_share(&value)));
+      let name = io::page_param("name").filter(|n| !n.is_empty()).unwrap_or_else(|| "shared".to_string());
+      app.inbox.lock().unwrap().push((name, io::decode_share(&value)));
       io::clear_fragment();
     }
     app

@@ -8,7 +8,7 @@ Reso compiles pixel-art images into logic circuits and simulates them. Cargo wor
 
 - `crates/reso` — engine library (deps: `image` with png+gif only; must keep building for `wasm32-unknown-unknown`, so no clap/fs-only deps).
 - `crates/reso-cli` — the `reso` binary (package `reso-cli`; `cargo install reso-cli`).
-- `crates/reso-editor` — library + two egui/eframe apps, native and web (`trunk`): `reso-editor` (index.html) and `reso-player` (player.html, embeddable simulator). Not published, not deployed anywhere.
+- `crates/reso-editor` — library + two egui/eframe apps, native and web (`trunk`): `reso-editor` (index.html) and `reso-player` (player.html, embeddable simulator). Not published, not deployed anywhere. Web builds work from any folder and from `file://`: `Trunk.toml` sets a relative `public_url` and runs `static_page.py` after each build, which swaps trunk's ES-module loader for plain scripts (JS built with `data-bindgen-target="no-modules"`) and adds `<name>_bg.wasm.js`, the wasm as base64, used only on `file://`.
 - `website/` — the static website (one page, no framework); `website/build.sh` assembles it with the editor and player into `site/`. Wording on it is Lynn's: reuse text from README/book, and mark any new sentence `<!-- Claude-written -->`.
 
 Version 2.0.0 (wire crossings, `wiregroup.rs`). `main` is the release branch; `v2` and `editor` are feature branches.

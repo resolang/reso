@@ -7,7 +7,8 @@
                  width="480" height="360" style="border:0"></iframe>
   See embed-example.html (copied into the build) for live examples.
   Options: src (PNG URL; the server must allow CORS if it's another site),
-           autoplay (1/0), speed (steps per second), controls (1/0).
+           autoplay (1/0), speed (steps per second), controls (1/0),
+           theme (light/dark; default follows the system).
 -->
 <html lang="en">
 <head>
@@ -31,6 +32,11 @@
     #loading h1 { margin: 0; font-size: 42px; font-weight: 800; letter-spacing: 0.02em;
                   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
     #loading p { margin: 6px 0 0; font-size: 15px; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: linear-gradient(to bottom, #3a414b, #2b313a); }
+      #loading { color: #a4aeba; }
+      #loading h1, #loading p { text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.6); }
+    }
   </style>
 </head>
 <body>

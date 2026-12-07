@@ -201,6 +201,13 @@ pub fn resize(img: &RgbaImage, width: u32, height: u32) -> RgbaImage {
   out
 }
 
+/// Repeat the image `nx` times across and `ny` times down (capped at MAX_SIDE).
+pub fn tile(img: &RgbaImage, nx: u32, ny: u32) -> RgbaImage {
+  let (w, h) = img.dimensions();
+  let (tw, th) = ((w * nx.max(1)).min(MAX_SIDE.max(w)), (h * ny.max(1)).min(MAX_SIDE.max(h)));
+  RgbaImage::from_fn(tw, th, |x, y| *img.get_pixel(x % w, y % h))
+}
+
 /// A selection rectangle as (x0, y0, width, height): at most the board's
 /// size, and possibly hanging off the board (it wraps around the torus).
 fn span(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> (i64, i64, u32, u32) {
@@ -484,6 +491,14 @@ mod tests {
     assert_eq!(*out.get_pixel(1, 2), red);
     assert_eq!(*out.get_pixel(0, 0), red, "unselected pixels stay");
     assert_eq!(moved_pixels(&img, &[(3, 1)], 2, -2), vec![(1, 2)]);
+  }
+
+
+  #[test]
+  fn tile_repeats_the_board() {
+    let img = from_ascii(&["O?", "+."]);
+    assert_eq!(ascii(&tile(&img, 3, 2)), ["O?O?O?", "+.+.+.", "O?O?O?", "+.+.+."]);
+    assert_eq!(tile(&img, 1, 1), img);
   }
 
 }

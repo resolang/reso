@@ -21,6 +21,13 @@
     code, pre { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
     pre { background: linear-gradient(to bottom, #ffffff, #eef2f6); border: 1px solid #b8c2cd; border-radius: 8px;
           padding: 12px 14px; overflow-x: auto; }
+    @media (prefers-color-scheme: dark) {
+      body { color: #e4e9ef; background: linear-gradient(to bottom, #3a414b, #2b313a) fixed; }
+      h1, h2, figcaption { color: #a4aeba; text-shadow: 0 -1px 0 rgba(0,0,0,.6); }
+      iframe { box-shadow: 0 1px 0 rgba(255,255,255,.06), 0 2px 6px rgba(0,0,0,.3); }
+      iframe { border-color: #1c2127; }
+      pre { background: linear-gradient(to bottom, #3f4650, #30363e); border-color: #1e2329; color: #e4e9ef; }
+    }
   </style>
 </head>
 <body>
@@ -52,7 +59,8 @@
   <p><code>src</code>: the PNG to run (relative, absolute, or <code>data:</code> URL). If it's on another site, that server must allow cross-origin requests (CORS).<br>
      <code>autoplay</code>: <code>1</code> (default) or <code>0</code>.
      <code>speed</code>: steps per second (default 8).
-     <code>controls</code>: <code>1</code> (default) or <code>0</code> to hide the bar.</p>
+     <code>controls</code>: <code>1</code> (default) or <code>0</code> to hide the bar.
+     <code>theme</code>: <code>light</code>, <code>dark</code>, or left out to follow the visitor's system.</p>
 </main>
 </body>
 </html>

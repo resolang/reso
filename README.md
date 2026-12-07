@@ -71,7 +71,7 @@ trunk serve player.html --release --port 8081           # try it; see /embed-exa
         width="480" height="360" style="border:0" title="Reso circuit"></iframe>
 ```
 
-Natively: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`).
+Natively: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`, `--theme light|dark`). On the web, add `&theme=light` or `&theme=dark`; by default it follows the visitor's system.
 
 ## Circuit execution
 

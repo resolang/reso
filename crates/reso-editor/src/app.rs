@@ -165,6 +165,12 @@ pub struct EditorApp {
   // Dialogs and messages
   new_dialog: Option<(u32, u32)>,
   resize_dialog: Option<(u32, u32)>,
+  /// Board > Tile: (columns, rows)
+  tile_dialog: Option<(u32, u32)>,
+  /// Light, dark, or follow the system
+  theme_pref: egui::ThemePreference,
+  /// Recent (time, steps) samples while running, for the measured rate
+  rate_samples: std::collections::VecDeque<(f64, u64)>,
   gif_dialog: Option<GifDialog>,
   show_help: bool,
   url_dialog: Option<String>,
@@ -253,6 +259,9 @@ impl EditorApp {
       new_dialog: None,
       url_dialog: None,
       resize_dialog: None,
+      tile_dialog: None,
+      theme_pref: egui::ThemePreference::System,
+      rate_samples: Default::default(),
       gif_dialog: None,
       show_help: false,
       inbox: Inbox::default(),
@@ -293,6 +302,7 @@ impl EditorApp {
         Some(("speed", v)) => self.speed = v.parse().unwrap_or(self.speed).clamp(0.5, 1000.0),
         Some(("grid", v)) => self.show_grid = v == "1",
         Some(("wrap", v)) => self.show_wrap = v == "1",
+        Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
         _ => {}
       }
     }
@@ -300,8 +310,12 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={}",
-      self.live as u8, self.speed, self.show_grid as u8, self.show_wrap as u8
+      "live={};speed={};grid={};wrap={};theme={}",
+      self.live as u8,
+      self.speed,
+      self.show_grid as u8,
+      self.show_wrap as u8,
+      theme::preference_name(self.theme_pref)
     )
   }
 
@@ -450,6 +464,7 @@ impl EditorApp {
       self.running = true;
       self.last_time = None;
       self.step_acc = 0.0;
+      self.rate_samples.clear();
     }
   }
 
@@ -486,6 +501,17 @@ impl EditorApp {
     if n >= 1.0 {
       self.step((n as u64).min(10_000));
     }
+    // Measured rate: steps over (about) the last second
+    self.rate_samples.push_back((now, self.steps));
+    while self.rate_samples.len() > 2 && now - self.rate_samples[1].0 > 1.0 {
+      self.rate_samples.pop_front();
+    }
+  }
+
+  /// Steps per second actually achieved while running (None until measured)
+  fn measured_rate(&self) -> Option<f64> {
+    let (&(t0, s0), &(t1, s1)) = (self.rate_samples.front()?, self.rate_samples.back()?);
+    (self.running && t1 - t0 >= 0.25).then(|| s1.saturating_sub(s0) as f64 / (t1 - t0))
   }
 
   // ---------------------------------------------------------------- clipboard
@@ -674,7 +700,7 @@ impl EditorApp {
     egui::MenuBar::new().ui(ui, |ui| {
       let (rect, _) = ui.allocate_exact_size(Vec2::new(54.0, 22.0), Sense::hover());
       let font = egui::FontId::new(19.0, egui::FontFamily::Name(theme::HEAVY.into()));
-      theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, "Reso", font, theme::c::TEXT_WEAK);
+      theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, "Reso", font, theme::c().TEXT_WEAK);
       ui.menu_button("File", |ui| {
         if ui.button("New…").clicked() {
           self.new_dialog = Some(self.img.dimensions());
@@ -735,6 +761,9 @@ impl EditorApp {
         if ui.button("Resize…").clicked() {
           self.resize_dialog = Some(self.img.dimensions());
         }
+        if ui.button("Tile…").on_hover_text("Repeat the board in a grid, e.g. to grow one cell into a field of them").clicked() {
+          self.tile_dialog = Some((2, 2));
+        }
       });
       ui.menu_button("View", |ui| {
         if ui.button("Fit to window").clicked() {
@@ -745,6 +774,14 @@ impl EditorApp {
         }
         ui.checkbox(&mut self.show_grid, "Pixel grid");
         ui.checkbox(&mut self.show_wrap, "Show wrap-around (torus)");
+        ui.separator();
+        let before = self.theme_pref;
+        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::System, "Theme: follow system");
+        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Light, "Theme: light");
+        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Dark, "Theme: dark");
+        if self.theme_pref != before {
+          ui.ctx().set_theme(self.theme_pref);
+        }
       });
       if ui.button("Help").clicked() {
         self.show_help = !self.show_help;
@@ -784,9 +821,18 @@ impl EditorApp {
       }
       ui.separator();
       if self.run_start.is_some() {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(110.0, 24.0), Sense::hover());
-        let font = egui::FontId::new(15.0, egui::FontFamily::Name(theme::BOLD.into()));
-        theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, &format!("step {}", self.steps), font, theme::c::TEXT_WEAK);
+        // The measured rate (it can fall short of the set speed on big boards), above the step count
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 28.0), Sense::hover());
+        let small = egui::FontId::new(11.0, egui::FontFamily::Name(theme::BOLD.into()));
+        let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
+        let rate = match self.measured_rate() {
+          Some(r) if r >= 10.0 => format!("{r:.0} steps/s"),
+          Some(r) => format!("{r:.1} steps/s"),
+          None => "paused".to_string(),
+        };
+        let p = ui.painter();
+        theme::engraved(p, rect.left_top(), egui::Align2::LEFT_TOP, &rate, small, theme::c().TEXT_WEAK);
+        theme::engraved(p, rect.left_bottom(), egui::Align2::LEFT_BOTTOM, &format!("step {}", self.steps), font, theme::c().TEXT_WEAK);
       }
     });
   }
@@ -846,7 +892,7 @@ impl EditorApp {
         });
       }
       if self.stale() {
-        ui.colored_label(Color32::YELLOW, "Circuit is stale: compile to update.");
+        ui.colored_label(theme::c().WARN, "Circuit is stale: compile to update.");
       }
     } else if let Some((a, b)) = self.sel_rect {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
@@ -935,7 +981,7 @@ impl EditorApp {
         s.outputs
       ));
       if self.stale() {
-        ui.colored_label(Color32::YELLOW, "(not compiled)");
+        ui.colored_label(theme::c().WARN, "(not compiled)");
       }
       ui.separator();
       if let Some((x, y)) = self.hover {
@@ -975,6 +1021,28 @@ impl EditorApp {
       if apply {
         self.transform(|img| doc::resize(img, w, h));
         self.fit_pending = true;
+      }
+    }
+    if let Some((mut nx, mut ny)) = self.tile_dialog {
+      let mut open = true;
+      let mut apply = false;
+      let (w, h) = self.img.dimensions();
+      egui::Window::new("Tile board").open(&mut open).collapsible(false).show(ctx, |ui| {
+        ui.horizontal(|ui| {
+          ui.label("Columns");
+          ui.add(egui::DragValue::new(&mut nx).range(1..=(doc::MAX_SIDE / w).max(1)));
+          ui.label("Rows");
+          ui.add(egui::DragValue::new(&mut ny).range(1..=(doc::MAX_SIDE / h).max(1)));
+        });
+        ui.small(format!("The board becomes {}x{}: {nx}x{ny} copies of it.", w * nx, h * ny));
+        apply = ui.button("Tile").clicked();
+      });
+      self.tile_dialog = if apply || !open { None } else { Some((nx, ny)) };
+      if apply {
+        self.sel_rect = None;
+        self.transform(|img| doc::tile(img, nx, ny));
+        self.fit_pending = true;
+        self.message = format!("Tiled {nx}x{ny}");
       }
     }
     if let Some(mut d) = self.gif_dialog.take() {
@@ -1119,7 +1187,7 @@ impl EditorApp {
     }
 
     // Draw
-    painter.add(theme::vgradient(area, 0.0, theme::c::CANVAS));
+    painter.add(theme::vgradient(area, 0.0, theme::c().CANVAS));
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let tex = self.texture.as_ref().unwrap().id();
     if self.show_wrap {
@@ -1439,9 +1507,10 @@ impl EditorApp {
   fn show(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     if !self.themed {
-      theme::install(&ctx);
+      theme::install(&ctx, self.theme_pref);
       self.themed = true;
     }
+    theme::sync(&ctx);
     self.handle_dropped_files(&ctx);
     self.handle_shortcuts(&ctx);
 
@@ -1450,18 +1519,18 @@ impl EditorApp {
       self.menu_bar(ui);
       ui.add_space(3.0);
       self.run_bar(ui);
-      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c::BAR, Some(Edge::Bottom));
+      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c().BAR, Some(Edge::Bottom));
     });
     egui::Panel::bottom("status").frame(theme::bare_frame(8, 4)).show(ui, |ui| {
       let bg = Backdrop::begin(ui);
       self.status_bar(ui);
-      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 4.0)), theme::c::STATUS, Some(Edge::Top));
+      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 4.0)), theme::c().STATUS, Some(Edge::Top));
     });
     egui::Panel::left("side").resizable(false).exact_size(232.0).frame(theme::bare_frame(10, 8)).show(ui, |ui| {
       let bg = Backdrop::begin(ui);
       let full = ui.max_rect().expand2(Vec2::new(10.0, 8.0));
       egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
-      bg.finish(full, theme::c::PANEL, Some(Edge::Right));
+      bg.finish(full, theme::c().PANEL, Some(Edge::Right));
     });
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
     self.dialogs(&ctx);
@@ -1976,6 +2045,14 @@ mod tests {
     st.sel_rect = Some(((-2, 8), (1, 11)));
     harness.run_steps(3);
     harness.render().expect("render").save(path.replace(".png", "-wrap.png")).expect("save");
+
+    // Dark theme
+    harness.ctx.set_theme(egui::ThemePreference::Dark);
+    harness.state_mut().show_wrap = false;
+    harness.state_mut().fit_pending = true;
+    harness.state_mut().running = true;
+    harness.run_steps(6);
+    harness.render().expect("render").save(path.replace(".png", "-dark.png")).expect("save");
   }
 
   /// Only bundled fonts are installed, and they have no symbol glyphs:
@@ -2006,11 +2083,39 @@ mod tests {
     h.app.live = false;
     h.app.speed = 42.0;
     h.app.show_wrap = true;
+    h.app.theme_pref = egui::ThemePreference::Dark;
     let s = h.app.settings_string();
     let mut other = EditorApp::with_storage(None);
     other.load_settings(&s);
     assert!(!other.live && other.show_wrap);
     assert_eq!(other.speed, 42.0);
+    assert_eq!(other.theme_pref, egui::ThemePreference::Dark);
+  }
+
+  #[test]
+  fn measures_the_actual_rate() {
+    let mut h = Harness::new();
+    h.app.speed = 30.0;
+    h.key(Key::Space, Modifiers::NONE);
+    for _ in 0..90 {
+      h.frame(vec![]);
+    }
+    let rate = h.app.measured_rate().expect("measured while running");
+    assert!((25.0..=35.0).contains(&rate), "{rate}");
+    h.key(Key::Space, Modifiers::NONE);
+    assert_eq!(h.app.measured_rate(), None, "paused");
+  }
+
+  #[test]
+  fn tile_grows_the_board() {
+    let mut h = Harness::new();
+    let (w, hh) = h.app.img.dimensions();
+    let corner = h.px(1, 1);
+    h.app.tile_dialog = Some((3, 2));
+    h.app.transform(|img| doc::tile(img, 3, 2));
+    assert_eq!(h.app.img.dimensions(), (w * 3, hh * 2));
+    assert_eq!(h.px(2 * w + 1, hh + 1), corner);
+    assert!(!h.app.stale());
   }
 
   #[test]

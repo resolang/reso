@@ -24,11 +24,13 @@ pub struct PlayerOptions {
   pub speed: f32,
   /// Show the play/step/reset bar
   pub controls: bool,
+  /// Light, dark, or follow the system
+  pub theme: egui::ThemePreference,
 }
 
 impl Default for PlayerOptions {
   fn default() -> Self {
-    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true }
+    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System }
   }
 }
 
@@ -46,15 +48,16 @@ impl PlayerOptions {
       autoplay: flag("autoplay", d.autoplay),
       speed: get("speed").and_then(|s| s.parse().ok()).unwrap_or(d.speed).clamp(0.5, 1000.0),
       controls: flag("controls", d.controls),
+      theme: get("theme").map(|t| theme::parse_preference(&t)).unwrap_or(d.theme),
     }
   }
 
-  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1`
+  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1&theme=light|dark`
   pub fn from_query() -> Self {
     Self::from_lookup(io::query_param)
   }
 
-  /// From arguments: `[--paused] [--speed N] [--no-controls] [path or URL]`
+  /// From arguments: `[--paused] [--speed N] [--no-controls] [--theme light|dark] [path or URL]`
   pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
     let mut map = std::collections::HashMap::new();
     let mut args = args.into_iter();
@@ -63,6 +66,7 @@ impl PlayerOptions {
         "--paused" => drop(map.insert("autoplay", "0".to_string())),
         "--no-controls" => drop(map.insert("controls", "0".to_string())),
         "--speed" => drop(map.insert("speed", args.next().unwrap_or_default())),
+        "--theme" => drop(map.insert("theme", args.next().unwrap_or_default())),
         _ => drop(map.insert("src", a)),
       }
     }
@@ -182,9 +186,10 @@ impl Player {
   pub fn show(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     if !self.themed {
-      theme::install(&ctx);
+      theme::install(&ctx, self.opts.theme);
       self.themed = true;
     }
+    theme::sync(&ctx);
     if !self.started {
       self.started = true;
       match self.opts.src.clone() {
@@ -207,7 +212,7 @@ impl Player {
       egui::Panel::bottom("player-controls").frame(theme::bare_frame(8, 5)).show(ui, |ui| {
         let bg = Backdrop::begin(ui);
         self.controls(ui);
-        bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c::BAR, Some(Edge::Top));
+        bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c().BAR, Some(Edge::Top));
       });
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
@@ -242,7 +247,7 @@ impl Player {
         let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
         let text = format!("step {}", self.steps);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(72.0, 24.0), Sense::hover());
-        theme::engraved(ui.painter(), rect.right_center(), egui::Align2::RIGHT_CENTER, &text, font, theme::c::TEXT_WEAK);
+        theme::engraved(ui.painter(), rect.right_center(), egui::Align2::RIGHT_CENTER, &text, font, theme::c().TEXT_WEAK);
         if ui.available_width() > 150.0 {
           ui.spacing_mut().slider_width = (ui.available_width() - 120.0).clamp(40.0, 140.0);
           let slider = ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix("/s"));
@@ -259,7 +264,7 @@ impl Player {
   fn canvas(&mut self, ui: &mut egui::Ui) {
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click());
     let area = resp.rect;
-    painter.add(theme::vgradient(area, 0.0, theme::c::CANVAS));
+    painter.add(theme::vgradient(area, 0.0, theme::c().CANVAS));
 
     let message = |text: &str, color: Color32| {
       painter.text(area.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(15.0), color);
@@ -326,7 +331,9 @@ mod tests {
     let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(PlayerOptions::from_args(args(&[])), PlayerOptions::default());
     let o = PlayerOptions::from_args(args(&["--paused", "--speed", "30", "--no-controls", "a.png"]));
-    assert_eq!(o, PlayerOptions { src: Some("a.png".into()), autoplay: false, speed: 30.0, controls: false });
+    assert_eq!(o, PlayerOptions { src: Some("a.png".into()), autoplay: false, speed: 30.0, controls: false, ..Default::default() });
+    let o = PlayerOptions::from_args(args(&["--theme", "dark"]));
+    assert_eq!(o.theme, egui::ThemePreference::Dark);
     let o = PlayerOptions::from_lookup(|k| match k {
       "autoplay" => Some("1".into()),
       "speed" => Some("nope".into()),

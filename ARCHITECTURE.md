@@ -183,8 +183,8 @@ for (x,y) in (width, height):
 | `history.rs` | Undo/redo as whole-image snapshots, capped by count and bytes. |
 | `sim.rs` | Compile the image with the engine, write wire state back into pixels, region/wire-group selection, stats. |
 | `io.rs` | Open/save: `rfd` dialogs natively, file picker + download on the web; `fetch_url` (ehttp; local paths too, natively) and `query_param`. |
-| `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), light "web 2.0" visuals, top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px light shadow), vector run icons. |
-| `player.rs` | The player: loads `src` (URL query on the web, argument natively; else the bundled demo), fits the board, play/step/reset/speed. Options: `src`, `autoplay`, `speed`, `controls`. |
+| `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), "web 2.0" visuals in a light and a dark `Palette` (`c()` is the current one; `sync` follows the context's theme each frame, which follows the OS unless overridden), top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px shadow), vector run icons. |
+| `player.rs` | The player: loads `src` (URL query on the web, argument natively; else the bundled demo), fits the board, play/step/reset/speed. Options: `src`, `autoplay`, `speed`, `controls`, `theme`. |
 | `app.rs` | The UI: panels, canvas, tools, shortcuts, run loop, autosave. `EditorApp::show` is one frame; tests drive it headlessly with synthetic input. |
 
 Key rules:

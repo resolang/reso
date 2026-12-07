@@ -1,0 +1,62 @@
+# Builds the web editor and the embeddable player, and uploads them as an
+# artifact (the "site"): the editor at the root, the player under player/.
+#
+# Nothing is deployed unless someone runs this workflow by hand (Actions >
+# Web > Run workflow) with "deploy" ticked, and GitHub Pages is enabled for the
+# repository with "GitHub Actions" as its source.
+
+name: Web
+
+on:
+  push:
+    branches: [main, editor]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy the site to GitHub Pages"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+      - name: Build the editor
+        working-directory: crates/reso-editor
+        run: trunk build --release --public-url ./ --dist ../../site
+      - name: Build the player
+        working-directory: crates/reso-editor
+        run: trunk build player.html --release --public-url ./ --dist ../../site/player
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

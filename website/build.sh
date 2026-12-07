@@ -15,9 +15,10 @@ mkdir -p "$out/fonts" "$out/images" "$out/circuits"
 cp "$root/website/index.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
 
-cp "$root/reso_logo.gif" "$root/book/src/images/demo.gif" \
+cp "$root/reso_logo.gif" "$root/book/src/images/demo.gif" "$root/examples/seven_segment/seven_segment.gif" \
    "$root"/book/src/images/crossing_plus_16x.png "$root"/book/src/images/crossing_recolor_16x.png "$out/images/"
-cp "$root/reso_logo.png" "$root/crates/reso/src/testing/demo_all_features.png" "$out/circuits/"
+cp "$root/reso_logo.png" "$root/crates/reso/src/testing/demo_all_features.png" \
+   "$root/examples/seven_segment/seven_segment.png" "$out/circuits/"
 
 # The circuits as base64, for links that carry the circuit (#png=), which work from the disk too
 python3 - "$out/circuits" > "$out/circuits.js" <<'PY'

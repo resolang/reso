@@ -97,9 +97,9 @@ A new website for Reso, featuring a logo which can be directly edited, and examp
 
 **Status: first version** in `website/` (one page; `website/build.sh` builds it into `site/` with the editor at `editor/` and the player at `player/`; try it with `python3 -m http.server -d site`). The logo runs live in the player, with "Edit the logo" opening it in the editor; without scripts the GIFs show. "How does it work?" is a popover (HTML only) with circuit execution, the palette and crossings. Not deployed.
 
-- **For Lynn: replace the Claude-written text.** Every sentence on the site that isn't from the README or the book is marked `<!-- Claude-written -->` in `website/index.html` (`grep -n Claude-written website/index.html`): the "Edit the logo" button. The README's second paragraph ("A Reso program is an image...") and the editor sections of README.md and `book/src/editor.md` are Claude-written too.
+- **For Lynn: replace the Claude-written text.** Every sentence on the site that isn't from the README or the book is marked `<!-- Claude-written -->` in `website/index.html` (`grep -n Claude-written website/index.html`): the "Edit the logo" button and the seven-segment caption. The README's second paragraph ("A Reso program is an image...") and the editor sections of README.md and `book/src/editor.md` are Claude-written too.
   > I am 'AI upskilling' but I'll take a bullet before I server slop prose to people. -- Lynn
-- Examples to add: adders, calculators, CPUs. Each is a `<figure>` in `.examples` (a grid) in `website/index.html`, with its circuit and GIF added to `website/build.sh`.
+- Examples to add: adders, calculators, CPUs. (Done: a hex counter on a seven-segment display, `examples/seven_segment/`.) Each is a `<figure>` in `.examples` (a grid) in `website/index.html`, with its circuit and GIF added to `website/build.sh`.
 
 
 ## v3

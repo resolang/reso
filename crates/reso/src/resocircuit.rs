@@ -423,6 +423,31 @@ use super::*;
   }
 
   #[test]
+  fn test_seven_segment_counts_in_hex() {
+    // examples/seven_segment (made by gen_seven_segment.py): a clock pulses
+    // every 8 steps, from step 7; a 4-bit counter and a decoder drive a
+    // seven-segment display, which follows each pulse 4 steps later.
+    let mut rc = ResoCircuit::from(
+      ReselBoard::from(
+        load_image_from_filename("../../examples/seven_segment/seven_segment.png").unwrap()
+      )
+    );
+    // A pixel inside each segment, a to g
+    let probes = [(207, 144), (233, 152), (233, 186), (207, 212), (199, 186), (199, 152), (207, 178)];
+    let digits = ["abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc",
+                  "abcdefg", "abcdfg", "abcefg", "cdefg", "adef", "bcdeg", "adefg", "aefg"];
+    for t in 0..(11 + 8 * 17) {
+      if t > 0 { rc.iterate() }
+      let shown: String = probes.iter().zip("abcdefg".chars())
+        .filter(|((x, y), _)| rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[*x][*y]]])
+        .map(|(_, s)| s)
+        .collect();
+      let count = if t < 11 { 0 } else { ((t - 11) / 8 + 1) % 16 };
+      assert_eq!(shown, digits[count], "t={}", t);
+    }
+  }
+
+  #[test]
   fn test_demo_all_features() {
     // demo_all_features.png: a 3-phase ring (orange -> sapphire -> lime)
     // drives a half adder; the lime ring and both adder outputs pass through

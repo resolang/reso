@@ -42,7 +42,7 @@ Engine (`crates/reso/src`). Compilation pipeline, one module per stage, each dep
 6. `animate.rs` — `GifRecorder` (streams frames, exact palette, `scale` nearest-neighbor upscale, infinite loop) and `simulate_to_gif()`.
 7. `reso-cli/src/main.rs` — clap CLI; loops `iterate()` `numiter` times and saves each frame as `<output><zero-padded step>.png` and/or into `--gif <file>` (frame 0 = input image; `--gif-delay` ms, `--gif-scale`).
 
-`crates/reso/src/testing/demo_all_features.png` is the showcase circuit (3-phase ring → half adder → wide crossing); `test_demo_all_features` pins its behavior, so update both together.
+`crates/reso/src/testing/demo_all_features.png` is the showcase circuit (3-phase ring → half adder → wide crossing); `test_demo_all_features` pins its behavior, so update both together. Likewise `test_seven_segment_counts_in_hex` pins `examples/seven_segment/seven_segment.png`, which `gen_seven_segment.py` generates (`--check` re-simulates it with the CLI); regenerate the PNG and GIF and update the test's probe pixels together.
 
 Simulation step semantics (order matters): input nodes collect states of adjacent wires → AND/XOR logic nodes compute one bool from adjacent inputs → output nodes OR together all adjacent input and logic nodes → wires take values from adjacent outputs → each wire group takes the OR over its wires. Input/logic/output state is transient within a step; only wire state persists between steps.
 

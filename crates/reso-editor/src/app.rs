@@ -21,6 +21,7 @@ pub const EXAMPLES: &[(&str, &[u8])] = &[
   ("reso_logo", include_bytes!("../../../reso_logo.png")),
   ("half_adder", include_bytes!("../../reso/src/testing/test_half_adder.png")),
   ("crossing", include_bytes!("../../reso/src/testing/test_crossing.png")),
+  ("seven_segment", include_bytes!("../../../examples/seven_segment/seven_segment.png")),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

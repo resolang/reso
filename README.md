@@ -28,8 +28,6 @@ git clone git@github.com:resolang/reso.git
 cd reso
 ```
 
-Reso is also [on GitLab](https://gitlab.com/resolang/reso/).
-
 ## The command line: `reso`
 
 ```sh

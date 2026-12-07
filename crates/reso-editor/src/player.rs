@@ -26,11 +26,13 @@ pub struct PlayerOptions {
   pub controls: bool,
   /// Light, dark, or follow the system
   pub theme: egui::ThemePreference,
+  /// A board inside the link (`#png=`, base64url), instead of `src`
+  pub png: Option<String>,
 }
 
 impl Default for PlayerOptions {
   fn default() -> Self {
-    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System }
+    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System, png: None }
   }
 }
 
@@ -49,12 +51,14 @@ impl PlayerOptions {
       speed: get("speed").and_then(|s| s.parse().ok()).unwrap_or(d.speed).clamp(0.5, 1000.0),
       controls: flag("controls", d.controls),
       theme: get("theme").map(|t| theme::parse_preference(&t)).unwrap_or(d.theme),
+      png: get("png").filter(|s| !s.is_empty()),
     }
   }
 
-  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1&theme=light|dark`
+  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1&theme=light|dark`,
+  /// or a board inside the link, `#png=…` (as the editor's File > Copy share link makes)
   pub fn from_query() -> Self {
-    Self::from_lookup(io::query_param)
+    Self::from_lookup(io::page_param)
   }
 
   /// From arguments: `[--paused] [--speed N] [--no-controls] [--theme light|dark] [path or URL]`
@@ -192,9 +196,10 @@ impl Player {
     theme::sync(&ctx);
     if !self.started {
       self.started = true;
-      match self.opts.src.clone() {
-        Some(src) => io::fetch_url(&src, self.inbox.clone(), ctx.clone()),
-        None => {
+      match (self.opts.png.clone(), self.opts.src.clone()) {
+        (Some(png), _) => self.inbox.lock().unwrap().push(("shared".to_string(), io::decode_share(&png))),
+        (None, Some(src)) => io::fetch_url(&src, self.inbox.clone(), ctx.clone()),
+        (None, None) => {
           let (name, bytes) = crate::app::EXAMPLES[0];
           self.load(name.to_string(), bytes);
         }
@@ -381,5 +386,18 @@ mod tests {
     frames(&ctx, &mut p, 3, &mut t);
     assert!(matches!(p.status, Status::Ready), "status should be ready");
     assert_eq!(p.name, "test_half_adder.png");
+  }
+
+  #[test]
+  fn loads_a_board_from_a_share_link() {
+    let bytes = include_bytes!("../../reso/src/testing/test_half_adder.png");
+    let png = crate::io::share_fragment(bytes).unwrap().trim_start_matches("png=").to_string();
+    let opts = PlayerOptions::from_lookup(|k| (k == "png").then(|| png.clone()));
+    let ctx = egui::Context::default();
+    let mut p = Player::with_options(opts);
+    let mut t = 0.0;
+    frames(&ctx, &mut p, 3, &mut t);
+    assert!(matches!(p.status, Status::Ready), "status should be ready");
+    assert_eq!(p.img.dimensions(), crate::doc::decode_png(bytes).unwrap().dimensions());
   }
 }

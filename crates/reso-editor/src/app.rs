@@ -191,7 +191,28 @@ impl EditorApp {
     if let Some(src) = src.filter(|s| !s.is_empty()) {
       app.open_url(&src, &cc.egui_ctx);
     }
+    // A shared board in the link: `#png=...`
+    if let Some(value) = io::page_param("png") {
+      app.inbox.lock().unwrap().push(("shared".to_string(), io::decode_share(&value)));
+      io::clear_fragment();
+    }
     app
+  }
+
+  /// Put a link with the whole board in it on the clipboard (web only; small boards only).
+  fn copy_share_link(&mut self, ctx: &egui::Context) {
+    let Some(page) = io::page_url() else {
+      self.message = "Share links work in the browser version".to_string();
+      return;
+    };
+    self.message = match doc::encode_png(&self.img).map(|png| io::share_fragment(&png)) {
+      Ok(Some(frag)) => {
+        ctx.copy_text(format!("{page}#{frag}"));
+        "Copied a link to this board".to_string()
+      }
+      Ok(None) => "This board is too big for a link: save the PNG and share that instead".to_string(),
+      Err(e) => format!("Could not make a link: {e}"),
+    };
   }
 
   fn open_url(&mut self, url: &str, ctx: &egui::Context) {
@@ -715,6 +736,15 @@ impl EditorApp {
         }
         if ui.add(egui::Button::new("Save PNG").shortcut_text(sc("S"))).clicked() {
           self.save_png();
+        }
+        let web = io::page_url().is_some();
+        if ui
+          .add_enabled(web, egui::Button::new("Copy share link"))
+          .on_hover_text("A link with the board inside it, for small boards")
+          .on_disabled_hover_text("Only in the browser version")
+          .clicked()
+        {
+          self.copy_share_link(ui.ctx());
         }
         if ui.button("Export GIF…").clicked() {
           self.gif_dialog = Some(GifDialog { steps: 16, delay_ms: 100, scale: 8 });

@@ -56,7 +56,7 @@ cd crates/reso-editor && trunk serve --release
 # then open http://127.0.0.1:8080
 ```
 
-Press **Help** in the editor for tools and shortcuts. Your work autosaves locally; use File → Save PNG to keep a file. File → Open URL opens a PNG from the web, and `?src=<url>` in the page address opens one at startup.
+Press **Help** in the editor for tools and shortcuts. Your work autosaves locally; use File → Save PNG to keep a file. File → Open URL opens a PNG from the web, and `?src=<url>` in the page address opens one at startup. In the browser, File → Copy share link copies a link with the whole board inside it (`#png=…`, for small boards); the player accepts the same `#png=…`.
 
 ### Player (embeddable simulator)
 

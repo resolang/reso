@@ -64,6 +64,73 @@ pub fn fetch_url(url: &str, inbox: Inbox, ctx: eframe::egui::Context) {
   });
 }
 
+/// Longest share fragment (`png=...`) we make: links much longer than this
+/// get cut off by chat apps and some browsers. Holds a PNG of about 5 KB,
+/// which is plenty for small circuits.
+pub const SHARE_MAX: usize = 7000;
+
+/// The board as a link fragment, `png=<base64url PNG>`, or None if it's too big.
+pub fn share_fragment(png: &[u8]) -> Option<String> {
+  use base64::Engine as _;
+  let frag = format!("png={}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(png));
+  (frag.len() <= SHARE_MAX).then_some(frag)
+}
+
+/// Decode the `png` parameter of a share link.
+pub fn decode_share(value: &str) -> Result<Vec<u8>, String> {
+  use base64::Engine as _;
+  let value = value.trim_end_matches('=');
+  base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(value).map_err(|e| format!("bad share link: {e}"))
+}
+
+/// `name=value` from a `a=1&b=2` list (a URL query or fragment).
+fn param_in(list: &str, name: &str) -> Option<String> {
+  list.trim_start_matches(['?', '#']).split('&').find_map(|kv| {
+    let (k, v) = kv.split_once('=')?;
+    (k == name).then(|| v.to_string())
+  })
+}
+
+/// A parameter of the page URL, from its query or else its fragment (web only).
+/// Shared boards come in the fragment, which browsers never send to the server.
+pub fn page_param(name: &str) -> Option<String> {
+  query_param(name).or_else(|| {
+    #[cfg(target_arch = "wasm32")]
+    {
+      let hash = web_sys::window()?.location().hash().ok()?;
+      param_in(&hash, name)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+      let _ = param_in;
+      None
+    }
+  })
+}
+
+/// The page's address without query or fragment (web only).
+pub fn page_url() -> Option<String> {
+  #[cfg(target_arch = "wasm32")]
+  {
+    let loc = web_sys::window()?.location();
+    Some(format!("{}{}", loc.origin().ok()?, loc.pathname().ok()?))
+  }
+  #[cfg(not(target_arch = "wasm32"))]
+  None
+}
+
+/// Drop the fragment from the address bar (web only), so that reloading
+/// after edits doesn't reopen the shared board over the autosaved one.
+pub fn clear_fragment() {
+  #[cfg(target_arch = "wasm32")]
+  if let (Some(window), Some(url)) = (web_sys::window(), page_url()) {
+    let search = window.location().search().unwrap_or_default();
+    if let Ok(history) = window.history() {
+      let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&format!("{url}{search}")));
+    }
+  }
+}
+
 /// A query parameter of the page URL, e.g. `src` in `player.html?src=a.png` (web only).
 pub fn query_param(name: &str) -> Option<String> {
   #[cfg(target_arch = "wasm32")]
@@ -128,5 +195,21 @@ mod tests {
     assert_eq!(name_from_url("circuits/logo.png"), "logo.png");
     assert_eq!(name_from_url("data:image/png;base64,AAAA"), "data");
     assert_eq!(name_from_url("https://x.dev/"), "x.dev");
+  }
+
+  #[test]
+  fn share_links_roundtrip_and_are_capped() {
+    let png = doc_png(8);
+    let frag = share_fragment(&png).expect("small boards fit");
+    let value = param_in(&format!("#{frag}&x=1"), "png").unwrap();
+    assert!(!value.contains(['+', '/', '=']), "URL-safe");
+    assert_eq!(decode_share(&value).unwrap(), png);
+    assert!(decode_share("!!").is_err());
+    // A big noisy board does not fit
+    assert!(share_fragment(&vec![7u8; SHARE_MAX]).is_none());
+  }
+
+  fn doc_png(side: u32) -> Vec<u8> {
+    crate::doc::encode_png(&crate::doc::blank(side, side)).unwrap()
   }
 }

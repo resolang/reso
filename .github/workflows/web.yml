@@ -1,5 +1,5 @@
-# Builds the web editor and the embeddable player, and uploads them as an
-# artifact (the "site"): the editor at the root, the player under player/.
+# Builds the website (website/build.sh) and uploads it as an artifact (the
+# "site"): the pages at the root, the editor under editor/, the player under player/.
 #
 # Nothing is deployed unless someone runs this workflow by hand (Actions >
 # Web > Run workflow) with "deploy" ticked, and GitHub Pages is enabled for the
@@ -37,12 +37,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: trunk
-      - name: Build the editor
-        working-directory: crates/reso-editor
-        run: trunk build --release --public-url ./ --dist ../../site
-      - name: Build the player
-        working-directory: crates/reso-editor
-        run: trunk build player.html --release --public-url ./ --dist ../../site/player
+      - name: Build the website, with the editor and player
+        run: website/build.sh site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

@@ -13,12 +13,14 @@ Reso is a visual circuit design language, meant to let anybody who can draw pixe
 Reso is on [crates.io](https://crates.io/crates/reso-cli) and can be installed with `cargo`:
 
 ```sh
-# Compile Reso from source
+# Install the `reso` command from crates.io
 cargo install reso-cli
 
 # Run 16 simulation steps on `reso_logo.png`, outputting to `out_xx.png`.
 reso --input reso_logo.png --output out_ --numiter 16 --verbose
 ```
+
+Flags have short forms too: `-i`, `-o`, `-n`, `-g` and `-v`, so `reso -i reso_logo.png -o out_ -n 16 -v` does the same. Run `reso --help` for all options.
 
 To save the simulation as a looping animated GIF instead of (or as well as) PNG frames, use `--gif`. Frame 0 is the input image, then one frame per step:
 

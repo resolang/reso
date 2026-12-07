@@ -63,27 +63,21 @@ fn vecvecresel_to_reselboard(board: Vec<Vec<Resel>>) -> ReselBoard {
   let width = board.len();
   let height = board[0].len();
   ReselBoard {
-    board: board,
+    board,
     image: None, // todo: Optionally generate from ReselBoard
-    width: width,
-    height: height
+    width,
+    height
   }
 }
 
 /// Helper function to load images from &str
 pub fn load_image_from_filename(filename: &str) -> Option<DynamicImage> {
-  match image::open(filename) {
-    Ok(img) => Some(img),
-    Err(_)  => None
-  }
+  image::open(filename).ok()
 }
 
 /// Helper function to load images from String
 pub fn load_image_from_filename_string(filename: String) -> Option<DynamicImage> {
-  match image::open(filename) {
-    Ok(img) => Some(img),
-    Err(_)  => None
-  }
+  image::open(filename).ok()
 }
 
 /// Instantiate Vec<Vec<Resel>> from &DynamicImage
@@ -100,7 +94,7 @@ pub fn image_to_vecvecresel(img: &DynamicImage) -> Vec<Vec<Resel>> {
   reselboard
 }
 
-/// Instantiate DynamicImage from &Vec<Vec<Resel>>;
+// Instantiate DynamicImage from &Vec<Vec<Resel>>;
 /*
 // todo another time; DynamicImage is hard to work with, can't figure this out
 pub fn vecvecresel_to_image(board: &Vec<Vec<Resel>>) -> DynamicImage {

@@ -24,7 +24,7 @@ cargo run -p reso-editor --release                 # editor, native
 (cd crates/reso-editor && trunk serve player.html --release --port 8081)  # player, web; /embed-example.html
 ```
 
-CLI flags are clap `--input`/`-i`, `--output`/`-o` (filename prefix; optional), `--numiter`/`-n`, `--verbose`/`-v`, `--gif`/`-g`, `--gif-delay`, `--gif-scale`. (README's single-dash `-input` does not parse: clap reads it as `-i nput`.) Release is via `cargo-dist` on version tags (`.github/workflows/release.yml`). No lint config beyond default `cargo clippy`.
+CLI flags are clap `--input`/`-i`, `--output`/`-o` (filename prefix; optional), `--numiter`/`-n`, `--verbose`/`-v`, `--gif`/`-g`, `--gif-delay`, `--gif-scale`. Long flags take two dashes: a single-dash `-input` does not parse (clap reads it as `-i nput`). Release is via `cargo-dist` on version tags (`.github/workflows/release.yml`). No lint config beyond default `cargo clippy`.
 
 Engine tests load fixture PNGs from `crates/reso/src/testing/` via paths relative to the crate root (`./src/testing/...`; cargo runs tests from the crate dir). The editor embeds some of them, and `reso_logo.png` from the repo root, with `include_bytes!`. Editor UI tests drive `EditorApp::show` headlessly (`app.rs` `tests` module). Contributing rules (CONTRIBUTING.md): commit messages use `<type>: <description>` conventional-commit style; tests are expected for changes.
 

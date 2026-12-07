@@ -1,6 +1,4 @@
-/// main.rs: Reso CLI
-/// 
-/// 
+//! main.rs: Reso CLI
 
 use clap::{Parser};
 

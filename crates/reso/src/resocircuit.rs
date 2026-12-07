@@ -134,15 +134,15 @@ impl From<ReselBoard> for ResoCircuit {
     let output_state = vec![false; rm.output_regions.len()];
 
     ResoCircuit{
-      rb: rb,
-      rm: rm,
-      im: im,
-      wg: wg,
+      rb,
+      rm,
+      im,
+      wg,
 
-      wire_state: wire_state,
-      input_state: input_state,
-      logic_state: logic_state,
-      output_state: output_state,
+      wire_state,
+      input_state,
+      logic_state,
+      output_state,
     }
   }
 }
@@ -208,9 +208,7 @@ impl ResoCircuit{
         
         if self.rm.region_to_resel[lri] == Resel::AND {
           self.logic_state[li] = (
-            self.logic_state[li] || self.input_state[*ii].iter().fold(
-              true, |acc, &x| acc && x // AND over inputs incident wires
-            )
+            self.logic_state[li] || self.input_state[*ii].iter().all(|&x| x) // AND over inputs incident wires
           );
         } else if self.rm.region_to_resel[lri] == Resel::XOR {
           self.logic_state[li] = (
@@ -232,9 +230,7 @@ impl ResoCircuit{
     for (oi, inc_inputs) in self.im.output_inc_inputs.iter().enumerate() {
       for ii in inc_inputs.iter() {
         self.output_state[oi] = (
-          self.output_state[oi] || self.input_state[*ii].iter().fold(
-            false, |acc, &x| acc || x // OR over input incident wires
-          )
+          self.output_state[oi] || self.input_state[*ii].iter().any(|&x| x) // OR over input incident wires
         )
       }
     }
@@ -269,7 +265,7 @@ impl ResoCircuit{
 
   /// Update the pixels stored in the image, if it exists
   pub fn update_pixels(&mut self) {
-    if self.rb.image == None {
+    if self.rb.image.is_none() {
       // Return early if no image
       return
     }

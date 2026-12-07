@@ -2258,6 +2258,62 @@ mod tests {
     harness.render().expect("render").save(path.replace(".png", "-dark.png")).expect("save");
   }
 
+  /// Render the screenshots used by README.md and the book into book/src/images/:
+  /// cargo test -p reso-editor --release --lib readme_images -- --ignored
+  #[test]
+  #[ignore = "needs a GPU adapter; overwrites book/src/images/editor_*.png"]
+  fn readme_images() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../book/src/images");
+    let size = Vec2::new(1200.0, 700.0);
+
+    // The logo, mid-run, light and dark
+    for (theme, name) in [(egui::ThemePreference::Light, "editor_light"), (egui::ThemePreference::Dark, "editor_dark")] {
+      let mut app = EditorApp::with_storage(None);
+      app.load_example(1);
+      app.tool = Tool::Pencil;
+      // Big enough for the 576x288 logo to fit at 2x
+      let mut h = egui_kittest::Harness::builder()
+        .with_size(Vec2::new(1460.0, 760.0))
+        .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), app);
+      h.ctx.set_theme(theme);
+      h.run_steps(4);
+      for _ in 0..12 {
+        h.state_mut().step(1);
+      }
+      h.state_mut().run_start = Some(doc::blank(1, 1));
+      h.state_mut().fit_pending = true;
+      h.run_steps(4);
+      h.render().expect("render").save(format!("{dir}/{name}.png")).expect("save");
+    }
+
+    // A selected wire group, watched, on the showcase circuit
+    let mut app = EditorApp::with_storage(None);
+    app.load_example(0);
+    app.tool = Tool::Cursor;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(size)
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), app);
+    h.ctx.set_theme(egui::ThemePreference::Light);
+    h.run_steps(4);
+    h.state_mut().region_anchor = Some((1, 1));
+    h.state_mut().refresh_region_selection();
+    h.state_mut().toggle_watch((1, 1));
+    for _ in 0..6 {
+      h.state_mut().step(1);
+    }
+    h.state_mut().run_start = Some(doc::blank(1, 1));
+    h.run_steps(4);
+    h.render().expect("render").save(format!("{dir}/editor_select.png")).expect("save");
+
+    // The player
+    let mut player = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(520.0, 400.0))
+      .build_ui_state(|ui, p: &mut crate::player::Player| p.show(ui), crate::player::Player::for_tests());
+    player.ctx.set_theme(egui::ThemePreference::Light);
+    player.run_steps(30);
+    player.render().expect("render").save(format!("{dir}/editor_player.png")).expect("save");
+  }
+
   /// Only bundled fonts are installed, and they have no symbol glyphs:
   /// UI text must stay within ASCII plus a few characters Nunito has.
   #[test]

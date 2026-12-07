@@ -4,17 +4,37 @@
 
 Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.
 
+A Reso program is an image. Each color is a circuit element: wires in three colors (each on or off), AND and XOR gates, and input and output nodes. Any other color is decoration. The board wraps around at its edges, like a torus.
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./book/src/images/editor_dark.png">
+  <img alt="The Reso editor, running the Reso logo" src="./book/src/images/editor_light.png">
+</picture>
 
+## What's here
 
-# Installation and usage
+This repository is a Cargo workspace with three crates:
 
-Reso is on [crates.io](https://crates.io/crates/reso-cli) and can be installed with `cargo`:
+| Crate | What it is |
+|-------|------------|
+| [`reso-cli`](./crates/reso-cli) | The `reso` command: run a circuit, save each step as PNG or the whole run as a GIF. |
+| [`reso`](./crates/reso) | The engine library: compiles images into circuits and simulates them. Builds for the web (wasm) too. |
+| [`reso-editor`](./crates/reso-editor) | The editor, a pixel-art editor that runs your circuit as you draw, plus `reso-player`, a simulator for embedding in web pages. Desktop and browser. |
+
+Version 2.0.0 isn't released yet. Until it is, crates.io has the older 0.0.7, where `reso` is the command line tool (`cargo install reso`). The editor isn't published or hosted anywhere. To use 2.0.0, clone the repository:
 
 ```sh
-# Install the `reso` command from crates.io
-cargo install reso-cli
+git clone git@github.com:resolang/reso.git
+cd reso
+```
+
+Reso is also [on GitLab](https://gitlab.com/resolang/reso/).
+
+## The command line: `reso`
+
+```sh
+# Install the `reso` command from a clone (from crates.io once 2.0.0 is out: `cargo install reso-cli`)
+cargo install --path crates/reso-cli
 
 # Run 16 simulation steps on `reso_logo.png`, outputting to `out_xx.png`.
 reso --input reso_logo.png --output out_ --numiter 16 --verbose
@@ -31,34 +51,30 @@ reso --input crates/reso/src/testing/demo_all_features.png --numiter 12 --gif de
 
 `crates/reso/src/testing/demo_all_features.png` is a small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
 
-Alternatively, you can clone Reso [from GitHub](https://github.com/resolang/reso) or [from GitLab](https://gitlab.com/resolang/reso/):
+`cargo run --release --` followed by the same flags runs the CLI without installing it.
 
+## The editor: `reso-editor`
 
-```sh
-# Compile Reso from source
-git clone git@github.com:resolang/reso.git
-cd reso
-
-# Run 16 simulation steps on `reso_logo.png`, outputting to `out_xx.png`.
-cargo run --release -- --input reso_logo.png --output out_ --numiter 16 --verbose
-```
-
-## Editor
-
-`crates/reso-editor` is a pixel-art editor for Reso circuits: draw, select regions and wire groups, and run the simulation live. It runs natively or in the browser:
+Draw a circuit and watch it run. Edit while it runs, step forwards and back, and pause when a wire changes.
 
 ```sh
-# Native
-cargo run -p reso-editor --release    # from crates/reso-editor: cargo run --release
+# On the desktop
+cargo run -p reso-editor --release
 
 # In the browser (needs `rustup target add wasm32-unknown-unknown` and `cargo install trunk`)
 cd crates/reso-editor && trunk serve --release
 # then open http://127.0.0.1:8080
 ```
 
-Press **Help** in the editor for tools and shortcuts; [book/src/editor.md](book/src/editor.md) is a full guide. Your work autosaves locally; use Save PNG in the File menu to keep a file. Open URL, also in the File menu, opens a PNG from the web, and `?src=<url>` in the page address opens one at startup. In the browser, Copy share link copies a link with the whole board inside it (`#png=…`, for small boards); the player accepts the same `#png=…`.
+![Selecting a wire group in the editor](./book/src/images/editor_select.png)
 
-### Player (embeddable simulator)
+Click a region with the Cursor tool to select it: a gate, or a whole wire group, including wires joined through crossings. The Selection panel tells you what it is, lets you recolor it, and can watch it, pausing the run as soon as it turns on or off.
+
+Press **Help** in the editor for tools and shortcuts, or read the [editor guide](./book/src/editor.md). Your work autosaves locally; use Save PNG in the File menu to keep a file. Open URL, also in the File menu, opens a PNG from the web, and `?src=<url>` in the page address opens one at startup. In the browser, Copy share link copies a link with the whole board inside it (`#png=…`, for small boards).
+
+### The player: `reso-player`
+
+<img align="right" width="320" alt="The Reso player" src="./book/src/images/editor_player.png">
 
 `reso-player` shows one circuit and runs it, with no editing. It's made to embed in a web page:
 
@@ -73,7 +89,24 @@ trunk serve player.html --release --port 8081           # try it; see /embed-exa
         width="480" height="360" style="border:0" title="Reso circuit"></iframe>
 ```
 
-Natively: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`, `--theme light|dark`). On the web, add `&theme=light` or `&theme=dark`; by default it follows the visitor's system.
+On the desktop: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`, `--theme light|dark`). On the web, add `&theme=light` or `&theme=dark`; by default it follows the visitor's system. It accepts the editor's share links (`#png=…`) too.
+
+<br clear="right">
+
+## The library: `reso`
+
+```rust
+use reso::{ReselBoard, ResoCircuit, load_image_from_filename};
+
+let mut rc = ResoCircuit::from(ReselBoard::from(
+  load_image_from_filename("reso_logo.png").unwrap()
+));
+rc.iterate();
+rc.update_pixels();
+rc.get_image().unwrap().save("out.png").unwrap();
+```
+
+`reso::simulate_to_gif` records a run as a GIF. [ARCHITECTURE.md](./ARCHITECTURE.md) explains how an image becomes a circuit.
 
 ## Circuit execution
 
@@ -82,3 +115,11 @@ Natively: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.pn
 Wires can also **cross** each other through an input node that touches no logic or output nodes, e.g. `OO+++OO`. Linked wires carry one signal, even across colors. See the [wire crossings](./book/src/crossings.md) page.
 
 The colors of different wires don't have any significance. They exist to make it easier to wire on the 2D torus, and to make it easier to keep track of the meaning of wires.
+
+## More
+
+- [The palette](./book/src/palette.md): every color and what it does.
+- [Wire crossings](./book/src/crossings.md).
+- [The editor guide](./book/src/editor.md).
+- [ARCHITECTURE.md](./ARCHITECTURE.md): how compilation and simulation work.
+- [CONTRIBUTING.md](./CONTRIBUTING.md).

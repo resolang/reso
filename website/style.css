@@ -26,7 +26,7 @@
   --gloss: rgba(255, 255, 255, 0.6);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
   --page-top: #f4f7fa; --page-bottom: #e2e7ed;
-  --traces: 0.3;
+  --sides: url("sides-light.svg");
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,7 +51,7 @@
     --gloss: rgba(255, 255, 255, 0.16);
     --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
     --page-top: #282d35; --page-bottom: #1d2127;
-    --traces: 0.3;
+    --sides: url("sides-dark.svg");
   }
 }
 
@@ -61,12 +61,12 @@ html {
   background: linear-gradient(var(--page-top), var(--page-bottom)) fixed;
 }
 
-/* Traces down both sides of the page, at 45 degrees; the right side is the left, mirrored */
+/* Layered traces down both sides of the page, at 45 degrees (made by sides.py);
+   the right side is the left, mirrored */
 body::before, body::after {
   content: ""; position: fixed; top: 0; bottom: 0; z-index: -1;
   width: calc((100% - 1000px) / 2);
-  background: url("sides.svg") repeat-y center top / 190px 360px;
-  opacity: var(--traces);
+  background: var(--sides) repeat-y center top / 220px 480px;
 }
 body::before { left: 0; }
 body::after { right: 0; transform: scaleX(-1); }

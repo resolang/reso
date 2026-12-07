@@ -12,7 +12,7 @@ case "$out" in /*) ;; *) out="$(pwd)/$out" ;; esac
 rm -rf "$out"
 mkdir -p "$out/fonts" "$out/images" "$out/circuits"
 
-cp "$root/website/index.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides.svg" "$out/"
+cp "$root/website/index.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
 
 cp "$root/reso_logo.gif" "$root/book/src/images/demo.gif" \

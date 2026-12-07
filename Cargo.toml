@@ -7,7 +7,7 @@ default-members = ["crates/reso", "crates/reso-cli"]
 version       = "2.0.0"
 authors       = ["Lynn Pepin <reso@lynndotpy.xyz>"]
 edition       = "2021"
-license-file  = "LICENSE"
+license       = "MIT"
 repository    = "https://github.com/resolang/reso"
 rust-version  = "1.95"
 

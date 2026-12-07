@@ -203,7 +203,7 @@ impl EditorApp {
     }
     let rect = self.sel_rect;
     if let Some((a, b)) = rect {
-      self.sel_rect = doc::moved_rect(&self.img, a, b, dx, dy);
+      self.sel_rect = Some(doc::moved_rect(&self.img, a, b, dx, dy));
     }
     self.transform(|img| doc::move_area(img, rect, dx, dy));
   }
@@ -492,7 +492,7 @@ impl EditorApp {
 
   fn copy(&mut self) {
     if let Some((a, b)) = self.sel_rect {
-      self.clipboard = doc::copy_rect(&self.img, a, b);
+      self.clipboard = Some(doc::copy_rect(&self.img, a, b));
       self.clip_texture = None;
       if let Some(c) = &self.clipboard {
         self.message = format!("Copied {}x{}", c.width(), c.height());
@@ -850,7 +850,8 @@ impl EditorApp {
       }
     } else if let Some((a, b)) = self.sel_rect {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
-      ui.label(format!("Rectangle {}x{} at ({x0}, {y0})", x1 - x0 + 1, y1 - y0 + 1));
+      let (x, y) = doc::wrap_point(&self.img, (x0, y0));
+      ui.label(format!("Rectangle {}x{} at ({x}, {y})", x1 - x0 + 1, y1 - y0 + 1));
     } else {
       ui.small("Nothing selected. Click a region with the Cursor (V) to inspect it.");
     }
@@ -1076,7 +1077,11 @@ impl EditorApp {
       Rect::from_min_size(img_rect.min + Vec2::new(x as f32, y as f32) * zoom, Vec2::splat(zoom))
     };
 
-    self.hover = resp.hover_pos().map(to_px).filter(|&(x, y)| x >= 0 && y >= 0 && x < w as i64 && y < h as i64);
+    let hover_raw = resp.hover_pos().map(to_px);
+    self.hover = match hover_raw {
+      Some(p) if self.show_wrap => Some(doc::wrap_point(&self.img, p)),
+      p => p.filter(|&(x, y)| x >= 0 && y >= 0 && x < w as i64 && y < h as i64),
+    };
 
     if resp.hovered() && self.tool == Tool::Cursor && !self.pasting {
       let icon = if self.move_drag.is_some() || pan_drag {
@@ -1128,8 +1133,16 @@ impl EditorApp {
       }
     }
     painter.image(tex, img_rect, uv, Color32::WHITE);
+    // With wrap-around shown, the selection shows on the copies too
+    let tiles: Vec<Vec2> = if self.show_wrap {
+      (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| Vec2::new(dx as f32 * size.x, dy as f32 * size.y))).collect()
+    } else {
+      vec![Vec2::ZERO]
+    };
     if let Some(t) = &self.sel_texture {
-      painter.image(t.id(), img_rect, uv, Color32::WHITE);
+      for &off in &tiles {
+        painter.image(t.id(), img_rect.translate(off), uv, Color32::WHITE);
+      }
     }
     if self.show_grid && self.zoom >= 8.0 {
       let stroke = Stroke::new(1.0, Color32::from_white_alpha(18));
@@ -1172,8 +1185,11 @@ impl EditorApp {
     if let Some((a, b)) = self.sel_rect {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
       let r = px_rect(x0, y0).union(px_rect(x1, y1));
-      painter.rect_stroke(r, 0.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
-      painter.rect_stroke(r.expand(1.5), 0.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
+      for &off in &tiles {
+        let r = r.translate(off);
+        painter.rect_stroke(r, 0.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
+        painter.rect_stroke(r.expand(1.5), 0.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
+      }
     }
     if self.pasting {
       if let (Some(clip), Some((x, y))) = (&self.clipboard, resp.hover_pos().map(to_px)) {
@@ -1185,7 +1201,7 @@ impl EditorApp {
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
       }
     }
-    if let Some((x, y)) = self.hover {
+    if let Some((x, y)) = hover_raw.filter(|_| self.hover.is_some()) {
       if matches!(self.tool, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Fill | Tool::Eyedropper) {
         painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
       }
@@ -1207,8 +1223,9 @@ impl EditorApp {
         self.pasting = false;
       } else if resp.clicked() {
         if let Some(clip) = self.clipboard.clone() {
-          self.edit(|img| doc::paste(img, &clip, p.0, p.1));
-          self.sel_rect = Some((p, (p.0 + clip.width() as i64 - 1, p.1 + clip.height() as i64 - 1)));
+          let wrap = self.show_wrap;
+          self.edit(|img| if wrap { doc::paste_wrapped(img, &clip, p.0, p.1) } else { doc::paste(img, &clip, p.0, p.1) });
+          self.sel_rect = self.make_sel(p, (p.0 + clip.width() as i64 - 1, p.1 + clip.height() as i64 - 1));
         }
         self.pasting = false;
       }
@@ -1217,6 +1234,9 @@ impl EditorApp {
 
     let secondary = resp.secondary_clicked() || resp.drag_started_by(egui::PointerButton::Secondary) || secondary_down;
     let color = if secondary { self.secondary } else { self.primary };
+    // With wrap-around shown, the copies around the board work like the board
+    let wrap = self.show_wrap;
+    let q = if wrap { doc::wrap_point(&self.img, p) } else { p };
 
     match self.tool {
       Tool::Pencil | Tool::Line | Tool::Rect | Tool::Select => {
@@ -1225,7 +1245,8 @@ impl EditorApp {
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
           let before = (self.tool == Tool::Pencil).then(|| self.img.clone());
           self.drag = Some(Drag { secondary, start, last: start, before });
-          if self.tool == Tool::Pencil && doc::put(&mut self.img, start.0, start.1, color) {
+          let put = if wrap { doc::put_wrapped } else { doc::put };
+          if self.tool == Tool::Pencil && put(&mut self.img, start.0, start.1, color) {
             self.after_edit();
           }
           if self.tool == Tool::Select {
@@ -1237,14 +1258,15 @@ impl EditorApp {
         if let Some(d) = self.drag.as_mut() {
           let color = if d.secondary { self.secondary } else { self.primary };
           if p != d.last {
-            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color) {
+            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color, wrap) {
               self.img_gen += 1;
               self.edit_gen += 1;
             }
             d.last = p;
           }
           if self.tool == Tool::Select {
-            self.sel_rect = Some((d.start, d.last));
+            let (a, b) = (d.start, d.last);
+            self.sel_rect = self.make_sel(a, b);
           }
         }
         let released = resp.drag_stopped() || resp.clicked() || resp.secondary_clicked() || !pointer.any_down();
@@ -1260,11 +1282,11 @@ impl EditorApp {
                 }
               }
               Tool::Line => {
-                self.edit(|img| doc::draw_line(img, d.start, d.last, color));
+                self.edit(|img| doc::draw_line(img, d.start, d.last, color, wrap));
               }
               Tool::Rect => {
                 let filled = self.rect_filled;
-                self.edit(|img| doc::draw_rect(img, d.start, d.last, color, filled));
+                self.edit(|img| doc::draw_rect(img, d.start, d.last, color, filled, wrap));
               }
               Tool::Select
                 if d.start == d.last && resp.clicked() => {
@@ -1277,41 +1299,60 @@ impl EditorApp {
       }
       Tool::Fill => {
         if resp.clicked() || resp.secondary_clicked() {
-          self.edit(|img| doc::flood_fill(img, p.0, p.1, color));
+          self.edit(|img| doc::flood_fill(img, q.0, q.1, color));
         }
       }
       Tool::Eyedropper => {
         if resp.clicked() || resp.secondary_clicked() {
-          if let Some(px) = self.img.get_pixel_checked(p.0.max(0) as u32, p.1.max(0) as u32).copied() {
-            if p.0 >= 0 && p.1 >= 0 {
+          if let Some(px) = self.img.get_pixel_checked(q.0.max(0) as u32, q.1.max(0) as u32).copied() {
+            if q.0 >= 0 && q.1 >= 0 {
               if resp.secondary_clicked() { self.secondary = px } else { self.primary = px }
             }
           }
         }
       }
-      Tool::Cursor => self.cursor_input(resp, &pointer, p, to_px),
+      Tool::Cursor => self.cursor_input(resp, &pointer, p, q, to_px),
     }
   }
 
-  /// Whether pixel `p` is in the current selection (rectangle or region)
+  /// Whether pixel `p` is in the current selection (rectangle or region).
+  /// With wrap-around shown, the copies around the board count too.
   fn on_selection(&self, p: (i64, i64)) -> bool {
-    if let Some((a, b)) = self.sel_rect {
-      let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
-      return (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1);
+    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+    if !self.show_wrap && (p.0 < 0 || p.1 < 0 || p.0 >= w || p.1 >= h) {
+      return false;
     }
-    let (Some(sel), Ok(x), Ok(y)) = (&self.region_sel, usize::try_from(p.0), usize::try_from(p.1)) else { return false };
-    sel.xys.contains(&(x, y))
+    let (x, y) = doc::wrap_point(&self.img, p);
+    if let Some((a, b)) = self.sel_rect {
+      return doc::in_rect(&self.img, a, b, (x, y));
+    }
+    self.region_sel.as_ref().is_some_and(|sel| sel.xys.contains(&(x as usize, y as usize)))
+  }
+
+  /// A selection rectangle from two corners: clipped to the board, or with
+  /// wrap-around shown, free to hang off it (at most the board's size).
+  fn make_sel(&self, a: (i64, i64), b: (i64, i64)) -> Option<((i64, i64), (i64, i64))> {
+    if !self.show_wrap {
+      return doc::clip_rect(&self.img, a, b);
+    }
+    let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
+    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+    // Keep the corner that was pressed where it is, and cap the size
+    let (x0, x1) = if a.0 <= b.0 { (x0, x1.min(x0 + w - 1)) } else { (x0.max(x1 - w + 1), x1) };
+    let (y0, y1) = if a.1 <= b.1 { (y0, y1.min(y0 + h - 1)) } else { (y0.max(y1 - h + 1), y1) };
+    Some(((x0, y0), (x1, y1)))
   }
 
   /// Cursor: click selects a region; a drag that starts on the selection moves it.
   /// (Drags that start elsewhere pan the view; `canvas` handles those.)
-  fn cursor_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
+  /// `p` is the pixel under the pointer, `q` the same moved onto the board (if wrap-around is shown).
+  fn cursor_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), q: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
     if resp.clicked() && self.move_drag.is_none() {
       if self.rc.is_none() || self.stale() {
         self.compile();
       }
       self.sel_rect = None;
-      self.region_anchor = (p.0 >= 0 && p.1 >= 0).then_some((p.0 as usize, p.1 as usize));
+      self.region_anchor = (q.0 >= 0 && q.1 >= 0).then_some((q.0 as usize, q.1 as usize));
       self.moved_xys = None;
       self.refresh_region_selection();
       if self.region_sel.is_none() {
@@ -1338,7 +1379,7 @@ impl EditorApp {
         match &m.what {
           Moving::Rect(a, b) => {
             self.img = doc::move_area(&m.before, Some((*a, *b)), offset.0, offset.1);
-            self.sel_rect = doc::moved_rect(&m.before, *a, *b, offset.0, offset.1);
+            self.sel_rect = Some(doc::moved_rect(&m.before, *a, *b, offset.0, offset.1));
           }
           Moving::Pixels(xys, anchor) => {
             self.img = doc::move_pixels(&m.before, xys, offset.0, offset.1);
@@ -1558,6 +1599,7 @@ fn resel_name(r: Resel) -> &'static str {
 fn px_name(px: Px) -> String {
   let hex = format!("#{:02x}{:02x}{:02x}", px[0], px[1], px[2]);
   match doc::resel_of(px) {
+    Resel::Empty if px == doc::CLEAR => "transparent (empty)".to_string(),
     Resel::Empty if px != EMPTY => format!("{hex} decoration"),
     r => format!("{hex} {}", resel_name(r)),
   }
@@ -1753,7 +1795,7 @@ mod tests {
     h.drag((1, 1), (4, 1)); // three to the right
     assert_eq!(h.px(4, 1), block);
     assert_eq!(h.app.sel_rect, Some(((4, 1), (5, 2))));
-    assert_eq!(h.px(1, 1), EMPTY, "the old spot is cleared");
+    assert_eq!(h.px(1, 1), doc::CLEAR, "the old spot is cleared to transparent");
     h.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(h.px(1, 1), block);
   }
@@ -1792,6 +1834,39 @@ mod tests {
     h.key(Key::Z, Modifiers::COMMAND);
     h.key(Key::Z, Modifiers::COMMAND);
     assert!(h.app.img == before);
+  }
+
+  #[test]
+  fn with_wrap_shown_selections_reach_past_the_border() {
+    let mut h = Harness::new();
+    let (w, _) = h.app.img.dimensions();
+    h.app.show_wrap = true;
+    // Select from the copy left of the board into the board: columns w-1 and 0
+    h.key(Key::M, Modifiers::NONE);
+    let (a, b) = (h.at(0, 3) - Vec2::new(h.app.zoom, 0.0), h.at(0, 4));
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for i in 1..=4 {
+      h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 4.0))]);
+    }
+    h.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert_eq!(h.app.sel_rect, Some(((-1, 3), (0, 4))));
+    h.app.copy(); // (Cmd+C arrives as a Copy event from the platform)
+    let clip = h.app.clipboard.clone().unwrap();
+    assert_eq!(clip.dimensions(), (2, 2));
+    assert_eq!(*clip.get_pixel(0, 0), h.px(w - 1, 3));
+    assert_eq!(*clip.get_pixel(1, 1), h.px(0, 4));
+    // Deleting clears both sides of the border
+    h.key(Key::Delete, Modifiers::NONE);
+    assert_eq!(h.px(w - 1, 3), doc::CLEAR);
+    assert_eq!(h.px(0, 4), doc::CLEAR);
+    // and the Cursor clicks through the copies onto the board
+    h.key(Key::V, Modifiers::NONE);
+    let at = h.at(1, 1) + Vec2::new(w as f32 * h.app.zoom, 0.0);
+    h.frame(vec![Event::PointerMoved(at)]);
+    h.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    h.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert!(h.app.region_sel.as_ref().is_some_and(|s| s.xys.contains(&(1, 1))));
   }
 
   #[test]
@@ -1888,6 +1963,19 @@ mod tests {
       .build_ui_state(|ui, p: &mut crate::player::Player| p.show(ui), crate::player::Player::for_tests());
     player.run_steps(30);
     player.render().expect("render").save(path.replace(".png", "-player.png")).expect("save");
+
+    // Wrap-around shown, a selection hanging off the left edge, and a moved block's transparent hole
+    let st = harness.state_mut();
+    st.show_help = false;
+    st.show_wrap = true;
+    st.zoom = 12.0;
+    st.region_anchor = None;
+    st.refresh_region_selection();
+    st.sel_rect = Some(((3, 1), (5, 3)));
+    st.nudge(0, 3);
+    st.sel_rect = Some(((-2, 8), (1, 11)));
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-wrap.png")).expect("save");
   }
 
   /// Only bundled fonts are installed, and they have no symbol glyphs:

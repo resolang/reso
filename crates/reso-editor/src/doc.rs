@@ -13,6 +13,10 @@ pub type Px = Rgba<u8>;
 /// The color of the Empty resel (black).
 pub const EMPTY: Px = Rgba([0, 0, 0, 255]);
 
+/// What moves, cuts and deletes leave behind: transparent, so the canvas
+/// shows through. Like any off-palette color it compiles to Empty.
+pub const CLEAR: Px = Rgba([0, 0, 0, 0]);
+
 /// Hard limit on board size, to keep wasm memory and compile times sane.
 pub const MAX_SIDE: u32 = 4096;
 
@@ -81,6 +85,22 @@ pub fn put(img: &mut RgbaImage, x: i64, y: i64, px: Px) -> bool {
   true
 }
 
+/// Set a pixel, wrapping coordinates around the torus.
+pub fn put_wrapped(img: &mut RgbaImage, x: i64, y: i64, px: Px) -> bool {
+  let (x, y) = wrap_point(img, (x, y));
+  put(img, x, y, px)
+}
+
+/// A point moved onto the board, wrapping around the torus.
+pub fn wrap_point(img: &RgbaImage, (x, y): (i64, i64)) -> (i64, i64) {
+  (x.rem_euclid(img.width() as i64), y.rem_euclid(img.height() as i64))
+}
+
+/// Set a pixel, wrapping (if `wrap`) or ignoring it outside the image.
+fn plot(img: &mut RgbaImage, x: i64, y: i64, px: Px, wrap: bool) -> bool {
+  if wrap { put_wrapped(img, x, y, px) } else { put(img, x, y, px) }
+}
+
 /// Points on the line from a to b, inclusive (Bresenham).
 pub fn line_points(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
   let (mut x0, mut y0) = a;
@@ -109,10 +129,11 @@ pub fn line_points(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
   out
 }
 
-pub fn draw_line(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px) -> bool {
+/// Draw a line; with `wrap`, parts off the board wrap around the torus.
+pub fn draw_line(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, wrap: bool) -> bool {
   let mut changed = false;
   for (x, y) in line_points(a, b) {
-    changed |= put(img, x, y, px);
+    changed |= plot(img, x, y, px, wrap);
   }
   changed
 }
@@ -122,13 +143,19 @@ pub fn rect_bounds(a: (i64, i64), b: (i64, i64)) -> (i64, i64, i64, i64) {
   (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
 }
 
-pub fn draw_rect(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, filled: bool) -> bool {
-  let (x0, y0, x1, y1) = rect_bounds(a, b);
+/// Draw a rectangle; with `wrap`, parts off the board wrap around the torus
+/// (and it is at most the board's size).
+pub fn draw_rect(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, filled: bool, wrap: bool) -> bool {
+  let (x0, y0, mut x1, mut y1) = rect_bounds(a, b);
+  if wrap {
+    x1 = x1.min(x0 + img.width() as i64 - 1);
+    y1 = y1.min(y0 + img.height() as i64 - 1);
+  }
   let mut changed = false;
   for y in y0..=y1 {
     for x in x0..=x1 {
       if filled || x == x0 || x == x1 || y == y0 || y == y1 {
-        changed |= put(img, x, y, px);
+        changed |= plot(img, x, y, px, wrap);
       }
     }
   }
@@ -174,15 +201,40 @@ pub fn resize(img: &RgbaImage, width: u32, height: u32) -> RgbaImage {
   out
 }
 
-/// Copy the inclusive rectangle out of the image (clipped to the image).
-pub fn copy_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> Option<RgbaImage> {
-  let (x0, y0, x1, y1) = clip(img, a, b)?;
-  Some(image::imageops::crop_imm(img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image())
+/// A selection rectangle as (x0, y0, width, height): at most the board's
+/// size, and possibly hanging off the board (it wraps around the torus).
+fn span(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> (i64, i64, u32, u32) {
+  let (x0, y0, x1, y1) = rect_bounds(a, b);
+  let w = (x1 - x0 + 1).min(img.width() as i64) as u32;
+  let h = (y1 - y0 + 1).min(img.height() as i64) as u32;
+  (x0, y0, w, h)
 }
 
-/// Fill the inclusive rectangle (clipped to the image) with Empty.
+/// Copy the inclusive rectangle out of the image, wrapping around the torus.
+pub fn copy_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> RgbaImage {
+  let (x0, y0, w, h) = span(img, a, b);
+  RgbaImage::from_fn(w, h, |x, y| {
+    let (sx, sy) = wrap_point(img, (x0 + x as i64, y0 + y as i64));
+    *img.get_pixel(sx as u32, sy as u32)
+  })
+}
+
+/// Clear the inclusive rectangle (to `CLEAR`), wrapping around the torus.
 pub fn clear_rect(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64)) -> bool {
-  draw_rect(img, a, b, EMPTY, true)
+  draw_rect(img, a, b, CLEAR, true, true)
+}
+
+/// Whether (x, y) is inside the selection rectangle, counting its wrapped copies.
+pub fn in_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), (x, y): (i64, i64)) -> bool {
+  let (x0, y0, w, h) = span(img, a, b);
+  let (bw, bh) = (img.width() as i64, img.height() as i64);
+  (x - x0).rem_euclid(bw) < w as i64 && (y - y0).rem_euclid(bh) < h as i64
+}
+
+/// The rectangle clipped to the image, or None if it's entirely outside.
+pub fn clip_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> Option<((i64, i64), (i64, i64))> {
+  let (x0, y0, x1, y1) = clip(img, a, b)?;
+  Some(((x0 as i64, y0 as i64), (x1 as i64, y1 as i64)))
 }
 
 /// Paste `src` with its top-left corner at (x, y). Pixels outside the image are dropped.
@@ -205,33 +257,31 @@ pub fn paste_wrapped(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) -> bo
 }
 
 /// Move the pixels in `rect` (or the whole board, if None) by (dx, dy),
-/// wrapping around the torus. The area left behind becomes Empty.
+/// wrapping around the torus. The area left behind is cleared to `CLEAR`.
 pub fn move_area(img: &RgbaImage, rect: Option<((i64, i64), (i64, i64))>, dx: i64, dy: i64) -> RgbaImage {
   let Some((a, b)) = rect else { return shift(img, dx, dy) };
-  let Some((x0, y0, _, _)) = clip(img, a, b) else { return img.clone() };
-  let Some(lifted) = copy_rect(img, a, b) else { return img.clone() };
+  let (x0, y0, _, _) = span(img, a, b);
+  let lifted = copy_rect(img, a, b);
   let mut out = img.clone();
   clear_rect(&mut out, a, b);
-  paste_wrapped(&mut out, &lifted, x0 as i64 + dx, y0 as i64 + dy);
+  paste_wrapped(&mut out, &lifted, x0 + dx, y0 + dy);
   out
 }
 
-/// Where a rectangle ends up after `move_area`: clipped to the image, then
-/// moved, with its top-left corner wrapped back onto the board.
-pub fn moved_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), dx: i64, dy: i64) -> Option<((i64, i64), (i64, i64))> {
-  let (x0, y0, x1, y1) = clip(img, a, b)?;
-  let (w, h) = (img.width() as i64, img.height() as i64);
-  let nx = (x0 as i64 + dx).rem_euclid(w);
-  let ny = (y0 as i64 + dy).rem_euclid(h);
-  Some(((nx, ny), (nx + (x1 - x0) as i64, ny + (y1 - y0) as i64)))
+/// Where a rectangle ends up after `move_area`, with its top-left corner
+/// wrapped back onto the board.
+pub fn moved_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), dx: i64, dy: i64) -> ((i64, i64), (i64, i64)) {
+  let (x0, y0, w, h) = span(img, a, b);
+  let (nx, ny) = wrap_point(img, (x0 + dx, y0 + dy));
+  ((nx, ny), (nx + w as i64 - 1, ny + h as i64 - 1))
 }
 
 /// Move a set of pixels (e.g. a selected region) by (dx, dy), wrapping
-/// around the torus. The pixels left behind become Empty.
+/// around the torus. The pixels left behind are cleared to `CLEAR`.
 pub fn move_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> RgbaImage {
   let mut out = img.clone();
   for &(x, y) in xys {
-    put(&mut out, x as i64, y as i64, EMPTY);
+    put(&mut out, x as i64, y as i64, CLEAR);
   }
   for (&(x, y), &(nx, ny)) in xys.iter().zip(&moved_pixels(img, xys, dx, dy)) {
     put(&mut out, nx as i64, ny as i64, *img.get_pixel(x as u32, y as u32));
@@ -241,8 +291,13 @@ pub fn move_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) ->
 
 /// Where `move_pixels` puts each pixel.
 pub fn moved_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> Vec<(usize, usize)> {
-  let (w, h) = (img.width() as i64, img.height() as i64);
-  xys.iter().map(|&(x, y)| ((x as i64 + dx).rem_euclid(w) as usize, (y as i64 + dy).rem_euclid(h) as usize)).collect()
+  xys
+    .iter()
+    .map(|&(x, y)| {
+      let (nx, ny) = wrap_point(img, (x as i64 + dx, y as i64 + dy));
+      (nx as usize, ny as usize)
+    })
+    .collect()
 }
 
 fn clip(img: &RgbaImage, a: (i64, i64), b: (i64, i64)) -> Option<(u32, u32, u32, u32)> {
@@ -298,6 +353,7 @@ mod tests {
           .map(|x| {
             let px = *img.get_pixel(x, y);
             match resel_of(px) {
+              Resel::Empty if px == CLEAR => ' ',
               Resel::Empty if px != EMPTY => '?',
               Resel::Empty => '.',
               r => <&str>::from(r).chars().next().unwrap(),
@@ -333,10 +389,16 @@ mod tests {
   #[test]
   fn rect_outline_and_fill() {
     let mut img = blank(5, 4);
-    draw_rect(&mut img, (3, 2), (1, 0), px_of(Resel::Input), false);
+    draw_rect(&mut img, (3, 2), (1, 0), px_of(Resel::Input), false, false);
     assert_eq!(ascii(&img), [".+++.", ".+.+.", ".+++.", "....."]);
-    draw_rect(&mut img, (0, 3), (4, 3), px_of(Resel::Output), true);
+    draw_rect(&mut img, (0, 3), (4, 3), px_of(Resel::Output), true, false);
     assert_eq!(ascii(&img)[3], "=====");
+    // wrapping: hangs off the left edge, comes back on the right
+    let mut img = blank(5, 2);
+    draw_rect(&mut img, (-1, 0), (1, 0), px_of(Resel::Input), true, true);
+    assert_eq!(ascii(&img), ["++..+", "....."]);
+    draw_line(&mut img, (3, 1), (6, 1), px_of(Resel::Output), true);
+    assert_eq!(ascii(&img), ["++..+", "==.=="]);
   }
 
   #[test]
@@ -366,13 +428,21 @@ mod tests {
   #[test]
   fn copy_clear_paste() {
     let mut img = from_ascii(&["O+=", "s&^", "..."]);
-    let clip = copy_rect(&img, (2, 1), (1, 0)).unwrap();
+    let clip = copy_rect(&img, (2, 1), (1, 0));
     assert_eq!(ascii(&clip), ["+=", "&^"]);
     clear_rect(&mut img, (1, 0), (2, 1));
-    assert_eq!(ascii(&img), ["O..", "s..", "..."]);
+    assert_eq!(ascii(&img), ["O  ", "s  ", "..."]);
     paste(&mut img, &clip, 2, 2); // partly off the edge: clipped, no wrap
-    assert_eq!(ascii(&img), ["O..", "s..", "..+"]);
-    assert!(copy_rect(&img, (5, 5), (9, 9)).is_none());
+    assert_eq!(ascii(&img), ["O  ", "s  ", "..+"]);
+    // past the border, selections wrap around the torus
+    let img = from_ascii(&["O+=", "s&^", "..."]);
+    assert_eq!(ascii(&copy_rect(&img, (-1, 0), (0, 0))), ["=O"]);
+    assert_eq!(ascii(&copy_rect(&img, (-9, 0), (9, 0))), ["O+="], "at most the board size");
+    assert!(in_rect(&img, (-1, 0), (0, 0), (2, 0)));
+    assert!(in_rect(&img, (-1, 0), (0, 0), (-3, 0)));
+    assert!(!in_rect(&img, (-1, 0), (0, 0), (1, 0)));
+    assert_eq!(clip_rect(&img, (-1, -1), (0, 5)), Some(((0, 0), (0, 2))));
+    assert_eq!(clip_rect(&img, (5, 5), (9, 9)), None);
   }
 
   #[test]
@@ -380,12 +450,13 @@ mod tests {
     let img = from_ascii(&["O+..", "s&..", "...."]);
     let moved = move_area(&img, Some(((0, 0), (1, 1))), 3, 2);
     // the 2x2 block lands at (3, 2) and wraps onto columns 3,0 and rows 2,0
-    assert_eq!(ascii(&moved), ["&..s", "....", "+..O"]);
-    assert_eq!(moved_rect(&img, (0, 0), (1, 1), 3, 2), Some(((3, 2), (4, 3))));
+    assert_eq!(ascii(&moved), ["& .s", "  ..", "+..O"]);
+    assert_eq!(moved_rect(&img, (0, 0), (1, 1), 3, 2), ((3, 2), (4, 3)));
     // moving the whole board is a torus shift
     assert_eq!(move_area(&img, None, 1, 0), shift(&img, 1, 0));
-    // a selection entirely off the board moves nothing
-    assert_eq!(move_area(&img, Some(((9, 9), (10, 10))), 1, 1), img);
+    // a selection hanging off the board wraps: columns 3 and 0
+    let moved = move_area(&img, Some(((-1, 0), (0, 0))), 0, 1);
+    assert_eq!(ascii(&moved), [" +. ", "O&..", "...."]);
   }
 
   #[test]
@@ -409,7 +480,7 @@ mod tests {
     put(&mut img, 3, 1, red);
     put(&mut img, 0, 0, red);
     let out = move_pixels(&img, &[(3, 1)], 2, -2);
-    assert_eq!(*out.get_pixel(3, 1), EMPTY);
+    assert_eq!(*out.get_pixel(3, 1), CLEAR);
     assert_eq!(*out.get_pixel(1, 2), red);
     assert_eq!(*out.get_pixel(0, 0), red, "unselected pixels stay");
     assert_eq!(moved_pixels(&img, &[(3, 1)], 2, -2), vec![(1, 2)]);

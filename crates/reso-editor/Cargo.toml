@@ -8,6 +8,7 @@ license-file         = "../../LICENSE"
 repository.workspace = true
 rust-version.workspace = true
 publish     = false
+default-run = "reso-editor"
 
 [[bin]]
 name = "reso-editor"

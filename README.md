@@ -49,14 +49,14 @@ cargo run --release -- --input reso_logo.png --output out_ --numiter 16 --verbos
 
 ```sh
 # Native
-cargo run -p reso-editor --release
+cargo run -p reso-editor --release    # from crates/reso-editor: cargo run --release
 
 # In the browser (needs `rustup target add wasm32-unknown-unknown` and `cargo install trunk`)
 cd crates/reso-editor && trunk serve --release
 # then open http://127.0.0.1:8080
 ```
 
-Press **Help** in the editor for tools and shortcuts; [book/src/editor.md](book/src/editor.md) is a full guide. Your work autosaves locally; use File → Save PNG to keep a file. File → Open URL opens a PNG from the web, and `?src=<url>` in the page address opens one at startup. In the browser, File → Copy share link copies a link with the whole board inside it (`#png=…`, for small boards); the player accepts the same `#png=…`.
+Press **Help** in the editor for tools and shortcuts; [book/src/editor.md](book/src/editor.md) is a full guide. Your work autosaves locally; use Save PNG in the File menu to keep a file. Open URL, also in the File menu, opens a PNG from the web, and `?src=<url>` in the page address opens one at startup. In the browser, Copy share link copies a link with the whole board inside it (`#png=…`, for small boards); the player accepts the same `#png=…`.
 
 ### Player (embeddable simulator)
 

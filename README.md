@@ -1,14 +1,14 @@
 # Reso -- A visual logic circuit design language
 
-![Reso logo](./reso_logo.gif)
+![Reso logo](https://raw.githubusercontent.com/resolang/reso/main/reso_logo.gif)
 
 Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.
 
 A Reso program is an image. Each color is a circuit element: wires in three colors (each on or off), AND and XOR gates, and input and output nodes. Any other color is decoration. The board wraps around at its edges, like a torus.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./book/src/images/editor_dark.png">
-  <img alt="The Reso editor, running the Reso logo" src="./book/src/images/editor_light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_dark.png">
+  <img alt="The Reso editor, running the Reso logo" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_light.png">
 </picture>
 
 ## What's here
@@ -21,7 +21,7 @@ This repository is a Cargo workspace with three crates:
 | [`reso`](./crates/reso) | The engine library: compiles images into circuits and simulates them. Builds for the web (wasm) too. |
 | [`reso-editor`](./crates/reso-editor) | The editor, a pixel-art editor that runs your circuit as you draw, plus `reso-player`, a simulator for embedding in web pages. Desktop and browser. |
 
-Version 2.0.0 isn't released yet. Until it is, crates.io has the older 0.0.7, where `reso` is the command line tool (`cargo install reso`). The editor isn't published or hosted anywhere. To use 2.0.0, clone the repository:
+Install the command line tool with `cargo install reso-cli`. The editor isn't published or hosted anywhere; to run it, clone the repository:
 
 ```sh
 git clone git@github.com:resolang/reso.git
@@ -31,8 +31,8 @@ cd reso
 ## The command line: `reso`
 
 ```sh
-# Install the `reso` command from a clone (from crates.io once 2.0.0 is out: `cargo install reso-cli`)
-cargo install --path crates/reso-cli
+# Install the `reso` command (or from a clone: `cargo install --path crates/reso-cli`)
+cargo install reso-cli
 
 # Run 16 simulation steps on `reso_logo.png`, outputting to `out_xx.png`.
 reso --input reso_logo.png --output out_ --numiter 16 --verbose
@@ -66,7 +66,7 @@ cd crates/reso-editor && trunk serve --release
 
 `trunk build --release` (in `crates/reso-editor`) puts the editor in `dist/`. It needs no server: put it on any static host, or open `dist/index.html` from the disk.
 
-![Selecting a wire group in the editor](./book/src/images/editor_select.png)
+![Selecting a wire group in the editor](https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_select.png)
 
 Click a region with the Cursor tool to select it: a gate, or a whole wire group, including wires joined through crossings. The Selection panel tells you what it is, lets you recolor it, and can watch it, pausing the run as soon as it turns on or off.
 
@@ -74,7 +74,7 @@ Press **Help** in the editor for tools and shortcuts, or read the [editor guide]
 
 ### The player: `reso-player`
 
-<img align="right" width="320" alt="The Reso player" src="./book/src/images/editor_player.png">
+<img align="right" width="320" alt="The Reso player" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_player.png">
 
 `reso-player` shows one circuit and runs it, with no editing. It's made to embed in a web page:
 

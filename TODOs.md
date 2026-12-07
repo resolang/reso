@@ -46,7 +46,7 @@ Wire resels adjacent to input resels will look for orthogonal wires up to 255 re
 
 **Status: implemented** in `src/wiregroup.rs` (wire groups via union-find; regions are unchanged, and linked wires share state in `ResoCircuit`). Rules are documented in ARCHITECTURE.md ("Wire crossings") and `book/src/crossings.md`. Decided: straight lines only; any colors link; span limit `MAX_CROSSING_SPAN = 255`; torus wraps; mixed on/off group starts on.
 
-Done for 2.0.0: version bumped to 2.0.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining: merge `v2` into `main` and tag the release.
+Done for 2.0.0: version bumped to 2.0.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining (later, not yet): merge `editor` (which contains `v2`) into `main` and tag `v2.0.0`; cargo-dist publishes the CLI from the tag. The web workflow then builds on `main`, still deploying only by hand.
 
 For example, these five orange wires cross over these input resels.
 
@@ -71,7 +71,7 @@ A dedicated pixel-art editor for Reso, for editing, compiling, and running circu
 Decisions:
 
 - **Repo layout.** Cargo workspace: `crates/reso` (engine library, wasm-compatible, no clap), `crates/reso-cli` (the `reso` binary), `crates/reso-editor` (the editor).
-- **It stays a pixel-art editor.** No select-and-move of circuit elements, and no auto-routing that generates wire/input resels. (Shelved; see "Later" below.)
+- **It stays a pixel-art editor.** Moving a selection moves pixels (the Cursor tool drags a selected region or rectangle, wrapping on the torus); nothing is rerouted. No auto-routing that generates wire/input resels, and no moves that keep connections. (Shelved; see "Later" below.)
 - **The document is the RGBA image.** Pixels outside the palette are decoration and survive load, edit, simulate, and save (like comments in a text editor). The Resel grid is derived from the image.
 - **Region selection.** Click to select a region (node), or a whole wire group (wires linked through crossings). Selection is highlighted and described (class, region, group, state). A selected wire group can be recolored (orange/sapphire/lime, keeping on/off).
 - **Torus shift.** The image can be shifted left/right/up/down, wrapping around.
@@ -80,7 +80,7 @@ Decisions:
 
 **Status: first version implemented**, plus: open from URL (`?src=`), a Cursor tool (click selects a region, drag moves the selection with torus wrap or pans), grouped palette, dark theme (follows the OS), Board > Tile, measured steps/s, step back (`,`), watched wires that pause the run, share links, and `reso-player`, a simulator-only build for embedding.
 
-Code is in `crates/reso-editor` (branch `editor`). See ARCHITECTURE.md "Editor".
+Code is in `crates/reso-editor` (branch `editor`). See ARCHITECTURE.md "Editor"; the user guide is `book/src/editor.md`.
 
 Later (planned, not in the first version):
 
@@ -88,6 +88,7 @@ Later (planned, not in the first version):
 - **Touch and mobile.** Pinch-zoom and two-finger pan; long-press for the eyedropper; a bigger toolbar. egui handles touch input, so this is mostly layout and gestures.
 - **Custom palettes.** Engine: make the palette a value (`Palette` struct) instead of `const` tables, passed into `ReselBoard::from`. Editor: palette picker, and save the palette alongside the image (PNG text chunk). Old TODO.
 - ~~**Share by URL.**~~ Done for small boards: File > Copy share link puts the PNG as base64url in the fragment (`#png=`, at most `io::SHARE_MAX` chars); bigger boards are told to share the file. The player reads it too.
+- **Faster drawing of big boards.** Each frame of a run writes every wire's state back into the image (`sim::write_state`) and re-uploads the whole texture, so large boards are slow in the browser. Plan: track which wire groups changed in `iterate()`, write only their pixels, and upload only the dirty rows or tiles of the texture. Measure first with a large board, in the browser, to see whether rendering or `iterate()` dominates.
 - **Select-and-move with auto-generated crossings.** Shelved, see above.
 
 ## New website

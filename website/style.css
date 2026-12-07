@@ -25,7 +25,8 @@
   --engrave: 0 1px 0 rgba(255, 255, 255, 0.85);
   --gloss: rgba(255, 255, 255, 0.6);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
-  --veil: rgba(244, 247, 250, 0.86), rgba(226, 231, 237, 0.86);
+  --page-top: #f4f7fa; --page-bottom: #e2e7ed;
+  --traces: 0.3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,18 +50,26 @@
     --engrave: 0 -1px 0 rgba(0, 0, 0, 0.55);
     --gloss: rgba(255, 255, 255, 0.16);
     --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-    --veil: rgba(40, 45, 53, 0.9), rgba(29, 33, 39, 0.9);
+    --page-top: #282d35; --page-bottom: #1d2127;
+    --traces: 0.3;
   }
 }
 
 * { box-sizing: border-box; }
 
 html {
-  background-color: var(--panel-bottom);
-  background-image: linear-gradient(var(--veil)), url("circuit.svg");
-  background-attachment: fixed, fixed;
-  background-size: auto, 192px 192px;
+  background: linear-gradient(var(--page-top), var(--page-bottom)) fixed;
 }
+
+/* Traces down both sides of the page, at 45 degrees; the right side is the left, mirrored */
+body::before, body::after {
+  content: ""; position: fixed; top: 0; bottom: 0; z-index: -1;
+  width: calc((100% - 1000px) / 2);
+  background: url("sides.svg") repeat-y center top / 190px 360px;
+  opacity: var(--traces);
+}
+body::before { left: 0; }
+body::after { right: 0; transform: scaleX(-1); }
 
 body {
   margin: 0;
@@ -153,8 +162,8 @@ p:last-child { margin-bottom: 0; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
 @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
 figure { margin: 0; }
-figure.two { align-items: center; }
-figure.two figcaption { margin-top: 0; }
+/* Examples: a grid of circuits, captions below */
+.examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px; }
 figcaption { margin-top: 8px; color: var(--text-weak); font-size: 15px; }
 
 /* The palette */
@@ -178,11 +187,24 @@ pre {
 .crates td { padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .crates td:first-child { white-space: nowrap; font-weight: 700; }
 
-.shot { width: 100%; border: 1px solid var(--border); border-radius: 6px; display: block; }
-.shot.dark { display: none; }
-@media (prefers-color-scheme: dark) {
-  .shot.light { display: none; }
-  .shot.dark { display: block; }
-}
 
 footer { max-width: 1000px; margin: 0 auto; padding: 4px 20px 28px; color: var(--text-weak); font-size: 14px; text-shadow: var(--engrave); }
+
+/* "How does it work?": a popover (HTML only, no script); Esc or a click outside closes it */
+.popup {
+  width: min(820px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow: auto;
+  margin: auto; padding: 18px 24px 22px;
+  color: var(--text);
+  background: linear-gradient(var(--panel-top), var(--panel-bottom));
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: inset 0 1px 0 var(--gloss), 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+.popup::backdrop { background: rgba(20, 24, 30, 0.45); }
+.popup .close { float: right; margin: -4px -8px 0 12px; }
+
+/* A button that looks like the bar's links */
+button.link {
+  font: inherit; color: var(--text); text-shadow: var(--engrave);
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+button.link:hover { color: var(--link); }

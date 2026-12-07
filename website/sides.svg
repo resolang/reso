@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="190" height="360" viewBox="0 0 190 360">
+  <!-- Background for the sides of the page: traces at 45 degrees. Tiles vertically. -->
+  <g fill="none" stroke-width="4" stroke-linejoin="miter">
+    <polyline stroke="#ff8000" points="44,-20 24,0 104,80 64,120 104,160 24,240 84,300 24,360 44,380"/>
+    <polyline stroke="#ff8000" points="58,-20 38,0 118,80 78,120 118,160 38,240 98,300 38,360 58,380"/>
+    <polyline stroke="#0080ff" points="72,-20 52,0 132,80 92,120 132,160 52,240 112,300 52,360 72,380"/>
+    <polyline stroke="#0080ff" points="86,-20 66,0 146,80 106,120 146,160 66,240 126,300 66,360 86,380"/>
+  </g>
+  <line stroke="#0080ff" stroke-width="4" x1="146" y1="80" x2="168" y2="102"/>
+  <rect fill="#0080ff" x="162" y="96" width="12" height="12" transform="rotate(45 168 102)"/>
+  <line stroke="#0080ff" stroke-width="4" x1="126" y1="300" x2="148" y2="322"/>
+  <rect fill="#0080ff" x="142" y="316" width="12" height="12" transform="rotate(45 148 322)"/>
+</svg>

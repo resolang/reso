@@ -32,7 +32,7 @@ Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel
 | RegionMap  | Select-by-color; nodes in a graph | `regionmap.rs` | Identifies the regions (nodes) in a Resel circuit. |
 | Node / Region | Node in a graph | | Contiguous regions of resels form the logic circuit elements. |
 | IncidenceMap | Edges in a graph | `incidencemap.rs` | Circuits are graphs, and an incidence map is like an adjacency map, but it fits this use case better. It is stored per element class (e.g. `input_inc_wires`, `wire_inc_outputs`) using *dense indices* (see below). |
-| WireGroups | Wires soldered together | `wiregroup.rs` | Groups of wire regions linked by *wire crossings* (v2). Every wire in a group shares one state. See "Wire crossings" below. |
+| WireGroups | Wires soldered together | `wiregroup.rs` | Groups of wire regions linked by *wire crossings* (v0.1.0). Every wire in a group shares one state. See "Wire crossings" below. |
 | ResoCircuit | A logic graph | `resocircuit.rs` | The executable logic graph. Owns the `ReselBoard`, `RegionMap`, `IncidenceMap`, `WireGroups`, and the per-iteration state. |
 | GifRecorder | Screen recorder | `animate.rs` | Writes a `ResoCircuit`'s image as GIF frames (exact palette, optional nearest-neighbor upscale, loops forever). `simulate_to_gif()` runs a whole simulation into a GIF. |
 | `main.rs` | | `reso-cli/src/main.rs` | `clap` CLI. Compiles the input image, calls `iterate()` + `update_pixels()` `numiter` times, and saves each frame as a PNG (`--output`) and/or an animated GIF (`--gif`). |
@@ -77,7 +77,7 @@ Region indices count every region, including empties. For speed, `RegionMap` als
 
 ## Wire crossings
 
-New in v2. A wire can cross a gap through an *isolated* input region, which lets same-color wires cross, and lets a wire change color:
+New in v0.1.0. A wire can cross a gap through an *isolated* input region, which lets same-color wires cross, and lets a wire change color:
 
 ```
   O

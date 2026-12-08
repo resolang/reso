@@ -15,7 +15,7 @@ decoder   Two planes of taps: 16 ANDs (one per hex digit, over Qk or NQk) make
           the minterm lines m0..m15; 7 ORs over those make the segments.
           A plane's lines are columns of input pixels with a wire pixel at
           each of their own taps; each tap runs straight to its gate, crossing
-          the other lines (v2 crossings), so nothing needs to be planar.
+          the other lines (wire crossings), so nothing needs to be planar.
 display   Seven big orange blocks, one wire each, routed without crossings.
 
 Timing: a pulse at step t gives T at t+1, the new count at t+2, minterms at

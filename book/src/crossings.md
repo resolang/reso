@@ -1,6 +1,6 @@
 # Wire crossings
 
-*New in v2.*
+*New in v0.1.0.*
 
 Wires can cross over each other using an **input** node (`+`, dark purple) that isn't connected to anything else. We call this a *crossing*.
 

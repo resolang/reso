@@ -21,7 +21,7 @@ Reso is a visual circuit design language, meant to let anybody who can draw pixe
 
 A Reso program is an image. Each color is a circuit element: wires in three colors (each on or off), AND and XOR gates, and input and output nodes. Any other color is decoration. The board wraps around at its edges, like a torus.
 
-## New in 2.0
+## New in 0.1.0
 
 <img align="right" width="260" alt="A seven-segment display counting in hex" src="https://raw.githubusercontent.com/resolang/reso/main/examples/seven_segment/seven_segment.gif">
 <img align="right" width="160" alt="Two wires crossing through input nodes" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/crossing_plus_16x.png">

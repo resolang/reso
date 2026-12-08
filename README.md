@@ -17,7 +17,7 @@
 
 Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.
 
-**Try it in your browser at [resolang.dev](https://resolang.dev):** draw a circuit in the editor and watch it run, no install needed.
+**Edit and run Reso circuits in your browser at [resolang.dev](https://resolang.dev)!!**
 
 A Reso program is an image. Each color is a circuit element: wires in three colors (each on or off), AND and XOR gates, and input and output nodes. Any other color is decoration. The board wraps around at its edges, like a torus.
 
@@ -26,13 +26,17 @@ A Reso program is an image. Each color is a circuit element: wires in three colo
 <img align="right" width="260" alt="A seven-segment display counting in hex" src="https://raw.githubusercontent.com/resolang/reso/main/examples/seven_segment/seven_segment.gif">
 <img align="right" width="160" alt="Two wires crossing through input nodes" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/crossing_plus_16x.png">
 
+Reso had two huge UX flaws: (1) Even with three colors, wire crossings were onerous. So the spec is updated to make it easier to make circuits. and (2) The CLI workflow was way too onerous for something which should be a fun toy.
+
+These were long backlog TODOs which I was never going to get to. Thanks to the power of AI (booo), Reso is a fun toy you can use now (YAYYY).
+
+
+
 - **Wire crossings.** Wires of the same or different colors can cross through an input node that touches no logic or output nodes, e.g. `OO+++OO`. See [wire crossings](./book/src/crossings.md).
-- **The editor**, a pixel-art editor that runs your circuit as you draw: edit while it runs, step forwards and back, and pause when a wire changes. On the web at [resolang.dev/editor](https://resolang.dev/editor/), or on the desktop.
-- **The player**, `reso-player`, which shows one circuit and runs it, made to embed in a web page.
+- **The editor (!!)**, a pixel-art editor that runs your circuit as you draw!! Edit while it runs! Step forwards AND back. On the web at [resolang.dev/editor](https://resolang.dev/editor/) or on your desktop.
+- **The player**, `reso-player`, which shows one circuit and runs it.
 - **GIF output** from the command line: `reso --gif out.gif`.
-- **The command line tool is now the `reso-cli` crate**: install it with `cargo install reso-cli`. The `reso` crate is the engine library, and builds for the web (wasm) too.
-- **Examples**: a seven-segment display counting in hex, 0 to F, in [`examples/seven_segment`](./examples/seven_segment).
-- **The Reso book**, online at [resolang.dev/book](https://resolang.dev/book/).
+- **The command line tool is now the `reso-cli` crate**. Sorry for breaking changes, but dems the brakes. Install it with `cargo install reso-cli`. The `reso` crate is the engine library, and builds for the web (wasm) too.
 
 <br clear="right">
 
@@ -42,16 +46,18 @@ This repository is a Cargo workspace with three crates:
 
 | Crate | What it is |
 |-------|------------|
-| [`reso-cli`](./crates/reso-cli) | The `reso` command: run a circuit, save each step as PNG or the whole run as a GIF. |
-| [`reso`](./crates/reso) | The engine library: compiles images into circuits and simulates them. Builds for the web (wasm) too. |
-| [`reso-editor`](./crates/reso-editor) | The editor, a pixel-art editor that runs your circuit as you draw, plus `reso-player`, a simulator for embedding in web pages. Desktop and browser. |
+| [`reso-cli`](./crates/reso-cli) | The `reso` command. It is used to run a circuit using the library, save each step as PNG, or (new!) run the whole run as a GIF. |
+| [`reso`](./crates/reso) | The engine library. This compiles images into circuits and simulates them. Builds for the web (wasm) too. |
+| [`reso-editor`](./crates/reso-editor) | A bespoke editor that runs your circuit as you draw, plus the watch-only `reso-player` simulator for embedding in web pages. |
 
-Install the command line tool with `cargo install reso-cli`. The editor runs in the browser at [resolang.dev/editor](https://resolang.dev/editor/); to run it yourself, clone the repository:
+Install the command line tool with `cargo install reso-cli`
 
-```sh
-git clone git@github.com:resolang/reso.git
-cd reso
-```
+Did we mention the web editor?? Check it out at [resolang.dev/editor](https://resolang.dev/editor/)!! 
+
+
+
+
+
 
 ## The command line: `reso`
 
@@ -100,9 +106,8 @@ cd crates/reso-editor && trunk serve --release
 
 ![Selecting a wire group in the editor](https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_select.png)
 
-Click a region with the Cursor tool to select it: a gate, or a whole wire group, including wires joined through crossings. The Selection panel tells you what it is, lets you recolor it, and can watch it, pausing the run as soon as it turns on or off.
+Press **Help** in the editor for tools and shortcuts, or read the [editor guide](./book/src/editor.md). Fair warning these are AI generated prose, sorry.
 
-Press **Help** in the editor for tools and shortcuts, or read the [editor guide](./book/src/editor.md). Your work autosaves locally; use Save PNG in the File menu to keep a file. Open URL, also in the File menu, opens a PNG from the web, and `?src=<url>` in the page address opens one at startup. In the browser, Copy share link copies a link with the whole board inside it (`#png=…`, for small boards).
 
 ### The player: `reso-player`
 
@@ -121,7 +126,7 @@ trunk serve player.html --release --port 8081           # try it; see /embed-exa
         width="480" height="360" style="border:0" title="Reso circuit"></iframe>
 ```
 
-On the desktop: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`, `--theme light|dark`). On the web, add `&theme=light` or `&theme=dark`; by default it follows the visitor's system. It accepts the editor's share links (`#png=…`) too.
+On the desktop: `cargo run -p reso-editor --release --bin reso-player -- my_circuit.png` (also `--paused`, `--speed N`, `--no-controls`, `--theme light|dark`). 
 
 <br clear="right">
 
@@ -142,7 +147,7 @@ rc.get_image().unwrap().save("out.png").unwrap();
 
 ## Circuit execution
 
-*A brief description of how programs run:* **Wires** push their signals through **input nodes**. There are three different colors of wire (orange, sapphire, and lime). Input nodes pass these signals to **logic nodes** and **output nodes**. Logic nodes are used to calculate the 'AND' or 'XOR' of every input signal, and push these on to **output nodes**. The output nodes act as one big *OR* gate, pushing the new signals out to wires.
+**Wires** push their signals through **input nodes**. There are three different colors of wire (orange, sapphire, and lime). Input nodes pass these signals to **logic nodes** and **output nodes**. Logic nodes are used to calculate the 'AND' or 'XOR' of every input signal, and push these on to **output nodes**. The output nodes act as one big *OR* gate, pushing the new signals out to wires.
 
 Wires can also **cross** each other through an input node that touches no logic or output nodes, e.g. `OO+++OO`. Linked wires carry one signal, even across colors. See the [wire crossings](./book/src/crossings.md) page.
 

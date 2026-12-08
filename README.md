@@ -4,12 +4,24 @@
 
 Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.
 
+**Try it in your browser at [resolang.dev](https://resolang.dev):** draw a circuit in the editor and watch it run, no install needed.
+
 A Reso program is an image. Each color is a circuit element: wires in three colors (each on or off), AND and XOR gates, and input and output nodes. Any other color is decoration. The board wraps around at its edges, like a torus.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_dark.png">
   <img alt="The Reso editor, running the Reso logo" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_light.png">
 </picture>
+
+## New in 2.0
+
+- **Wire crossings.** Wires of the same or different colors can cross through an input node that touches no logic or output nodes, e.g. `OO+++OO`. See [wire crossings](./book/src/crossings.md).
+- **The editor**, a pixel-art editor that runs your circuit as you draw: edit while it runs, step forwards and back, and pause when a wire changes. On the web at [resolang.dev/editor](https://resolang.dev/editor/), or on the desktop.
+- **The player**, `reso-player`, which shows one circuit and runs it, made to embed in a web page.
+- **GIF output** from the command line: `reso --gif out.gif`.
+- **The command line tool is now the `reso-cli` crate**: install it with `cargo install reso-cli`. The `reso` crate is the engine library, and builds for the web (wasm) too.
+- **Examples**: a seven-segment display counting in hex, 0 to F, in [`examples/seven_segment`](./examples/seven_segment).
+- **The Reso book**, online at [resolang.dev/book](https://resolang.dev/book/).
 
 ## What's here
 
@@ -21,7 +33,7 @@ This repository is a Cargo workspace with three crates:
 | [`reso`](./crates/reso) | The engine library: compiles images into circuits and simulates them. Builds for the web (wasm) too. |
 | [`reso-editor`](./crates/reso-editor) | The editor, a pixel-art editor that runs your circuit as you draw, plus `reso-player`, a simulator for embedding in web pages. Desktop and browser. |
 
-Install the command line tool with `cargo install reso-cli`. The editor isn't published or hosted anywhere; to run it, clone the repository:
+Install the command line tool with `cargo install reso-cli`. The editor runs in the browser at [resolang.dev/editor](https://resolang.dev/editor/); to run it yourself, clone the repository:
 
 ```sh
 git clone git@github.com:resolang/reso.git
@@ -54,6 +66,8 @@ reso --input crates/reso/src/testing/demo_all_features.png --numiter 12 --gif de
 ## The editor: `reso-editor`
 
 Draw a circuit and watch it run. Edit while it runs, step forwards and back, and pause when a wire changes.
+
+Open it at [resolang.dev/editor](https://resolang.dev/editor/), or run it yourself:
 
 ```sh
 # On the desktop
@@ -118,6 +132,7 @@ The colors of different wires don't have any significance. They exist to make it
 
 ## More
 
+- [resolang.dev](https://resolang.dev), with the editor and [the Reso book](https://resolang.dev/book/).
 - [The palette](./book/src/palette.md): every color and what it does.
 - [Wire crossings](./book/src/crossings.md).
 - [The editor guide](./book/src/editor.md).

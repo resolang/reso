@@ -9,6 +9,7 @@ authors       = ["Lynn Pepin <reso@lynndotpy.xyz>"]
 edition       = "2021"
 license       = "MIT"
 repository    = "https://github.com/resolang/reso"
+homepage      = "https://resolang.dev"
 rust-version  = "1.95"
 
 [workspace.dependencies]

@@ -63,12 +63,13 @@ impl Tool {
     }
   }
 
+  /// What the tool does, shown under the tools and on hover; empty for none
   fn help(self) -> &'static str {
     match self {
       Tool::Cursor => "Click a region to select it (wires select their whole group). Drag the selection to move it, \
 wrapping around the torus; drag anywhere else to pan.",
       Tool::Select => "Drag to select a rectangle. Move it with the Cursor; copy, cut and paste from the Edit menu.",
-      Tool::Pencil => "Draw pixels. Left: primary color, right: secondary.",
+      Tool::Pencil => "",
       Tool::Eyedropper => "Click to pick a color. Left: primary, right: secondary.",
       Tool::Line => "Drag a straight line.",
       Tool::Fill => "Flood-fill the area of one exact color (doesn't wrap).",
@@ -986,7 +987,7 @@ impl EditorApp {
     egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
         let r = theme::button_wide(ui, tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool)
-          .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()));
+          .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()).trim_start());
         if r.clicked() {
           self.tool = tool;
           self.pasting = false;
@@ -996,7 +997,9 @@ impl EditorApp {
         }
       }
     });
-    ui.small(self.tool.help());
+    if !self.tool.help().is_empty() {
+      ui.small(self.tool.help());
+    }
     if self.tool == Tool::Rect {
       ui.checkbox(&mut self.rect_filled, "Filled");
     }

@@ -122,6 +122,8 @@ pub struct EditorApp {
   /// The "other" (off-palette, decoration) color in the palette
   custom: Px,
   rect_filled: bool,
+  /// Pencil and Line width in pixels, 1..=doc::MAX_BRUSH
+  brush: u32,
 
   // View
   zoom: f32,
@@ -253,6 +255,7 @@ impl EditorApp {
       secondary: EMPTY,
       custom: Rgba([0x8a, 0x6f, 0xb0, 0xff]),
       rect_filled: false,
+      brush: 1,
       zoom: 8.0,
       pan: Vec2::ZERO,
       fit_pending: true,
@@ -332,6 +335,7 @@ impl EditorApp {
         Some(("grid", v)) => self.show_grid = v == "1",
         Some(("wrap", v)) => self.show_wrap = v == "1",
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
+        Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         _ => {}
       }
     }
@@ -339,12 +343,13 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
       self.show_wrap as u8,
-      theme::preference_name(self.theme_pref)
+      theme::preference_name(self.theme_pref),
+      self.brush
     )
   }
 
@@ -756,6 +761,12 @@ impl EditorApp {
       if i.consume_key(egui::Modifiers::NONE, Key::X) {
         std::mem::swap(&mut self.primary, &mut self.secondary);
       }
+      if i.consume_key(egui::Modifiers::NONE, Key::OpenBracket) {
+        self.brush = (self.brush - 1).max(1);
+      }
+      if i.consume_key(egui::Modifiers::NONE, Key::CloseBracket) {
+        self.brush = (self.brush + 1).min(doc::MAX_BRUSH);
+      }
       for tool in Tool::ALL {
         if i.consume_key(egui::Modifiers::NONE, tool.key()) {
           self.tool = tool;
@@ -988,6 +999,10 @@ impl EditorApp {
     ui.small(self.tool.help());
     if self.tool == Tool::Rect {
       ui.checkbox(&mut self.rect_filled, "Filled");
+    }
+    if matches!(self.tool, Tool::Pencil | Tool::Line) {
+      ui.add(egui::Slider::new(&mut self.brush, 1..=doc::MAX_BRUSH).text("Brush").suffix(" px"))
+        .on_hover_text("Brush size ([ and ])");
     }
 
     ui.separator();
@@ -1383,7 +1398,7 @@ impl EditorApp {
       let c = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 200);
       match self.tool {
         Tool::Line => {
-          for (x, y) in doc::line_points(d.start, d.last) {
+          for (x, y) in doc::brush_line_points(d.start, d.last, self.brush) {
             painter.rect_filled(px_rect(x, y), 0.0, c);
           }
         }
@@ -1426,7 +1441,12 @@ impl EditorApp {
       painter.circle_stroke(c, r, Stroke::new(1.5, Color32::from_rgb(0xff, 0xd8, 0x4a)));
     }
     if let Some((x, y)) = hover_raw.filter(|_| self.hover.is_some()) {
-      if matches!(self.tool, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Fill | Tool::Eyedropper) {
+      if matches!(self.tool, Tool::Pencil | Tool::Line) {
+        // The brush's footprint
+        let ((x0, y0), n) = doc::brush_square((x, y), self.brush);
+        let r = px_rect(x0, y0).union(px_rect(x0 + n - 1, y0 + n - 1));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+      } else if matches!(self.tool, Tool::Rect | Tool::Fill | Tool::Eyedropper) {
         painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
       }
     }
@@ -1469,8 +1489,7 @@ impl EditorApp {
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
           let before = (self.tool == Tool::Pencil).then(|| self.img.clone());
           self.drag = Some(Drag { secondary, start, last: start, before });
-          let put = if wrap { doc::put_wrapped } else { doc::put };
-          if self.tool == Tool::Pencil && put(&mut self.img, start.0, start.1, color) {
+          if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, start, start, color, self.brush, wrap) {
             self.after_edit();
           }
           if self.tool == Tool::Select {
@@ -1482,7 +1501,7 @@ impl EditorApp {
         if let Some(d) = self.drag.as_mut() {
           let color = if d.secondary { self.secondary } else { self.primary };
           if p != d.last {
-            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color, wrap) {
+            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color, self.brush, wrap) {
               self.img_gen += 1;
               self.edit_gen += 1;
             }
@@ -1506,7 +1525,8 @@ impl EditorApp {
                 }
               }
               Tool::Line => {
-                self.edit(|img| doc::draw_line(img, d.start, d.last, color, wrap));
+                let brush = self.brush;
+                self.edit(|img| doc::draw_line(img, d.start, d.last, color, brush, wrap));
               }
               Tool::Rect => {
                 let filled = self.rect_filled;
@@ -1723,6 +1743,7 @@ const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("1 … 0", "Palette colors"),
     ("X", "Swap primary and secondary"),
     ("Right click", "Draw with the secondary color"),
+    ("[ ]", "Smaller, bigger brush (Pencil and Line, 1 to 8 px)"),
   ]),
   ("Run", &[
     ("Space", "Play or pause"),
@@ -2345,12 +2366,56 @@ mod tests {
     h.app.speed = 42.0;
     h.app.show_wrap = true;
     h.app.theme_pref = egui::ThemePreference::Dark;
+    h.app.brush = 5;
     let s = h.app.settings_string();
     let mut other = EditorApp::with_storage(None);
     other.load_settings(&s);
     assert!(!other.live && other.show_wrap);
     assert_eq!(other.speed, 42.0);
     assert_eq!(other.theme_pref, egui::ThemePreference::Dark);
+    assert_eq!(other.brush, 5);
+    other.load_settings("brush=200");
+    assert_eq!(other.brush, doc::MAX_BRUSH);
+  }
+
+  #[test]
+  fn brush_size_for_pencil_and_line() {
+    let mut h = Harness::new();
+    h.app.set_image(doc::blank(24, 16));
+    h.frame(vec![]);
+    h.frame(vec![]);
+    let out = doc::px_of(Resel::Output);
+    h.app.primary = out;
+    h.key(Key::B, Modifiers::NONE);
+    // [ and ] change the size, within 1..=8
+    h.key(Key::OpenBracket, Modifiers::NONE);
+    assert_eq!(h.app.brush, 1);
+    for _ in 0..10 {
+      h.key(Key::CloseBracket, Modifiers::NONE);
+    }
+    assert_eq!(h.app.brush, doc::MAX_BRUSH);
+    // A 3 px pencil click paints the 3x3 square around it
+    h.app.brush = 3;
+    h.click(4, 4);
+    for y in 0..8 {
+      for x in 0..8 {
+        let inside = (3..=5).contains(&x) && (3..=5).contains(&y);
+        assert_eq!(h.px(x, y) == out, inside, "pencil at ({x}, {y})");
+      }
+    }
+    // ... and one undo removes it
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.px(4, 4), EMPTY);
+    // A 2 px line from (10, 2) to (20, 2): rows 2 and 3, columns 10 to 21
+    h.app.brush = 2;
+    h.key(Key::L, Modifiers::NONE);
+    h.drag((10, 2), (20, 2));
+    for y in 0..6 {
+      for x in 8..24 {
+        let inside = (10..=21).contains(&x) && (2..=3).contains(&y);
+        assert_eq!(h.px(x, y) == out, inside, "line at ({x}, {y})");
+      }
+    }
   }
 
   #[test]

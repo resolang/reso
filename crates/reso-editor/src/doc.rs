@@ -129,10 +129,37 @@ pub fn line_points(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
   out
 }
 
-/// Draw a line; with `wrap`, parts off the board wrap around the torus.
-pub fn draw_line(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, wrap: bool) -> bool {
+/// The largest brush (Pencil and Line), in pixels per side.
+pub const MAX_BRUSH: u32 = 8;
+
+/// The top-left corner and side of the square a brush of `size` covers at `p`. The square is
+/// centered on `p` for odd sizes; for even sizes `p` is the pixel up and left of its center.
+/// `size` is clamped to 1..=MAX_BRUSH.
+pub fn brush_square((x, y): (i64, i64), size: u32) -> ((i64, i64), i64) {
+  let n = size.clamp(1, MAX_BRUSH) as i64;
+  let o = (n - 1) / 2;
+  ((x - o, y - o), n)
+}
+
+/// Points covered by a brush of `size` dragged along the line from a to b, inclusive: sorted, no repeats.
+pub fn brush_line_points(a: (i64, i64), b: (i64, i64), size: u32) -> Vec<(i64, i64)> {
+  let mut out = Vec::new();
+  for p in line_points(a, b) {
+    let ((x0, y0), n) = brush_square(p, size);
+    for y in y0..y0 + n {
+      out.extend((x0..x0 + n).map(|x| (x, y)));
+    }
+  }
+  out.sort_unstable();
+  out.dedup();
+  out
+}
+
+/// Draw a line with a square brush of `size` (1 = one pixel wide); with `wrap`, parts off the
+/// board wrap around the torus.
+pub fn draw_line(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, size: u32, wrap: bool) -> bool {
   let mut changed = false;
-  for (x, y) in line_points(a, b) {
+  for (x, y) in brush_line_points(a, b, size) {
     changed |= plot(img, x, y, px, wrap);
   }
   changed
@@ -404,8 +431,31 @@ mod tests {
     let mut img = blank(5, 2);
     draw_rect(&mut img, (-1, 0), (1, 0), px_of(Resel::Input), true, true);
     assert_eq!(ascii(&img), ["++..+", "....."]);
-    draw_line(&mut img, (3, 1), (6, 1), px_of(Resel::Output), true);
+    draw_line(&mut img, (3, 1), (6, 1), px_of(Resel::Output), 1, true);
     assert_eq!(ascii(&img), ["++..+", "==.=="]);
+  }
+
+  #[test]
+  fn brush_sizes() {
+    // odd sizes center on the point; even ones put it up-left of center; size clamps to 1..=MAX_BRUSH
+    assert_eq!(brush_square((5, 5), 1), ((5, 5), 1));
+    assert_eq!(brush_square((5, 5), 2), ((5, 5), 2));
+    assert_eq!(brush_square((5, 5), 3), ((4, 4), 3));
+    assert_eq!(brush_square((5, 5), 8), ((2, 2), 8));
+    assert_eq!(brush_square((5, 5), 0), ((5, 5), 1));
+    assert_eq!(brush_square((5, 5), 99), ((2, 2), MAX_BRUSH as i64));
+    assert_eq!(brush_line_points((2, 2), (2, 2), 1), vec![(2, 2)]);
+    assert_eq!(brush_line_points((2, 2), (2, 2), 8).len(), 64);
+    // a 3-wide horizontal line: 3 rows, no repeated points
+    assert_eq!(brush_line_points((0, 1), (4, 1), 3).len(), 3 * 7);
+
+    let mut img = blank(7, 5);
+    draw_line(&mut img, (1, 2), (5, 2), px_of(Resel::Input), 3, false);
+    assert_eq!(ascii(&img), [".......", "+++++++", "+++++++", "+++++++", "......."]);
+    // 2 wide, diagonal, wrapping off the bottom-right corner
+    let mut img = blank(4, 4);
+    draw_line(&mut img, (2, 2), (3, 3), px_of(Resel::Output), 2, true);
+    assert_eq!(ascii(&img), ["=..=", "....", "..==", "=.=="]);
   }
 
   #[test]

@@ -26,6 +26,7 @@ What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circ
 | B | Pencil | Draw with the primary color (left button) or the secondary color (right button). |
 | I | Pick | Pick up a color from the board. |
 | L | Line | Draw a straight line. |
+| [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 8 pixels; the slider under the tools does the same. <!-- Claude-written --> |
 | F | Fill | Fill the area of one color under the pointer. |
 | R | Rectangle | Draw a rectangle, outlined or filled. |
 

@@ -28,7 +28,9 @@
 //! 
 //! Example:
 //! 
-//! ```rust
+//! ```
+//! # use reso::Resel;
+//! # use image::Rgba;
 //! // Convert to a Resel
 //! let (r, g, b) = (  0, 255, 128);
 //! let rgba = Rgba([r, g, b, 255]);
@@ -271,20 +273,16 @@ impl Resel {
 
 
   pub fn is_wire(&self) -> bool {
-    match self {
+    matches!(
+      self,
       Resel::WireOrangeOff   | Resel::WireOrangeOn   |
       Resel::WireSapphireOff | Resel::WireSapphireOn |
       Resel::WireLimeOff     | Resel::WireLimeOn
-        => true,
-      _ => false
-    }
+    )
   }
 
   pub fn is_logic(&self) -> bool {
-    match self {
-      Resel::AND | Resel::XOR => true,
-      _ => false
-    }
+    matches!(self, Resel::AND | Resel::XOR)
   }
 
   pub fn wire_state(&self) -> Option<bool> {

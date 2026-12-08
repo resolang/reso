@@ -1,0 +1,403 @@
+//! player.rs: A simulator-only view of one Reso circuit, for embedding in a page.
+//!
+//! No editing: it loads a PNG (from `src`, or the bundled demo), fits it to the
+//! window, and runs it. Options come from the page URL on the web
+//! (`player.html?src=adder.png&autoplay=0&speed=4&controls=0`) or from
+//! command-line arguments natively.
+
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
+use image::RgbaImage;
+use reso::ResoCircuit;
+
+use crate::doc;
+use crate::io::{self, Inbox};
+use crate::sim;
+use crate::theme::{self, Backdrop, Edge, Icon};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerOptions {
+  /// PNG to load: URL (or path, natively). None: the bundled demo.
+  pub src: Option<String>,
+  /// Start running as soon as the circuit loads
+  pub autoplay: bool,
+  /// Steps per second
+  pub speed: f32,
+  /// Show the play/step/reset bar
+  pub controls: bool,
+  /// Light, dark, or follow the system
+  pub theme: egui::ThemePreference,
+  /// A board inside the link (`#png=`, base64url), instead of `src`
+  pub png: Option<String>,
+}
+
+impl Default for PlayerOptions {
+  fn default() -> Self {
+    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System, png: None }
+  }
+}
+
+impl PlayerOptions {
+  /// Build options from `name -> value` lookups (URL query or flags).
+  fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+    let d = PlayerOptions::default();
+    let flag = |name: &str, default: bool| match get(name).as_deref() {
+      Some("0" | "false" | "no" | "off") => false,
+      Some(_) => true,
+      None => default,
+    };
+    PlayerOptions {
+      src: get("src").filter(|s| !s.is_empty()),
+      autoplay: flag("autoplay", d.autoplay),
+      speed: get("speed").and_then(|s| s.parse().ok()).unwrap_or(d.speed).clamp(0.5, 1000.0),
+      controls: flag("controls", d.controls),
+      theme: get("theme").map(|t| theme::parse_preference(&t)).unwrap_or(d.theme),
+      png: get("png").filter(|s| !s.is_empty()),
+    }
+  }
+
+  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1&theme=light|dark`,
+  /// or a board inside the link, `#png=…` (as the editor's File > Copy share link makes)
+  pub fn from_query() -> Self {
+    Self::from_lookup(io::page_param)
+  }
+
+  /// From arguments: `[--paused] [--speed N] [--no-controls] [--theme light|dark] [path or URL]`
+  pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
+    let mut map = std::collections::HashMap::new();
+    let mut args = args.into_iter();
+    while let Some(a) = args.next() {
+      match a.as_str() {
+        "--paused" => drop(map.insert("autoplay", "0".to_string())),
+        "--no-controls" => drop(map.insert("controls", "0".to_string())),
+        "--speed" => drop(map.insert("speed", args.next().unwrap_or_default())),
+        "--theme" => drop(map.insert("theme", args.next().unwrap_or_default())),
+        _ => drop(map.insert("src", a)),
+      }
+    }
+    Self::from_lookup(|k| map.get(k).cloned())
+  }
+}
+
+enum Status {
+  Loading(String),
+  Error(String),
+  Ready,
+}
+
+pub struct Player {
+  opts: PlayerOptions,
+  status: Status,
+  name: String,
+  img: RgbaImage,
+  start: RgbaImage,
+  rc: Option<ResoCircuit>,
+  running: bool,
+  steps: u64,
+  speed: f32,
+  step_acc: f64,
+  last_time: Option<f64>,
+  img_gen: u64,
+  tex_gen: u64,
+  texture: Option<TextureHandle>,
+  inbox: Inbox,
+  started: bool,
+  themed: bool,
+}
+
+impl Player {
+  pub fn new(_cc: &eframe::CreationContext<'_>, opts: PlayerOptions) -> Self {
+    Self::with_options(opts)
+  }
+
+  #[cfg(test)]
+  pub(crate) fn for_tests() -> Self {
+    Self::with_options(PlayerOptions::default())
+  }
+
+  fn with_options(opts: PlayerOptions) -> Self {
+    Player {
+      speed: opts.speed,
+      status: Status::Loading(opts.src.clone().unwrap_or_default()),
+      opts,
+      name: String::new(),
+      img: doc::blank(1, 1),
+      start: doc::blank(1, 1),
+      rc: None,
+      running: false,
+      steps: 0,
+      step_acc: 0.0,
+      last_time: None,
+      img_gen: 1,
+      tex_gen: 0,
+      texture: None,
+      inbox: Inbox::default(),
+      started: false,
+      themed: false,
+    }
+  }
+
+  fn load(&mut self, name: String, bytes: &[u8]) {
+    match doc::decode_png(bytes) {
+      Ok(img) => {
+        self.name = name;
+        self.start = img.clone();
+        self.img = img;
+        self.rc = Some(sim::compile(&self.img));
+        self.img_gen += 1;
+        self.steps = 0;
+        self.running = self.opts.autoplay;
+        self.last_time = None;
+        self.status = Status::Ready;
+      }
+      Err(e) => self.status = Status::Error(format!("{name}: {e}")),
+    }
+  }
+
+  fn step(&mut self, n: u64) {
+    let Some(rc) = self.rc.as_mut() else { return };
+    for _ in 0..n {
+      rc.iterate();
+    }
+    self.steps += n;
+    if sim::write_state(rc, &mut self.img) {
+      self.img_gen += 1;
+    }
+  }
+
+  fn reset(&mut self) {
+    self.img = self.start.clone();
+    self.rc = Some(sim::compile(&self.img));
+    self.img_gen += 1;
+    self.steps = 0;
+  }
+
+  fn run_frame(&mut self, now: f64) {
+    if !self.running {
+      self.last_time = None;
+      return;
+    }
+    let dt = self.last_time.map(|t| (now - t).clamp(0.0, 0.25)).unwrap_or(0.0);
+    self.last_time = Some(now);
+    self.step_acc += dt * self.speed as f64;
+    let n = self.step_acc.floor();
+    self.step_acc -= n;
+    if n >= 1.0 {
+      self.step((n as u64).min(10_000));
+    }
+  }
+
+  /// One frame of the player UI.
+  pub fn show(&mut self, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    if !self.themed {
+      theme::install(&ctx, self.opts.theme);
+      self.themed = true;
+    }
+    theme::sync(&ctx);
+    if !self.started {
+      self.started = true;
+      match (self.opts.png.clone(), self.opts.src.clone()) {
+        (Some(png), _) => self.inbox.lock().unwrap().push(("shared".to_string(), io::decode_share(&png))),
+        (None, Some(src)) => io::fetch_url(&src, self.inbox.clone(), ctx.clone()),
+        (None, None) => {
+          let (name, bytes) = crate::app::EXAMPLES[0];
+          self.load(name.to_string(), bytes);
+        }
+      }
+    }
+    let incoming: Vec<_> = std::mem::take(&mut *self.inbox.lock().unwrap());
+    for (name, result) in incoming {
+      match result {
+        Ok(bytes) => self.load(name, &bytes),
+        Err(e) => self.status = Status::Error(e),
+      }
+    }
+
+    if self.opts.controls {
+      egui::Panel::bottom("player-controls").frame(theme::bare_frame(8, 5)).show(ui, |ui| {
+        let bg = Backdrop::begin(ui);
+        self.controls(ui);
+        bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c().BAR, Some(Edge::Top));
+      });
+    }
+    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
+
+    if !self.opts.controls {
+      // Without controls, space and click still play/pause
+      if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        self.running = !self.running;
+      }
+    }
+    self.run_frame(ctx.input(|i| i.time));
+    if self.running {
+      ctx.request_repaint();
+    }
+  }
+
+  fn controls(&mut self, ui: &mut egui::Ui) {
+    let ready = matches!(self.status, Status::Ready);
+    ui.horizontal(|ui| {
+      let (label, icon) = if self.running { ("Pause", Icon::Pause) } else { ("Play", Icon::Play) };
+      if theme::button(ui, icon, label, self.running, ready).on_hover_text("Space").clicked() {
+        self.running = !self.running;
+      }
+      if theme::button(ui, Icon::Step, "Step", false, ready).clicked() {
+        self.running = false;
+        self.step(1);
+      }
+      if theme::button(ui, Icon::Reset, "Reset", false, ready && self.steps > 0).clicked() {
+        self.reset();
+      }
+      ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
+        let text = format!("step {}", self.steps);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(72.0, 24.0), Sense::hover());
+        theme::engraved(ui.painter(), rect.right_center(), egui::Align2::RIGHT_CENTER, &text, font, theme::c().TEXT_WEAK);
+        if ui.available_width() > 150.0 {
+          ui.spacing_mut().slider_width = (ui.available_width() - 120.0).clamp(40.0, 140.0);
+          let slider = ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix("/s"));
+          let label = ui.label("Speed");
+          slider.labelled_by(label.id);
+        }
+      });
+    });
+    if ui.input(|i| i.key_pressed(egui::Key::Space)) && ready {
+      self.running = !self.running;
+    }
+  }
+
+  fn canvas(&mut self, ui: &mut egui::Ui) {
+    let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click());
+    let area = resp.rect;
+    painter.add(theme::vgradient(area, 0.0, theme::c().CANVAS));
+
+    let message = |text: &str, color: Color32| {
+      painter.text(area.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(15.0), color);
+    };
+    match &self.status {
+      Status::Loading(src) => return message(&format!("Loading {}…", io::name_from_url(src)), Color32::from_gray(200)),
+      Status::Error(e) => return message(e, Color32::from_rgb(0xff, 0xb0, 0xa0)),
+      Status::Ready => {}
+    }
+    if !self.opts.controls && resp.clicked() {
+      self.running = !self.running;
+    }
+
+    if self.texture.is_none() || self.tex_gen != self.img_gen {
+      let image = egui::ColorImage::from_rgba_unmultiplied(
+        [self.img.width() as usize, self.img.height() as usize],
+        self.img.as_raw(),
+      );
+      match &mut self.texture {
+        Some(t) => t.set(image, TextureOptions::NEAREST),
+        None => self.texture = Some(ui.ctx().load_texture("player-board", image, TextureOptions::NEAREST)),
+      }
+      self.tex_gen = self.img_gen;
+    }
+    let (w, h) = (self.img.width() as f32, self.img.height() as f32);
+    let margin = if area.width().min(area.height()) > 200.0 { 12.0 } else { 0.0 };
+    let mut zoom = ((area.width() - 2.0 * margin) / w).min((area.height() - 2.0 * margin) / h).max(0.01);
+    if zoom >= 1.0 {
+      zoom = zoom.floor(); // crisp pixels
+    }
+    let rect = Rect::from_center_size(area.center(), Vec2::new(w, h) * zoom);
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    painter.image(self.texture.as_ref().unwrap().id(), rect, uv, Color32::WHITE);
+    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+  }
+}
+
+impl eframe::App for Player {
+  fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    self.show(ui);
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use egui::RawInput;
+
+  fn frames(ctx: &egui::Context, p: &mut Player, n: usize, t: &mut f64) {
+    for _ in 0..n {
+      *t += 1.0 / 60.0;
+      let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 360.0))),
+        time: Some(*t),
+        ..Default::default()
+      };
+      let mut out = ctx.run_ui(input, |ui| p.show(ui));
+      out.textures_delta.clear();
+    }
+  }
+
+  #[test]
+  fn options_from_args_and_lookup() {
+    let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(PlayerOptions::from_args(args(&[])), PlayerOptions::default());
+    let o = PlayerOptions::from_args(args(&["--paused", "--speed", "30", "--no-controls", "a.png"]));
+    assert_eq!(o, PlayerOptions { src: Some("a.png".into()), autoplay: false, speed: 30.0, controls: false, ..Default::default() });
+    let o = PlayerOptions::from_args(args(&["--theme", "dark"]));
+    assert_eq!(o.theme, egui::ThemePreference::Dark);
+    let o = PlayerOptions::from_lookup(|k| match k {
+      "autoplay" => Some("1".into()),
+      "speed" => Some("nope".into()),
+      "controls" => Some("off".into()),
+      _ => None,
+    });
+    assert!(o.autoplay && !o.controls && o.speed == 8.0 && o.src.is_none());
+  }
+
+  #[test]
+  fn plays_bundled_demo_and_resets() {
+    let ctx = egui::Context::default();
+    let mut p = Player::with_options(PlayerOptions::default());
+    let mut t = 0.0;
+    frames(&ctx, &mut p, 60, &mut t);
+    assert!(matches!(p.status, Status::Ready));
+    assert!(p.running);
+    assert!(p.steps >= 4, "steps = {}", p.steps);
+    assert_ne!(p.img, p.start);
+    p.reset();
+    assert_eq!(p.img, p.start);
+    assert_eq!(p.steps, 0);
+  }
+
+  #[test]
+  fn paused_without_controls_and_errors_are_shown() {
+    let ctx = egui::Context::default();
+    let opts = PlayerOptions { autoplay: false, controls: false, ..Default::default() };
+    let mut p = Player::with_options(opts);
+    let mut t = 0.0;
+    frames(&ctx, &mut p, 10, &mut t);
+    assert!(!p.running);
+    assert_eq!(p.steps, 0);
+    p.inbox.lock().unwrap().push(("bad.png".into(), Ok(vec![1, 2, 3])));
+    frames(&ctx, &mut p, 1, &mut t);
+    assert!(matches!(p.status, Status::Error(_)));
+  }
+
+  #[test]
+  fn loads_local_path_natively() {
+    let ctx = egui::Context::default();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../reso/src/testing/test_half_adder.png");
+    let mut p = Player::with_options(PlayerOptions { src: Some(path.into()), ..Default::default() });
+    let mut t = 0.0;
+    frames(&ctx, &mut p, 3, &mut t);
+    assert!(matches!(p.status, Status::Ready), "status should be ready");
+    assert_eq!(p.name, "test_half_adder.png");
+  }
+
+  #[test]
+  fn loads_a_board_from_a_share_link() {
+    let bytes = include_bytes!("../../reso/src/testing/test_half_adder.png");
+    let png = crate::io::share_fragment(bytes).unwrap().trim_start_matches("png=").to_string();
+    let opts = PlayerOptions::from_lookup(|k| (k == "png").then(|| png.clone()));
+    let ctx = egui::Context::default();
+    let mut p = Player::with_options(opts);
+    let mut t = 0.0;
+    frames(&ctx, &mut p, 3, &mut t);
+    assert!(matches!(p.status, Status::Ready), "status should be ready");
+    assert_eq!(p.img.dimensions(), crate::doc::decode_png(bytes).unwrap().dimensions());
+  }
+}

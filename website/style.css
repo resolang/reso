@@ -1,0 +1,210 @@
+/* Reso website. Colors follow the editor (crates/reso-editor/src/theme.rs).
+   Fonts are hosted here; nothing loads from other sites. */
+
+@font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Nunito"; src: url("fonts/Nunito-Bold.ttf") format("truetype"); font-weight: 700; }
+@font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.ttf") format("truetype"); font-weight: 800; }
+
+:root {
+  --panel-top: #f8fafc;   --panel-bottom: #e4e9ef;
+  --bar-top: #fefeff;     --bar-bottom: #d9e0e8;
+  --canvas-top: #46505d;  --canvas-bottom: #222830;
+  --button-top: #ffffff;  --button-bottom: #dde3ea;
+  --hover-top: #ffffff;   --hover-bottom: #cfe1f4;
+  --down-top: #d2d9e1;    --down-bottom: #f2f5f8;
+  --accent-top: #79b8f7;  --accent-bottom: #2a79d1;
+  --accent-hover-top: #8dc4fa; --accent-hover-bottom: #3486dd;
+  --border: #a7b2be;
+  --accent-border: #1f5fa8;
+  --rule: #b8c2cd;
+  --text: #2f3842;
+  --text-weak: #5d6975;
+  --link: #2a79d1;
+  --field: #ffffff;
+  --faint: #eef2f6;
+  --engrave: 0 1px 0 rgba(255, 255, 255, 0.85);
+  --gloss: rgba(255, 255, 255, 0.6);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
+  --page-top: #f4f7fa; --page-bottom: #e2e7ed;
+  --sides: url("sides-light.svg");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --panel-top: #3a414b;  --panel-bottom: #2b3139;
+    --bar-top: #4a525d;    --bar-bottom: #2e343c;
+    --canvas-top: #242930; --canvas-bottom: #101317;
+    --button-top: #5c6672; --button-bottom: #3f4650;
+    --hover-top: #667280;  --hover-bottom: #3c536c;
+    --down-top: #333941;   --down-bottom: #48505a;
+    --accent-top: #5aa4ef; --accent-bottom: #1f62b0;
+    --accent-hover-top: #6cb2f5; --accent-hover-bottom: #276fc0;
+    --border: #1c2127;
+    --accent-border: #103c70;
+    --rule: #1e2329;
+    --text: #e4e9ef;
+    --text-weak: #a4aeba;
+    --link: #7cbcff;
+    --field: #1c2026;
+    --faint: #333941;
+    --engrave: 0 -1px 0 rgba(0, 0, 0, 0.55);
+    --gloss: rgba(255, 255, 255, 0.16);
+    --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    --page-top: #282d35; --page-bottom: #1d2127;
+    --sides: url("sides-dark.svg");
+  }
+}
+
+* { box-sizing: border-box; }
+
+html {
+  background: linear-gradient(var(--page-top), var(--page-bottom)) fixed;
+}
+
+/* Layered traces down both sides of the page, at 45 degrees (made by sides.py);
+   the right side is the left, mirrored */
+body::before, body::after {
+  content: ""; position: fixed; top: 0; bottom: 0; z-index: -1;
+  width: calc((100% - 1000px) / 2);
+  background: var(--sides) repeat-y center top / 220px 480px;
+}
+body::before { left: 0; }
+body::after { right: 0; transform: scaleX(-1); }
+
+body {
+  margin: 0;
+  font-family: "Nunito", sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+a { color: var(--link); }
+
+img.pixels { image-rendering: pixelated; }
+
+/* The top bar, like the editor's menu bar */
+.bar {
+  position: sticky; top: 0; z-index: 2;
+  background: linear-gradient(var(--bar-top), var(--bar-bottom));
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.bar .inner {
+  max-width: 1000px; margin: 0 auto; padding: 8px 20px;
+  display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+}
+.wordmark {
+  font-weight: 800; font-size: 22px; letter-spacing: 0.02em;
+  color: var(--text-weak); text-decoration: none; text-shadow: var(--engrave);
+}
+.bar nav { display: flex; gap: 16px; flex-wrap: wrap; }
+.bar nav a { color: var(--text); text-decoration: none; text-shadow: var(--engrave); }
+.bar nav a:hover { color: var(--link); }
+
+main { max-width: 1000px; margin: 0 auto; padding: 24px 20px 8px; }
+
+/* Panels, like the editor's side panel */
+section {
+  background: linear-gradient(var(--panel-top), var(--panel-bottom));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 var(--gloss), var(--shadow);
+  padding: 18px 24px 22px;
+  margin-bottom: 22px;
+}
+
+h1, h2, h3 { text-shadow: var(--engrave); }
+h1 { font-weight: 800; font-size: 40px; line-height: 1.1; margin: 0 0 10px; color: var(--text-weak); letter-spacing: 0.02em; }
+h2 {
+  font-weight: 800; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--text-weak); margin: 0 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--rule);
+}
+h3 { font-weight: 800; font-size: 17px; margin: 0 0 4px; }
+p { margin: 0 0 12px; }
+p:last-child { margin-bottom: 0; }
+
+/* Buttons, like the editor's */
+.button {
+  display: inline-block; padding: 5px 14px;
+  font-weight: 700; font-size: 15px; color: var(--text); text-decoration: none; text-shadow: var(--engrave);
+  background: linear-gradient(var(--button-top), var(--button-bottom));
+  border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: inset 0 1px 0 var(--gloss), var(--shadow);
+  cursor: pointer; font-family: inherit;
+}
+.button:hover { background: linear-gradient(var(--hover-top), var(--hover-bottom)); }
+.button:active { background: linear-gradient(var(--down-top), var(--down-bottom)); box-shadow: none; }
+.button.primary {
+  color: #fff; text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.35);
+  background: linear-gradient(var(--accent-top), var(--accent-bottom)); border-color: var(--accent-border);
+}
+.button.primary:hover { background: linear-gradient(var(--accent-hover-top), var(--accent-hover-bottom)); }
+.buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+/* A circuit: a GIF, or the player once scripts swap it in */
+.screen {
+  position: relative;
+  background: linear-gradient(var(--canvas-top), var(--canvas-bottom));
+  border: 1px solid var(--border); border-radius: 6px;
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: var(--aspect, 16 / 10);
+}
+.screen img { max-width: calc(100% - 24px); max-height: calc(100% - 24px); }
+.screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.screen .run { position: absolute; right: 10px; bottom: 10px; }
+
+.hero { display: grid; grid-template-columns: 1fr 1.25fr; gap: 24px; align-items: center; }
+.hero p { font-size: 18px; }
+@media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+figure { margin: 0; }
+/* Examples: a grid of circuits, captions below */
+.examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px; }
+figcaption { margin-top: 8px; color: var(--text-weak); font-size: 15px; }
+
+/* The palette */
+.palette { width: 100%; border-collapse: collapse; font-size: 15px; }
+.palette td, .palette th { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--rule); }
+.palette th { font-weight: 800; color: var(--text-weak); font-size: 13px; }
+.palette tr:last-child td { border-bottom: 0; }
+.swatch {
+  display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.35); border-radius: 3px;
+}
+
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; }
+pre {
+  background: var(--field); border: 1px solid var(--border); border-radius: 6px;
+  padding: 10px 14px; overflow-x: auto; margin: 0 0 12px; line-height: 1.45;
+}
+:not(pre) > code { background: var(--faint); border-radius: 4px; padding: 1px 5px; }
+
+.crates { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+.crates td { padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.crates td:first-child { white-space: nowrap; font-weight: 700; }
+
+
+footer { max-width: 1000px; margin: 0 auto; padding: 4px 20px 28px; color: var(--text-weak); font-size: 14px; text-shadow: var(--engrave); }
+
+/* "How does it work?": a popover (HTML only, no script); Esc or a click outside closes it */
+.popup {
+  width: min(820px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow: auto;
+  margin: auto; padding: 18px 24px 22px;
+  color: var(--text);
+  background: linear-gradient(var(--panel-top), var(--panel-bottom));
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: inset 0 1px 0 var(--gloss), 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+.popup::backdrop { background: rgba(20, 24, 30, 0.45); }
+.popup .close { float: right; margin: -4px -8px 0 12px; }
+
+/* A button that looks like the bar's links */
+button.link {
+  font: inherit; color: var(--text); text-shadow: var(--engrave);
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+button.link:hover { color: var(--link); }

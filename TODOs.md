@@ -1,3 +1,119 @@
+
+
+# New TODOs - Major features planned
+
+## v2
+
+Reso v2 has one major new features, **wire crossings**. Wires of same or different colors can cross over one another.
+
+Currently, wires can only cross if they are of different colors by taking advantage of wire diagonal continuity:
+
+```
+  O
+  OS
+SSSOS
+  O
+  O
+```
+
+Wires of the same color incur a time delay by using input-output gates.
+
+With v2, **wires of the same color can cross gaps** using an **input** node (+) not connected to other nodes.
+
+For example, this makes for two separate orange wires, one running vertically and another horizontally:
+
+```
+  O
+  +
+O+++O
+  +
+  O
+```
+
+(Note: `OO+OO` with `O` directly above and below the `+` does *not* work for same-color wires; the `O`s touch diagonally at the corners of the `+`, so they're already one 8-connected region.)
+
+This new crossing feature also allows different colors to cross eachother, such as
+
+```
+  O
+  O
+SS+SS
+  O
+  O
+```
+
+Wire resels adjacent to input resels will look for orthogonal wires up to 255 resels orthogonally, provided (1) there is an uninterrupted span of input resels in that direction, and (2) no output or logic node is connected to the input region.
+
+**Status: implemented** in `src/wiregroup.rs` (wire groups via union-find; regions are unchanged, and linked wires share state in `ResoCircuit`). Rules are documented in ARCHITECTURE.md ("Wire crossings") and `book/src/crossings.md`. Decided: straight lines only; any colors link; span limit `MAX_CROSSING_SPAN = 255`; torus wraps; mixed on/off group starts on.
+
+Done for 2.0.0: version bumped to 2.0.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining (later, not yet): merge `editor` (which contains `v2`) into `main` and tag `v2.0.0`; cargo-dist publishes the CLI from the tag. The web workflow then builds on `main`, still deploying only by hand. README.md is already written for the release: it says `cargo install reso-cli`, and its images are absolute URLs on `main` (for crates.io, where `crates/reso` uses it as its readme), so they show only once `main` has them. Images are regenerated with `cargo test -p reso-editor --release --lib readme_images -- --ignored`.
+
+For example, these five orange wires cross over these input resels.
+
+```
+  O O O
+  O O O
+  +++++++
+OO+++++++OO
+  +++++++
+OO+++++++OO
+  +++++++
+  O O O
+  O O O
+```
+
+
+
+## Reso GUI (editor)
+
+A dedicated pixel-art editor for Reso, for editing, compiling, and running circuits. Written in Rust with egui/eframe. It runs on desktop (native) and in the browser (wasm); a dedicated web app will host it. It is not deployed anywhere yet: it runs client-side and locally (`trunk serve`).
+
+Decisions:
+
+- **Repo layout.** Cargo workspace: `crates/reso` (engine library, wasm-compatible, no clap), `crates/reso-cli` (the `reso` binary), `crates/reso-editor` (the editor).
+- **It stays a pixel-art editor.** Moving a selection moves pixels (the Cursor tool drags a selected region or rectangle, wrapping on the torus); nothing is rerouted. No auto-routing that generates wire/input resels, and no moves that keep connections. (Shelved; see "Later" below.)
+- **The document is the RGBA image.** Pixels outside the palette are decoration and survive load, edit, simulate, and save (like comments in a text editor). The Resel grid is derived from the image.
+- **Region selection.** Click to select a region (node), or a whole wire group (wires linked through crossings). Selection is highlighted and described (class, region, group, state). A selected wire group can be recolored (orange/sapphire/lime, keeping on/off).
+- **Torus shift.** The image can be shifted left/right/up/down, wrapping around.
+- **Running.** Play, pause, single step, speed. Edits while running: write state back into the pixels, apply the edit, recompile. With live-compile off, edits wait until Compile or Reset. **Reset** returns to the image as it was when the run started.
+- **First version:** pencil, line, rectangle, fill, eyedropper, rectangle select (copy/cut/paste/delete), region/group select; undo/redo; torus shift; board resize; play/pause/step/speed; PNG load/save (file dialog, drag-and-drop); GIF export (via the engine's `animate`); autosave (localStorage on web, app storage on desktop).
+
+**Status: first version implemented**, plus: open from URL (`?src=`), a Cursor tool (click selects a region, drag moves the selection with torus wrap or pans), grouped palette, dark theme (follows the OS), Board > Tile, measured steps/s, step back (`,`), watched wires that pause the run, share links, and `reso-player`, a simulator-only build for embedding.
+
+Code is in `crates/reso-editor` (branch `editor`). See ARCHITECTURE.md "Editor"; the user guide is `book/src/editor.md`.
+
+Later (planned, not in the first version):
+
+- **Incremental recompile.** Today every edit recompiles the whole board, O(pixels). Plan: recompile only regions touched by an edit, plus their neighbors and any wire groups that pass through changed input regions; fall back to full recompile when a region merge/split is ambiguous. Needs a benchmark board (CPU-scale) first, to know whether this is worth it.
+- **Touch and mobile.** Pinch-zoom and two-finger pan; long-press for the eyedropper; a bigger toolbar. egui handles touch input, so this is mostly layout and gestures.
+- **Custom palettes.** Engine: make the palette a value (`Palette` struct) instead of `const` tables, passed into `ReselBoard::from`. Editor: palette picker, and save the palette alongside the image (PNG text chunk). Old TODO.
+- ~~**Share by URL.**~~ Done for small boards: File > Copy share link puts the PNG as base64url in the fragment (`#png=`, at most `io::SHARE_MAX` chars); bigger boards are told to share the file. The player reads it too.
+- **Faster drawing of big boards.** Each frame of a run writes every wire's state back into the image (`sim::write_state`) and re-uploads the whole texture, so large boards are slow in the browser. Plan: track which wire groups changed in `iterate()`, write only their pixels, and upload only the dirty rows or tiles of the texture. Measure first with a large board, in the browser, to see whether rendering or `iterate()` dominates.
+- **Select-and-move with auto-generated crossings.** Shelved, see above.
+
+## New website
+
+A new website for Reso, featuring a logo which can be directly edited, and examples such as adders, calculators, and CPUs
+
+**Status: first version** in `website/` (one page; `website/build.sh` builds it into `site/` with the editor at `editor/` and the player at `player/`; try it with `python3 -m http.server -d site`). The logo runs live in the player, with "Edit the logo" opening it in the editor; without scripts the GIFs show. "How does it work?" is a popover (HTML only) with circuit execution, the palette and crossings. Not deployed.
+
+- **For Lynn: replace the Claude-written text.** Every sentence on the site that isn't from the README or the book is marked `<!-- Claude-written -->` in `website/index.html` (`grep -n Claude-written website/index.html`): the "Edit the logo" button and the seven-segment caption. The README's second paragraph ("A Reso program is an image...") and the editor sections of README.md and `book/src/editor.md` are Claude-written too.
+  > I am 'AI upskilling' but I'll take a bullet before I server slop prose to people. -- Lynn
+- Examples to add: adders, calculators, CPUs. (Done: a hex counter on a seven-segment display, `examples/seven_segment/`.) Each is a `<figure>` in `.examples` (a grid) in `website/index.html`, with its circuit and GIF added to `website/build.sh`.
+
+
+## v3
+
+v3 will extend Reso to 3D, with a voxel editor, with intricate 'Minecraft' scale editing as well as largescale voxel editing. Still to be planned.
+
+
+
+## Apps for macOS, iOS, and Linux
+
+
+
+# Old TODOs - Ignore for now
+
 Publishing:
 - resolang.dev
   - custom theme
@@ -9,8 +125,6 @@ Publishing:
   - Getting started
   - Example circuits
   - Component library spritesheet
-- Re-arrange repo
-  - `oranda` site is separate
   
 
 Features and implementation:

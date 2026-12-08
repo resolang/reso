@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!--
+  Reso player: a simulator-only view of one circuit, for embedding.
+  Build: trunk build player.html --release --dist dist-player
+  The build is a folder (dist-player/) with index.html; host it anywhere, then embed:
+         <iframe src="reso-player/?src=circuit.png&autoplay=1&speed=8&controls=1"
+                 width="480" height="360" style="border:0"></iframe>
+  See embed-example.html (copied into the build) for live examples.
+  Options: src (PNG URL; the server must allow CORS if it's another site),
+           autoplay (1/0), speed (steps per second), controls (1/0),
+           theme (light/dark; default follows the system).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reso player</title>
+  <link data-trunk rel="rust" data-bin="reso-player" data-bindgen-target="no-modules" data-wasm-opt="2" />
+  <link data-trunk rel="copy-dir" href="assets/fonts" data-target-path="fonts" />
+  <link data-trunk rel="copy-file" href="embed-example.html" />
+  <link data-trunk rel="copy-file" href="../reso/src/testing/test_half_adder.png" data-target-path="circuits" />
+  <link data-trunk rel="copy-file" href="../../reso_logo.png" data-target-path="circuits" />
+  <style>
+    /* Fonts are hosted locally (copied by trunk); nothing loads from other sites. */
+    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; }
+    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.ttf") format("truetype"); font-weight: 800; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+                 background: linear-gradient(to bottom, #f8fafc, #e4e9ef); }
+    #reso_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+    #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+               justify-content: center; font-family: "Nunito", sans-serif; color: #5d6975; }
+    #loading h1 { margin: 0; font-size: 42px; font-weight: 800; letter-spacing: 0.02em;
+                  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
+    #loading p { margin: 6px 0 0; font-size: 15px; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: linear-gradient(to bottom, #3a414b, #2b313a); }
+      #loading { color: #a4aeba; }
+      #loading h1, #loading p { text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.6); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="reso_canvas"></canvas>
+  <div id="loading"><h1>Reso</h1><p>Loading…</p></div>
+</body>
+</html>

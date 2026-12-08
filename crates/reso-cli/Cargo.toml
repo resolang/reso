@@ -1,0 +1,27 @@
+[package]
+name          = "reso-cli"
+description   = "Reso: A visual pixel-art logic-circuit design language (command-line simulator)"
+keywords      = ["utility", "mathematics", "simulation", "circuit"]
+readme        = "../../README.md"
+version.workspace      = true
+authors.workspace      = true
+edition.workspace      = true
+license.workspace    = true
+repository.workspace   = true
+homepage.workspace     = true
+rust-version.workspace = true
+
+[[bin]]
+name = "reso"
+path = "src/main.rs"
+
+[dependencies]
+reso  = { workspace = true }
+image = { workspace = true }
+clap  = { version = "4.6", features = ["derive"] }
+
+[package.metadata.wix]
+upgrade-guid = "069EAA17-A237-4E8E-A39D-BAF1BB4E6733"
+path-guid = "F1A4C02A-BD92-4450-B1B4-FAA01D8B0648"
+license = false
+eula = false

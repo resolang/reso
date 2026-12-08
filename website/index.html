@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!--
+  The Reso website. Build with website/build.sh, which adds the editor (editor/),
+  the player (player/), fonts, GIFs, images and circuits.
+  Text marked "Claude-written" is a placeholder for Lynn to replace (see TODOs.md).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Reso -- A visual logic circuit design language</title>
+  <meta name="description" content="Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="inner">
+    <a class="wordmark" href="index.html">Reso</a>
+    <nav>
+      <button class="link" popovertarget="how">How does it work?</button>
+      <a href="#examples">Examples</a>
+      <a href="#installation">Installation and usage</a>
+      <a href="book/">Book</a> <!-- Claude-written -->
+      <a href="https://github.com/resolang/reso">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero">
+  <div>
+    <h1>Reso</h1>
+    <p>Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.</p>
+    <div class="buttons">
+      <!-- Claude-written -->
+      <a class="button primary" href="editor/index.html?src=../circuits/reso_logo.png" data-circuit="circuits/reso_logo.png">Edit the logo</a>
+      <a class="button" href="editor/index.html" target="_blank">Open editor in new tab</a>
+      <button class="button" popovertarget="how">How does it work?</button>
+    </div>
+  </div>
+  <div class="screen" style="--aspect: 2 / 1.2" data-player="circuits/reso_logo.png" data-speed="2" data-autoplay>
+    <img class="pixels" src="images/reso_logo.gif" width="576" height="288" alt="The Reso logo, running">
+  </div>
+</section>
+
+
+
+<section id="examples">
+  <h2>Examples</h2>
+  <div class="examples">
+  <figure>
+    <div class="screen" style="--aspect: 24 / 22" data-player="circuits/demo_all_features.png" data-speed="3">
+      <img class="pixels" src="images/demo.gif" width="384" height="304" alt="The demo circuit, running">
+    </div>
+    <figcaption>A small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
+      <a href="editor/index.html?src=../circuits/demo_all_features.png" data-circuit="circuits/demo_all_features.png">Open in the editor</a></figcaption>
+  </figure>
+  <figure>
+    <div class="screen" style="--aspect: 303 / 260" data-player="circuits/seven_segment.png" data-speed="16">
+      <img class="pixels" src="images/seven_segment.gif" width="606" height="442" alt="A hex counter on a seven-segment display, running">
+    </div>
+    <!-- Claude-written -->
+    <figcaption>A seven-segment display counting in hex, 0 to F: a clock, a 4-bit counter, and a decoder.
+      <a href="editor/index.html?src=../circuits/seven_segment.png" data-circuit="circuits/seven_segment.png">Open in the editor</a></figcaption>
+  </figure>
+  </div>
+</section>
+
+<section id="installation">
+  <h2>Installation and usage</h2>
+  <table class="crates">
+    <tr><td><code>reso-cli</code></td><td>The <code>reso</code> command: run a circuit, save each step as PNG or the whole run as a GIF.</td></tr>
+    <tr><td><code>reso</code></td><td>The engine library: compiles images into circuits and simulates them. Builds for the web (wasm) too.</td></tr>
+    <tr><td><code>reso-editor</code></td><td>The editor, plus <code>reso-player</code>, a simulator for embedding in web pages. Desktop and browser.</td></tr>
+  </table>
+<pre><code># Compile Reso from source
+git clone git@github.com:resolang/reso.git
+cd reso
+
+# Run 16 simulation steps on `reso_logo.png`, outputting to `out_xx.png`.
+cargo run --release -- --input reso_logo.png --output out_ --numiter 16 --verbose
+
+# 12 steps, each pixel scaled up 16x, 300ms per frame
+cargo run --release -- --input crates/reso/src/testing/demo_all_features.png --numiter 12 --gif demo.gif --gif-scale 16 --gif-delay 300
+
+# The editor
+cargo run -p reso-editor --release</code></pre>
+  <p>See the <a href="https://github.com/resolang/reso#readme">README</a> for more.</p>
+</section>
+
+</main>
+
+<div id="how" class="popup" popover>
+  <button class="button close" popovertarget="how" popovertargetaction="hide">Close</button>
+  <h2>Circuit execution</h2>
+  <p><em>A brief description of how programs run:</em> <strong>Wires</strong> push their signals through <strong>input nodes</strong>. There are three different colors of wire (orange, sapphire, and lime). Input nodes pass these signals to <strong>logic nodes</strong> and <strong>output nodes</strong>. Logic nodes are used to calculate the 'AND' or 'XOR' of every input signal, and push these on to <strong>output nodes</strong>. The output nodes act as one big <em>OR</em> gate, pushing the new signals out to wires.</p>
+  <p>The colors of different wires don't have any significance. They exist to make it easier to wire on the 2D torus, and to make it easier to keep track of the meaning of wires.</p>
+
+  <h3 id="palette">Palette</h3>
+  <p>There are ten semantically relevant colors which get compiled, the other 16777206 colors are ignored. Black and white are reserved to <em>never</em> have semantic meaning.</p>
+  <table class="palette">
+    <tr><th>Color</th><th>Meaning</th><th>Hex code</th></tr>
+    <tr><td><span class="swatch" style="background:#804000"></span>Dark orange</td><td>Orange wire (off)</td><td><code>#804000</code></td></tr>
+    <tr><td><span class="swatch" style="background:#ff8000"></span>Bright orange</td><td>Orange wire (on)</td><td><code>#ff8000</code></td></tr>
+    <tr><td><span class="swatch" style="background:#004080"></span>Dark sapphire</td><td>Sapphire wire (off)</td><td><code>#004080</code></td></tr>
+    <tr><td><span class="swatch" style="background:#0080ff"></span>Bright sapphire</td><td>Sapphire wire (on)</td><td><code>#0080ff</code></td></tr>
+    <tr><td><span class="swatch" style="background:#408000"></span>Dark lime</td><td>Lime wire (off)</td><td><code>#408000</code></td></tr>
+    <tr><td><span class="swatch" style="background:#80ff00"></span>Bright lime</td><td>Lime wire (on)</td><td><code>#80ff00</code></td></tr>
+    <tr><td><span class="swatch" style="background:#008040"></span>Dark teal</td><td>AND logic node</td><td><code>#008040</code></td></tr>
+    <tr><td><span class="swatch" style="background:#00ff80"></span>Bright teal</td><td>XOR logic node</td><td><code>#00ff80</code></td></tr>
+    <tr><td><span class="swatch" style="background:#400080"></span>Dark purple</td><td>Input (wire to node)</td><td><code>#400080</code></td></tr>
+    <tr><td><span class="swatch" style="background:#8000ff"></span>Bright purple</td><td>Output (node to wire)</td><td><code>#8000ff</code></td></tr>
+    <tr><td><span class="swatch" style="background:#ffffff"></span>White</td><td>Comment/whitespace</td><td><code>#ffffff</code></td></tr>
+    <tr><td><span class="swatch" style="background:#000000"></span>Black</td><td>Comment/whitespace</td><td><code>#000000</code></td></tr>
+  </table>
+
+  <h3 id="crossings" style="margin-top: 18px">Wire crossings</h3>
+  <p>Wires can cross over each other using an <strong>input</strong> node (<code>+</code>, dark purple) that isn't connected to anything else. We call this a <em>crossing</em>.</p>
+  <div class="two">
+    <figure>
+      <img class="pixels" src="images/crossing_plus_16x.png" width="224" height="224" alt="Two orange wires crossing through a plus-shaped input block">
+      <figcaption>These are two separate orange wires: one running left-to-right, and one running top-to-bottom.</figcaption>
+    </figure>
+    <figure>
+      <img class="pixels" src="images/crossing_recolor_16x.png" width="224" height="96" alt="An orange wire becoming a sapphire wire through a crossing">
+      <figcaption>Wires of different colors link, so a crossing can change a wire's color.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<footer>
+  Copyright 2018-2027 Lynn Pepin. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
+</footer>
+
+<script src="circuits.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

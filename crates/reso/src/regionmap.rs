@@ -107,11 +107,11 @@ fn region_map_from_reselboard(
   let (width, height) = (rb.width, rb.height);
 
   // visited and region_idx: Memory used only when compiling
-  let mut visited:       Vec<Vec<bool>>  = vec![vec![false; height as usize]; width as usize];
+  let mut visited:       Vec<Vec<bool>>  = vec![vec![false; height]; width];
   let mut region_idx:    usize = 0;
   
   // Region mapping data
-  let mut xy_to_region:  Vec<Vec<usize>> = vec![vec![0; height as usize]; width as usize];
+  let mut xy_to_region:  Vec<Vec<usize>> = vec![vec![0; height]; width];
   let mut region_to_xys: Vec<Vec<(usize, usize)>> = vec![vec![]];
   let mut region_to_resel: Vec<Resel> = vec![Resel::Empty];
 
@@ -158,9 +158,9 @@ fn region_map_from_reselboard(
       // Neighbors only holds unvisited Resels of the .same() color
       let mut neighbors: Vec<(usize, usize)> = vec![(x,y)];
 
-      while !neighbors.is_empty() {
+      while let Some((x, y)) = neighbors.pop() {
         // Record new pixel in our region
-        let (x, y) = neighbors.pop().unwrap();
+        
         xy_to_region[x][y] = region_idx;
         region_to_xys[region_idx].push((x,y));
         visited[x][y] = true;
@@ -242,7 +242,7 @@ mod reselboard_tests {
 
       let (width, height) = (rb.board.len(), rb.board[0].len());
       let n_regions = rm.region_to_xys.len();
-      let mut accounted_xy:       Vec<Vec<bool>>  = vec![vec![false; height as usize]; width as usize];
+      let mut accounted_xy:       Vec<Vec<bool>>  = vec![vec![false; height]; width];
       let mut accounted_region: Vec<bool> = vec![false; n_regions];
 
       assert!(n_regions >= 1);
@@ -268,11 +268,11 @@ mod reselboard_tests {
             assert_eq!(
               region_idx,
               { // Get appropriate dense index
-                if resel_by_region.is_wire()   { &rm.wire_regions } else
-                if resel_by_region.is_input()  { &rm.input_regions } else
-                if resel_by_region.is_logic()  { &rm.logic_regions } else
-                if resel_by_region.is_output() { &rm.output_regions } else
-                { panic!("This should not be possible to reach!") }
+                if resel_by_region.is_wire() { &rm.wire_regions }
+                else if resel_by_region.is_input() { &rm.input_regions }
+                else if resel_by_region.is_logic() { &rm.logic_regions }
+                else if resel_by_region.is_output() { &rm.output_regions }
+                else { panic!("This should not be possible to reach!") }
               }[rm.reverse_dense[region_idx]]
             )
           }
@@ -280,9 +280,8 @@ mod reselboard_tests {
       }
 
       // Now, each `x,y` should be accounted for
-      for x in 0..width{ for y in 0..height {
-        assert!(accounted_xy[x][y]);
-      }}
+      // (accounted_xy is width x height)
+      assert!(accounted_xy.iter().all(|column| column.iter().all(|&seen| seen)));
 
       // Account for each region_idx in the dense indices
       for region_iterator in [
@@ -299,9 +298,8 @@ mod reselboard_tests {
         }
       
       // Now, each region_idx should be accounted for
-      for region_idx in 0..n_regions {
-        assert!(accounted_region[region_idx])
-      }
+      // (accounted_region has n_regions entries)
+      assert!(accounted_region.iter().all(|&seen| seen));
       
       // Test undirected adjacency
       for region_idx in 0..n_regions {

@@ -8,8 +8,9 @@
 //! 
 //! Example:
 //! 
-//! ```rust
-//! let reselboard = image_to_reselboard(
+//! ```no_run
+//! # use reso::reselboard::*;
+//! let reselboard = ReselBoard::from(
 //!   load_image_from_filename("some_file.png").unwrap()
 //! );
 //! 
@@ -31,7 +32,7 @@ TODOs:
 */
 
 use crate::resel::{Resel};
-use image::{Rgba, DynamicImage, GenericImageView};
+use image::{DynamicImage, GenericImageView};
 
 /// Utility over Vec<Vec<Resel>>, i.e. grid of Resel
 #[derive(Clone, Debug)]
@@ -62,27 +63,21 @@ fn vecvecresel_to_reselboard(board: Vec<Vec<Resel>>) -> ReselBoard {
   let width = board.len();
   let height = board[0].len();
   ReselBoard {
-    board: board,
+    board,
     image: None, // todo: Optionally generate from ReselBoard
-    width: width,
-    height: height
+    width,
+    height
   }
 }
 
 /// Helper function to load images from &str
 pub fn load_image_from_filename(filename: &str) -> Option<DynamicImage> {
-  match image::open(filename) {
-    Ok(img) => Some(img),
-    Err(_)  => None
-  }
+  image::open(filename).ok()
 }
 
 /// Helper function to load images from String
 pub fn load_image_from_filename_string(filename: String) -> Option<DynamicImage> {
-  match image::open(filename) {
-    Ok(img) => Some(img),
-    Err(_)  => None
-  }
+  image::open(filename).ok()
 }
 
 /// Instantiate Vec<Vec<Resel>> from &DynamicImage
@@ -99,7 +94,7 @@ pub fn image_to_vecvecresel(img: &DynamicImage) -> Vec<Vec<Resel>> {
   reselboard
 }
 
-/// Instantiate DynamicImage from &Vec<Vec<Resel>>;
+// Instantiate DynamicImage from &Vec<Vec<Resel>>;
 /*
 // todo another time; DynamicImage is hard to work with, can't figure this out
 pub fn vecvecresel_to_image(board: &Vec<Vec<Resel>>) -> DynamicImage {
@@ -113,6 +108,23 @@ pub fn vecvecresel_to_image(board: &Vec<Vec<Resel>>) -> DynamicImage {
     }).collect();
 }
 */
+
+/// Instantiate a ReselBoard from ascii rows, e.g. `["OO+OO", "..=.."]`.
+/// Each string is one row (y); each char is one resel (x).
+/// Uses the ascii palette of `Resel::from(&str)`; unknown chars (e.g. `.`) are Empty.
+/// Rows must all be the same length.
+pub fn ascii_to_reselboard(rows: &[&str]) -> ReselBoard {
+  let height = rows.len();
+  let width = rows[0].chars().count();
+  let mut board = vec![vec![Resel::Empty; height]; width];
+  for (y, row) in rows.iter().enumerate() {
+    assert_eq!(row.chars().count(), width, "ascii rows must be the same length");
+    for (x, c) in row.chars().enumerate() {
+      board[x][y] = Resel::from(c.to_string().as_str());
+    }
+  }
+  vecvecresel_to_reselboard(board)
+}
 
 impl From<DynamicImage> for ReselBoard {
   fn from(image: DynamicImage) -> Self {
@@ -194,6 +206,7 @@ pub fn get_neighbors(
 #[cfg(test)]
 mod reselboard_tests {
   use super::*;
+  use image::Rgba;
   use std::collections::HashSet;
 
   #[test]

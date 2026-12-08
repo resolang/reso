@@ -1,0 +1,14 @@
+# Both apps build from this folder (index.html: editor, player.html: player).
+# Ignore both output folders, or two `trunk serve`s rebuild each other forever.
+[watch]
+ignore = ["dist", "dist-player"]
+
+[build]
+# Relative paths, so a build works from any folder, or straight from the disk.
+public_url = "./"
+
+# Load the app with plain scripts, so the page also works opened from a file.
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = ["static_page.py"]

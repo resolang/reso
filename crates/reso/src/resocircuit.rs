@@ -1,7 +1,8 @@
 //! resocircuit.rs: Executable Reso circuits.
 //! 
 //! Example:
-//! ```rust
+//! ```no_run
+//! # use reso::*;
 //! let mut rc = ResoCircuit::from(
 //!   ReselBoard::from(
 //!     load_image_from_filename(
@@ -18,13 +19,10 @@
 use image::{DynamicImage, Rgba, GenericImage};
 
 use crate::resel::{Resel};
-use crate::reselboard::{
-  ReselBoard,
-  load_image_from_filename,
-  load_image_from_filename_string
-};
+use crate::reselboard::ReselBoard;
 use crate::regionmap::{RegionMap};
 use crate::incidencemap::{IncidenceMap};
+use crate::wiregroup::{WireGroups};
 
 /*
 - maintains to iterate:
@@ -72,7 +70,10 @@ pub struct ResoCircuit {
   pub rb: ReselBoard,
   pub rm: RegionMap,
   pub im: IncidenceMap,
+  pub wg: WireGroups,
 
+  /// State of each wire, by dense wire index.
+  /// All wires in the same wire group always share the same state.
   pub wire_state:   Vec<bool>,
 
   // Internal state used during .iterate()
@@ -86,6 +87,7 @@ impl From<ReselBoard> for ResoCircuit {
   fn from (rb: ReselBoard) -> ResoCircuit {
     let rm = RegionMap::from(&rb);
     let im = IncidenceMap::from(&rm);
+    let wg = WireGroups::from(&rm);
 
     /* get state of all the wires
 
@@ -106,12 +108,15 @@ impl From<ReselBoard> for ResoCircuit {
 
     this won't be a problem for nicely-defined circuits
     */
-    let wire_state: Vec<bool> = rm.wire_regions.iter().map(
+    let mut wire_state: Vec<bool> = rm.wire_regions.iter().map(
       |region| {
         rm.region_to_resel[*region]
         .wire_state().unwrap() // should always be bool
       }
     ).collect();
+
+    // Wires linked by crossings share state: if any is on, all are on
+    unify_wire_groups(&wg, &mut wire_state);
 
     /* prepare to allocate state for all the inputs
     input_state = Vec<Vec<bool>> of false
@@ -129,19 +134,30 @@ impl From<ReselBoard> for ResoCircuit {
     let output_state = vec![false; rm.output_regions.len()];
 
     ResoCircuit{
-      rb: rb,
-      rm: rm,
-      im: im,
+      rb,
+      rm,
+      im,
+      wg,
 
-      wire_state: wire_state,
-      input_state: input_state,
-      logic_state: logic_state,
-      output_state: output_state,
+      wire_state,
+      input_state,
+      logic_state,
+      output_state,
     }
   }
 }
 
 // todo: impl from image, str vec, file?
+
+/// Set every wire in a group to the OR of the group's wire states
+fn unify_wire_groups(wg: &WireGroups, wire_state: &mut [bool]) {
+  for wires in &wg.group_to_wires {
+    if wires.len() > 1 {
+      let state = wires.iter().any(|wi| wire_state[*wi]);
+      for wi in wires { wire_state[*wi] = state }
+    }
+  }
+}
 
 impl ResoCircuit{
 
@@ -192,9 +208,7 @@ impl ResoCircuit{
         
         if self.rm.region_to_resel[lri] == Resel::AND {
           self.logic_state[li] = (
-            self.logic_state[li] || self.input_state[*ii].iter().fold(
-              true, |acc, &x| acc && x // AND over inputs incident wires
-            )
+            self.logic_state[li] || self.input_state[*ii].iter().all(|&x| x) // AND over inputs incident wires
           );
         } else if self.rm.region_to_resel[lri] == Resel::XOR {
           self.logic_state[li] = (
@@ -216,9 +230,7 @@ impl ResoCircuit{
     for (oi, inc_inputs) in self.im.output_inc_inputs.iter().enumerate() {
       for ii in inc_inputs.iter() {
         self.output_state[oi] = (
-          self.output_state[oi] || self.input_state[*ii].iter().fold(
-            false, |acc, &x| acc || x // OR over input incident wires
-          )
+          self.output_state[oi] || self.input_state[*ii].iter().any(|&x| x) // OR over input incident wires
         )
       }
     }
@@ -238,6 +250,9 @@ impl ResoCircuit{
       }
     }
 
+    // Wires linked by crossings take the OR of their whole wire group
+    unify_wire_groups(&self.wg, &mut self.wire_state);
+
     // Cleanup
     self.reset_intermediate_state()
   }
@@ -250,7 +265,7 @@ impl ResoCircuit{
 
   /// Update the pixels stored in the image, if it exists
   pub fn update_pixels(&mut self) {
-    if self.rb.image == None {
+    if self.rb.image.is_none() {
       // Return early if no image
       return
     }
@@ -285,7 +300,7 @@ impl ResoCircuit{
 
 #[cfg(test)]
 mod resocircuit_tests {
-  use crate::reselboard::load_image_from_filename_string;
+  use crate::reselboard::{load_image_from_filename, load_image_from_filename_string};
 
 use super::*;
 
@@ -340,11 +355,138 @@ use super::*;
   }
 
   #[test]
+  fn test_iterate_crossing() {
+    // test_crossing_sim_0.png:
+    //   ......L...
+    //   ......L...
+    //   .O+=oo+ss.   O drives oo through a gate; oo crosses to ss
+    //   ......l...   L/l cross over the same input, independent of oo/ss
+    //   ......l...
+    let mut rc = ResoCircuit::from(
+      ReselBoard::from(
+        load_image_from_filename("./src/testing/test_crossing_sim_0.png").unwrap()
+      )
+    );
+    let wire_at = |rc: &ResoCircuit, x: usize, y: usize| {
+      rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[x][y]]]
+    };
+    assert_eq!(rc.rm.wire_regions.len(), 5);
+    assert_eq!(rc.wg.group_to_wires.len(), 3);
+
+    // Mixed group (L on, l off) starts all on
+    assert!(wire_at(&rc, 6, 1));
+    assert!(wire_at(&rc, 6, 4));
+
+    // Step 1: O's signal passes the gate into oo, and across the crossing to ss
+    rc.iterate();
+    rc.update_pixels();
+    for (x, y, state) in [(1,3,false), (4,3,true), (7,3,true), (6,1,false), (6,4,false)] {
+      assert_eq!(wire_at(&rc, x, y), state, "wire at ({},{})", x, y);
+    }
+    assert_eq!(
+      *rc.get_image().unwrap(),
+      load_image_from_filename("./src/testing/test_crossing_sim_1.png").unwrap()
+    );
+
+    // Step 2: nothing drives anything, all off
+    rc.iterate();
+    rc.update_pixels();
+    assert!(rc.wire_state.iter().all(|s| !s));
+    assert_eq!(
+      *rc.get_image().unwrap(),
+      load_image_from_filename("./src/testing/test_crossing_sim_2.png").unwrap()
+    );
+  }
+
+  #[test]
+  fn test_crossing_drives_far_side() {
+    // A gate output on the left feeds a wire that crosses to the right,
+    // where it drives another gate. Both sides keep their own color.
+    // Ascii board has no image, so check state only.
+    use crate::reselboard::ascii_to_reselboard;
+    let mut rc = ResoCircuit::from(ascii_to_reselboard(&[
+      "..............",
+      ".O+=oo+ss+=ll.",
+      "..............",
+    ]));
+    let wire_at = |rc: &ResoCircuit, x: usize| {
+      rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[x][1]]]
+    };
+    let states = |rc: &ResoCircuit| [1, 4, 7, 11].map(|x| wire_at(rc, x));
+    assert_eq!(states(&rc), [true, false, false, false]);
+    rc.iterate();
+    assert_eq!(states(&rc), [false, true, true, false]);
+    rc.iterate();
+    assert_eq!(states(&rc), [false, false, false, true]);
+    rc.iterate();
+    assert_eq!(states(&rc), [false, false, false, false]);
+  }
+
+  #[test]
+  fn test_seven_segment_counts_in_hex() {
+    // examples/seven_segment (made by gen_seven_segment.py): a clock pulses
+    // every 8 steps, from step 7; a 4-bit counter and a decoder drive a
+    // seven-segment display, which follows each pulse 4 steps later.
+    let mut rc = ResoCircuit::from(
+      ReselBoard::from(
+        load_image_from_filename("../../examples/seven_segment/seven_segment.png").unwrap()
+      )
+    );
+    // A pixel inside each segment, a to g
+    let probes = [(207, 144), (233, 152), (233, 186), (207, 212), (199, 186), (199, 152), (207, 178)];
+    let digits = ["abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc",
+                  "abcdefg", "abcdfg", "abcefg", "cdefg", "adef", "bcdeg", "adefg", "aefg"];
+    for t in 0..(11 + 8 * 17) {
+      if t > 0 { rc.iterate() }
+      let shown: String = probes.iter().zip("abcdefg".chars())
+        .filter(|((x, y), _)| rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[*x][*y]]])
+        .map(|(_, s)| s)
+        .collect();
+      let count = if t < 11 { 0 } else { ((t - 11) / 8 + 1) % 16 };
+      assert_eq!(shown, digits[count], "t={}", t);
+    }
+  }
+
+  #[test]
+  fn test_demo_all_features() {
+    // demo_all_features.png: a 3-phase ring (orange -> sapphire -> lime)
+    // drives a half adder; the lime ring and both adder outputs pass through
+    // one wide crossing (lime over lime, and AND changes lime -> sapphire).
+    let mut rc = ResoCircuit::from(
+      ReselBoard::from(
+        load_image_from_filename("./src/testing/demo_all_features.png").unwrap()
+      )
+    );
+    let wire_at = |rc: &ResoCircuit, x: usize, y: usize| {
+      rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[x][y]]]
+    };
+    // (ring O, ring S, ring L left, ring L right, XOR above, XOR below, AND above, AND below)
+    let probes = [(1,1), (21,1), (1,14), (21,14), (8,7), (8,16), (10,7), (10,16)];
+    let states = |rc: &ResoCircuit| probes.map(|(x, y)| wire_at(rc, x, y));
+
+    // 3 groups of linked wires: lime ring, XOR out, AND out
+    assert_eq!(rc.wg.group_to_wires.iter().filter(|g| g.len() == 2).count(), 3);
+
+    let expected = [
+      // O     S      L      L      XOR    XOR    AND    AND
+      [true,  true,  false, false, false, false, false, false], // t=0
+      [false, true,  true,  true,  false, false, true,  true ], // t=1
+      [true,  false, true,  true,  true,  true,  false, false], // t=2
+      [true,  true,  false, false, true,  true,  false, false], // t=3
+      [false, true,  true,  true,  false, false, true,  true ], // t=4 (period 3)
+    ];
+    for (tt, want) in expected.iter().enumerate() {
+      if tt > 0 { rc.iterate() }
+      assert_eq!(states(&rc), *want, "t={}", tt);
+    }
+  }
+
+  #[test]
   fn test_reso_logo() {
     let mut rc = ResoCircuit::from(
       ReselBoard::from(
         load_image_from_filename(
-          "./reso_logo.png"
+          "../../reso_logo.png"
         ).unwrap()
       )
     );

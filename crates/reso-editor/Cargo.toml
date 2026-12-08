@@ -1,0 +1,44 @@
+[package]
+name        = "reso-editor"
+description = "Reso: pixel-art editor and simulator for Reso circuits (native and web)"
+version     = "0.1.0"
+authors.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish     = false
+default-run = "reso-editor"
+
+[[bin]]
+name = "reso-editor"
+path = "src/main.rs"
+
+[[bin]]
+name = "reso-player"
+path = "src/bin/reso-player.rs"
+
+[package.metadata.dist]
+dist = false
+
+[dependencies]
+reso   = { workspace = true }
+image  = { workspace = true }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wayland", "web_screen_reader", "wgpu", "x11", "persistence"] }
+base64 = "0.23"
+log    = "0.4"
+rfd    = "0.18"
+ehttp  = "0.8"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen         = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys               = "0.3"
+web-sys = { version = "0.3", features = ["Location", "UrlSearchParams", "Blob", "BlobPropertyBag", "Url", "Document", "Window", "Element", "HtmlElement", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlInputElement", "FileList", "File", "History"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+env_logger = "0.11"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }

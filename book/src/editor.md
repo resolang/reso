@@ -1,0 +1,88 @@
+# The editor
+
+The Reso editor is a pixel-art editor that compiles and runs your circuit as you draw. It runs on the desktop and in the browser. Nothing is uploaded: the browser version runs entirely on your machine.
+
+```sh
+# Native
+cargo run -p reso-editor --release
+
+# In the browser (needs `rustup target add wasm32-unknown-unknown` and `cargo install trunk`)
+cd crates/reso-editor && trunk serve --release
+# then open http://127.0.0.1:8080
+```
+
+Press **Help** in the editor for every tool and shortcut. Your work autosaves locally. Use **Save PNG** in the File menu to keep a file.
+
+## The image is the document
+
+What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circuit elements. Any other color is decoration: it takes no part in the circuit, and it is kept when you edit, run and save, much like comments in source code. Transparent pixels are empty.
+
+## Tools
+
+| Key | Tool | |
+|-----|------|-|
+| V | Cursor | Click a region or wire group to select it. Drag the selection to move it; drag anywhere else to pan. |
+| M | Select | Select a rectangle, for copy, cut, paste and delete. |
+| B | Pencil | Draw with the primary color (left button) or the secondary color (right button). |
+| I | Pick | Pick up a color from the board. |
+| L | Line | Draw a straight line. |
+| [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 8 pixels; the slider under the tools does the same. <!-- Claude-written --> |
+| F | Fill | Fill the area of one color under the pointer. |
+| R | Rectangle | Draw a rectangle, outlined or filled. |
+
+Panning also works with two fingers or the middle mouse button, with any tool. Pinch, or hold Ctrl and scroll, to zoom.
+
+## Colors
+
+The palette panel groups the colors into **Wires** (orange, sapphire and lime, each off and on) and **Nodes** (AND, XOR, Input, Output, Empty). Keys **1** to **0** pick palette colors, and **X** swaps the primary and secondary color. **other** is a decoration color of your choice.
+
+## Selecting regions
+
+With the Cursor, a click selects the whole region under the pointer: one node, or a whole wire group (wires joined through [crossings](./crossings.md)). The Selection panel shows its class, state and neighbours. From there you can:
+
+- **Recolor** a wire group to orange, sapphire or lime, keeping each wire's on or off state.
+- **Watch** a wire group. While running, the editor pauses on the step where a watched group turns on or off, and says which. Watched groups have a yellow ring.
+
+**Shift+Arrows** nudges the selection one pixel, or the whole board when nothing is selected.
+
+## The torus
+
+A Reso board wraps around at its edges, so the right edge touches the left and the top touches the bottom. Moving a selection or nudging the board wraps too. **Show wrap-around** in the View menu draws the neighbouring copies of the board around it. With it on, you can draw and select past the edge, and what you do lands on the other side.
+
+## Running
+
+| Button | Key | |
+|--------|-----|-|
+| Play / Pause | Space | Run continuously. The run bar shows the step count and the measured steps per second. |
+| Step | . | Run one step. |
+| Back | , | Go back a step. While running fast, it goes back one frame's worth of steps. |
+| Reset | | Return to the image as it was when the run started. |
+| Compile | | Recompile the circuit from the image. |
+
+You can edit while the circuit runs. With **Live compile** on, every edit recompiles the circuit. With it off, the running circuit keeps its old shape until you press Compile or Reset (the button shows **Compile\*** while edits are waiting).
+
+Back keeps a limited history and forgets it when you edit. Very large boards keep none.
+
+## The board
+
+In the Board menu:
+
+- **Resize…** changes the size of the board.
+- **Tile…** repeats the whole board in a grid. For example, draw one cell of Conway's Game of Life and tile it into a field of cells.
+
+## Files and sharing
+
+In the File menu:
+
+- **Open PNG…**, or dropping a PNG on the window, opens a board. **Examples** has a few to start from.
+- **Open URL…** opens a PNG from the web. In the browser, `?src=<url>` in the page address opens one at startup.
+- **Export GIF…** records the run as an animated GIF.
+- **Copy share link** (browser only) copies a link with the board itself inside it, after `#png=`. This works for small boards only; for bigger ones, share the PNG. The part after `#` stays in the browser and is never sent to a server.
+
+## Theme
+
+The theme, in the View menu, follows your system's light or dark setting by default, or can be set to light or dark.
+
+## The player
+
+`reso-player` is a separate build that shows one circuit and runs it, with no editing, for embedding in a web page. See the README's "Player" section for its options.

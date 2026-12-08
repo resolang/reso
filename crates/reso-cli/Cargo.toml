@@ -17,7 +17,7 @@ path = "src/main.rs"
 [dependencies]
 reso  = { workspace = true }
 image = { workspace = true }
-clap  = { version = "4.4.11", features = ["derive"] }
+clap  = { version = "4.6", features = ["derive"] }
 
 [package.metadata.wix]
 upgrade-guid = "069EAA17-A237-4E8E-A39D-BAF1BB4E6733"

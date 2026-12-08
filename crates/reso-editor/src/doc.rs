@@ -333,7 +333,7 @@ pub fn recolor_wires(img: &mut RgbaImage, xys: &[(usize, usize)], color: WireCol
 pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
   let mut bytes = Vec::new();
   image::DynamicImage::ImageRgba8(img.clone())
-    .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageOutputFormat::Png)
+    .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
     .map_err(|e| e.to_string())?;
   Ok(bytes)
 }

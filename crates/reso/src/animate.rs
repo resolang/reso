@@ -118,7 +118,7 @@ mod animate_tests {
   }
 
   fn decode(bytes: &[u8]) -> Vec<Frame> {
-    GifDecoder::new(bytes).unwrap().into_frames().collect_frames().unwrap()
+    GifDecoder::new(std::io::Cursor::new(bytes)).unwrap().into_frames().collect_frames().unwrap()
   }
 
   #[test]

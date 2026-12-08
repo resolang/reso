@@ -13,7 +13,7 @@ rust-version  = "1.95"
 
 [workspace.dependencies]
 reso  = { path = "crates/reso", version = "2.0.0" }
-image = { version = "0.24.5", default-features = false, features = ["png", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 
 # Enable a small amount of optimization in debug mode
 [profile.dev]

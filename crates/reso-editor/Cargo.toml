@@ -25,9 +25,9 @@ dist = false
 reso   = { workspace = true }
 image  = { workspace = true }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wayland", "web_screen_reader", "wgpu", "x11", "persistence"] }
-base64 = "0.22"
+base64 = "0.23"
 log    = "0.4"
-rfd    = "0.15"
+rfd    = "0.18"
 ehttp  = "0.8"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

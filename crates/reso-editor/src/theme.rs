@@ -475,8 +475,43 @@ pub fn icon_button(ui: &mut egui::Ui, icon: Icon, label: &str, width: f32, selec
 }
 
 /// A button with only a color swatch (the collapsed palette).
+/// The whole button is the color (for the thin side panel's palette).
 pub fn swatch_only(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool) -> Response {
-  wide_button(ui, Lead::Swatch(swatch), ("", label), None, width, selected, true)
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::click());
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+  if ui.is_rect_visible(rect) {
+    let painter = ui.painter();
+    let radius = 6.0;
+    let down = resp.is_pointer_button_down_on();
+    let body = if down { rect.translate(Vec2::new(0.0, 1.0)) } else { rect };
+    painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW));
+    if swatch.a() < 255 {
+      // a checkerboard shows through see-through colors
+      let n = 4;
+      let cell = Vec2::new(body.width() / (2 * n) as f32, body.height() / n as f32);
+      painter.rect_filled(body, radius, Color32::from_gray(200));
+      for i in 0..2 * n {
+        for j in 0..n {
+          if (i + j) % 2 == 0 {
+            let min = body.min + Vec2::new(i as f32 * cell.x, j as f32 * cell.y);
+            painter.rect_filled(Rect::from_min_size(min, cell).intersect(body.shrink(2.0)), 0.0, Color32::from_gray(150));
+          }
+        }
+      }
+    }
+    painter.rect_filled(body, radius, swatch);
+    let gloss = Rect::from_min_max(body.min + Vec2::splat(1.5), Pos2::new(body.max.x - 1.5, body.center().y));
+    painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(40), Color32::from_white_alpha(0))));
+    if selected {
+      // an accent ring with a white ring inside it shows on any color
+      painter.rect_stroke(body, radius, Stroke::new(3.0, c().ACCENT.1), egui::StrokeKind::Inside);
+      painter.rect_stroke(body.shrink(3.0), radius - 3.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
+    } else {
+      let border = if resp.hovered() { c().ACCENT.1 } else { c().BORDER };
+      painter.rect_stroke(body, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    }
+  }
+  resp
 }
 
 /// Like `button_wide`, with a color swatch on the left (for the palette).

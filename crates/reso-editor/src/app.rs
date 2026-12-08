@@ -1350,11 +1350,13 @@ impl EditorApp {
       let mut apply = false;
       let (w, h) = self.img.dimensions();
       egui::Window::new("Tile board").open(&mut open).collapsible(false).show(ctx, |ui| {
-        ui.horizontal(|ui| {
+        egui::Grid::new("tile-fields").num_columns(2).show(ui, |ui| {
           ui.label("Columns");
-          ui.add(egui::DragValue::new(&mut nx).range(1..=(doc::MAX_SIDE / w).max(1)));
+          stepper(ui, &mut nx, (doc::MAX_SIDE / w).max(1));
+          ui.end_row();
           ui.label("Rows");
-          ui.add(egui::DragValue::new(&mut ny).range(1..=(doc::MAX_SIDE / h).max(1)));
+          stepper(ui, &mut ny, (doc::MAX_SIDE / h).max(1));
+          ui.end_row();
         });
         ui.small(format!("The board becomes {}x{}: {nx}x{ny} copies of it.", w * nx, h * ny));
         apply = ui.button("Tile").clicked();
@@ -2033,12 +2035,45 @@ fn px_name(px: Px) -> String {
 }
 
 fn size_fields(ui: &mut egui::Ui, w: &mut u32, h: &mut u32) {
-  ui.horizontal(|ui| {
+  egui::Grid::new("size-fields").num_columns(2).show(ui, |ui| {
     ui.label("Width");
-    ui.add(egui::DragValue::new(w).range(1..=doc::MAX_SIDE));
+    stepper(ui, w, doc::MAX_SIDE);
+    ui.end_row();
     ui.label("Height");
-    ui.add(egui::DragValue::new(h).range(1..=doc::MAX_SIDE));
+    stepper(ui, h, doc::MAX_SIDE);
+    ui.end_row();
   });
+}
+
+/// A number in 1..=max with − and + buttons, since touch screens don't
+/// always bring up a keyboard for the field. Holding a button repeats.
+fn stepper(ui: &mut egui::Ui, v: &mut u32, max: u32) {
+  ui.horizontal(|ui| {
+    let side = theme::row_h(ui);
+    let minus = step_button(ui, "-", "Decrease", side);
+    ui.add_sized([56.0, side], egui::DragValue::new(v).range(1..=max));
+    let plus = step_button(ui, "+", "Increase", side);
+    *v = (*v as i64 + plus as i64 - minus as i64).clamp(1, max as i64) as u32;
+  });
+}
+
+/// True when clicked, and every frame while held after a short delay.
+fn step_button(ui: &mut egui::Ui, text: &str, label: &str, side: f32) -> bool {
+  let r = ui.add_sized([side, side], egui::Button::new(text)).on_hover_text(label);
+  let (delay, every) = (0.4, 0.06);
+  let mut repeat = false;
+  if r.is_pointer_button_down_on() {
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(every));
+    // Fire once each time the hold crosses another `every` past `delay`
+    repeat = ui.input(|i| {
+      i.pointer.press_start_time().is_some_and(|t| {
+        let ticks = |held: f64| ((held - delay) / every).floor();
+        let held = i.time - t;
+        held > delay && ticks(held) > ticks(held - i.unstable_dt as f64)
+      })
+    });
+  }
+  r.clicked() || repeat
 }
 
 #[cfg(test)]
@@ -2150,6 +2185,29 @@ mod tests {
     h.get_by_label("Full side panel").click();
     h.run_steps(2);
     assert!(!h.state().side_collapsed);
+  }
+
+  #[test]
+  fn size_dialog_steps_with_buttons() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    let (w, hh) = h.state().img.dimensions();
+    h.state_mut().resize_dialog = Some((w, hh));
+    h.run_steps(2);
+    // Width row first, then height
+    h.get_all_by_label("+").next().unwrap().click();
+    h.run_steps(2);
+    h.get_all_by_label("+").next().unwrap().click();
+    h.run_steps(2);
+    h.get_all_by_label("-").nth(1).unwrap().click();
+    h.run_steps(2);
+    assert_eq!(h.state().resize_dialog, Some((w + 2, hh - 1)));
+    h.get_by_label("Resize").click();
+    h.run_steps(2);
+    assert_eq!(h.state().img.dimensions(), (w + 2, hh - 1));
   }
 
   /// Fingers on the canvas, as eframe's web runner reports them: every touch

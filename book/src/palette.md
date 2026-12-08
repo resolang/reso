@@ -63,9 +63,9 @@ Downloads mirrored from [RESO-12 at lospec.com](https://lospec.com/palette-list/
 - [.png (8x pixels),](./palettes/reso-12-8x.png)
 - [.png (32x pixels),](./palettes/reso-12-32x.png)
 - [.ase (Photoshop)](./palettes/reso-12.ase)
-- [.gpl (GIMP)](./palettes/reso-12.)
-- [.txt (Paint.NET)](./palettes/reso-12.)
-- [.hex (line-separated list of hex)](./palettes/reso-12.)
+- [.gpl (GIMP)](./palettes/reso-12.gpl)
+- [.txt (Paint.NET)](./palettes/reso-12.txt)
+- [.hex (line-separated list of hex)](./palettes/reso-12.hex)
 
 Also available in raw hex, if copy-and-paste is more your thing:
 

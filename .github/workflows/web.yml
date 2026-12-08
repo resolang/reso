@@ -36,7 +36,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: trunk
+          tool: trunk,mdbook
       - name: Build the website, with the editor and player
         run: website/build.sh site
       - uses: actions/upload-pages-artifact@v3

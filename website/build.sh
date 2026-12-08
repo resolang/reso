@@ -2,7 +2,7 @@
 # Build the website into a folder (default: site/ at the repository root):
 #   the pages from website/, the editor in editor/, the player in player/,
 #   and the fonts, GIFs, images and circuits they use.
-# Needs trunk and the wasm32-unknown-unknown target.
+# Needs trunk, mdbook and the wasm32-unknown-unknown target.
 # Try it: website/build.sh, then open site/index.html, or serve it: python3 -m http.server -d site
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,6 +41,9 @@ for f in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
     print(f'  "circuits/{f.name}": "{base64.urlsafe_b64encode(f.read_bytes()).decode().rstrip("=")}",')
 print("};")
 PY
+
+# The book (mdbook), at book/: its pages, images and the palette files in book/palettes/
+mdbook build "$root/book" --dest-dir "$out/book"
 
 # The editor and player. Trunk.toml makes their paths relative and their pages work from the disk.
 cd "$root/crates/reso-editor"

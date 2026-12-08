@@ -125,8 +125,6 @@ Publishing:
   - Getting started
   - Example circuits
   - Component library spritesheet
-- Re-arrange repo
-  - `oranda` site is separate
   
 
 Features and implementation:

@@ -1,6 +1,19 @@
-# Reso -- A visual logic circuit design language
+<p align="center">
+  <img alt="Reso logo" src="https://raw.githubusercontent.com/resolang/reso/main/reso_logo.gif" width="576">
+</p>
 
-![Reso logo](https://raw.githubusercontent.com/resolang/reso/main/reso_logo.gif)
+<h1 align="center">Reso -- A visual logic circuit design language</h1>
+
+<p align="center">
+  &lt; <a href="https://resolang.dev">Website</a> / <a href="https://resolang.dev/editor/">Editor</a> / <a href="https://resolang.dev/book/">Book</a> / <a href="#the-command-line-reso">Install</a> &gt;
+</p>
+
+<p align="center">
+  <a href="https://crates.io/crates/reso-cli"><img alt="reso-cli on crates.io" src="https://img.shields.io/crates/v/reso-cli?label=reso-cli"></a>
+  <a href="https://docs.rs/reso"><img alt="reso on docs.rs" src="https://img.shields.io/docsrs/reso?label=docs.rs"></a>
+  <a href="https://github.com/resolang/reso/actions/workflows/release.yml"><img alt="Release build" src="https://github.com/resolang/reso/actions/workflows/release.yml/badge.svg"></a>
+  <a href="./LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
 
 Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.
 
@@ -8,12 +21,10 @@ Reso is a visual circuit design language, meant to let anybody who can draw pixe
 
 A Reso program is an image. Each color is a circuit element: wires in three colors (each on or off), AND and XOR gates, and input and output nodes. Any other color is decoration. The board wraps around at its edges, like a torus.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_dark.png">
-  <img alt="The Reso editor, running the Reso logo" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_light.png">
-</picture>
-
 ## New in 2.0
+
+<img align="right" width="260" alt="A seven-segment display counting in hex" src="https://raw.githubusercontent.com/resolang/reso/main/examples/seven_segment/seven_segment.gif">
+<img align="right" width="160" alt="Two wires crossing through input nodes" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/crossing_plus_16x.png">
 
 - **Wire crossings.** Wires of the same or different colors can cross through an input node that touches no logic or output nodes, e.g. `OO+++OO`. See [wire crossings](./book/src/crossings.md).
 - **The editor**, a pixel-art editor that runs your circuit as you draw: edit while it runs, step forwards and back, and pause when a wire changes. On the web at [resolang.dev/editor](https://resolang.dev/editor/), or on the desktop.
@@ -22,6 +33,8 @@ A Reso program is an image. Each color is a circuit element: wires in three colo
 - **The command line tool is now the `reso-cli` crate**: install it with `cargo install reso-cli`. The `reso` crate is the engine library, and builds for the web (wasm) too.
 - **Examples**: a seven-segment display counting in hex, 0 to F, in [`examples/seven_segment`](./examples/seven_segment).
 - **The Reso book**, online at [resolang.dev/book](https://resolang.dev/book/).
+
+<br clear="right">
 
 ## What's here
 
@@ -66,6 +79,11 @@ reso --input crates/reso/src/testing/demo_all_features.png --numiter 12 --gif de
 ## The editor: `reso-editor`
 
 Draw a circuit and watch it run. Edit while it runs, step forwards and back, and pause when a wire changes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_dark.png">
+  <img alt="The Reso editor, running the Reso logo" src="https://raw.githubusercontent.com/resolang/reso/main/book/src/images/editor_light.png">
+</picture>
 
 Open it at [resolang.dev/editor](https://resolang.dev/editor/), or run it yourself:
 

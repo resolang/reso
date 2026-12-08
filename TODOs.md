@@ -2,9 +2,9 @@
 
 # New TODOs - Major features planned
 
-## v2
+## v0.1.0
 
-Reso v2 has one major new features, **wire crossings**. Wires of same or different colors can cross over one another.
+Reso v0.1.0 has one major new features, **wire crossings**. Wires of same or different colors can cross over one another.
 
 Currently, wires can only cross if they are of different colors by taking advantage of wire diagonal continuity:
 
@@ -18,7 +18,7 @@ SSSOS
 
 Wires of the same color incur a time delay by using input-output gates.
 
-With v2, **wires of the same color can cross gaps** using an **input** node (+) not connected to other nodes.
+With v0.1.0, **wires of the same color can cross gaps** using an **input** node (+) not connected to other nodes.
 
 For example, this makes for two separate orange wires, one running vertically and another horizontally:
 
@@ -46,7 +46,7 @@ Wire resels adjacent to input resels will look for orthogonal wires up to 255 re
 
 **Status: implemented** in `src/wiregroup.rs` (wire groups via union-find; regions are unchanged, and linked wires share state in `ResoCircuit`). Rules are documented in ARCHITECTURE.md ("Wire crossings") and `book/src/crossings.md`. Decided: straight lines only; any colors link; span limit `MAX_CROSSING_SPAN = 255`; torus wraps; mixed on/off group starts on.
 
-Done for 2.0.0: version bumped to 2.0.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining (later, not yet): merge `editor` (which contains `v2`) into `main` and tag `v2.0.0`; cargo-dist publishes the CLI from the tag. The site (resolang.dev) is deployed by hand with `website/deploy.sh`. README.md is already written for the release: it says `cargo install reso-cli`, and its images are absolute URLs on `main` (for crates.io, where `crates/reso` uses it as its readme), so they show only once `main` has them. Images are regenerated with `cargo test -p reso-editor --release --lib readme_images -- --ignored`.
+Done for 0.1.0: version set to 0.1.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining (later, not yet): merge `editor` (which contains `v2`) into `main` and tag `v0.1.0`; cargo-dist publishes the CLI from the tag. The site (resolang.dev) is deployed by hand with `website/deploy.sh`. README.md is already written for the release: it says `cargo install reso-cli`, and its images are absolute URLs on `main` (for crates.io, where `crates/reso` uses it as its readme), so they show only once `main` has them. Images are regenerated with `cargo test -p reso-editor --release --lib readme_images -- --ignored`.
 
 For example, these five orange wires cross over these input resels.
 

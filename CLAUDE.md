@@ -11,7 +11,7 @@ Reso compiles pixel-art images into logic circuits and simulates them. Cargo wor
 - `crates/reso-editor` — library + two egui/eframe apps, native and web (`trunk`): `reso-editor` (index.html) and `reso-player` (player.html, embeddable simulator). Not published to crates.io (`publish = false`); the web builds are deployed with the website. Web builds work from any folder and from `file://`: `Trunk.toml` sets a relative `public_url` and runs `static_page.py` after each build, which swaps trunk's ES-module loader for plain scripts (JS built with `data-bindgen-target="no-modules"`) and adds `<name>_bg.wasm.js`, the wasm as base64, used only on `file://`.
 - `website/` — the static website (one page, no framework); `website/build.sh` assembles it with the editor, the player and the book (`mdbook`) into `site/` (it only deletes a folder holding its `.reso-website-build` marker). `website/deploy.sh [--dry-run]` builds and rsyncs `site/` to resolang.dev (`lynn@face:caddyroot/resolang_dev/public/`, the folder Caddy serves) with `--delete`, showing the changes and asking first; Lynn runs it. Wording on it is Lynn's: reuse text from README/book, and mark any new sentence `<!-- Claude-written -->`.
 
-Version 2.0.0 (wire crossings, `wiregroup.rs`). `main` is the release branch; `v2` and `editor` are feature branches.
+Version 0.1.0, the first release milestone (wire crossings, `wiregroup.rs`, and the editor); it follows 0.0.7, and was briefly tagged v2.0.0 by mistake (tag deleted). `main` is the release branch; `v2` and `editor` are feature branches.
 
 ## Commands
 
@@ -37,7 +37,7 @@ Engine (`crates/reso/src`). Compilation pipeline, one module per stage, each dep
 2. `reselboard.rs` — `ReselBoard`, a `Vec<Vec<Resel>>` grid built from an image.
 3. `regionmap.rs` — connected-component labeling into regions (graph nodes). Quirks that matter: on/off wires of the same color are the *same* region (use `resel.same(..)`, not `==`); wire regions are 8-connected, all others 4-connected; region index 0 is reserved for `Empty`, so real regions start at 1. Keeps per-class region index lists.
 4. `incidencemap.rs` — adjacency between regions (the graph edges).
-4b. `wiregroup.rs` — v2 wire crossings: union-find groups of wire regions linked in a straight line through an isolated input region (no adjacent output/logic), up to `MAX_CROSSING_SPAN` (255) input pixels. Any colors link. Regions are unchanged; `ResoCircuit` ORs `wire_state` over each group (at init and end of each `iterate()`).
+4b. `wiregroup.rs` — wire crossings (new in 0.1.0): union-find groups of wire regions linked in a straight line through an isolated input region (no adjacent output/logic), up to `MAX_CROSSING_SPAN` (255) input pixels. Any colors link. Regions are unchanged; `ResoCircuit` ORs `wire_state` over each group (at init and end of each `iterate()`).
 5. `resocircuit.rs` — `ResoCircuit` (built via `From<ReselBoard>`; owns `rb`, `rm`, `im`, `wg`), `iterate()` runs one step, `update_pixels()`/`get_image()` render state back to an image. The board is a 2D torus (edges wrap).
 6. `animate.rs` — `GifRecorder` (streams frames, exact palette, `scale` nearest-neighbor upscale, infinite loop) and `simulate_to_gif()`.
 7. `reso-cli/src/main.rs` — clap CLI; loops `iterate()` `numiter` times and saves each frame as `<output><zero-padded step>.png` and/or into `--gif <file>` (frame 0 = input image; `--gif-delay` ms, `--gif-scale`).
@@ -46,6 +46,6 @@ Engine (`crates/reso/src`). Compilation pipeline, one module per stage, each dep
 
 Simulation step semantics (order matters): input nodes collect states of adjacent wires → AND/XOR logic nodes compute one bool from adjacent inputs → output nodes OR together all adjacent input and logic nodes → wires take values from adjacent outputs → each wire group takes the OR over its wires. Input/logic/output state is transient within a step; only wire state persists between steps.
 
-`TODOs.md` describes planned features; ARCHITECTURE.md "Wire crossings" documents the v2 crossing rules. Test boards can be built from ascii with `reselboard::ascii_to_reselboard` (pad with `.` — the torus wraps same-color wires at opposite edges into one region).
+`TODOs.md` describes planned features; ARCHITECTURE.md "Wire crossings" documents the crossing rules. Test boards can be built from ascii with `reselboard::ascii_to_reselboard` (pad with `.` — the torus wraps same-color wires at opposite edges into one region).
 
 Editor (`crates/reso-editor/src`): see ARCHITECTURE.md "Editor". The RGBA image is the document (off-palette pixels are decoration and must survive everything); wire state is written back into pixels with `sim::write_state`.

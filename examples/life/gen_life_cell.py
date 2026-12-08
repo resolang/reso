@@ -3,7 +3,7 @@
 Design
 ------
 Every signal is a horizontal wire "track". A gate reads/writes a track via a
-"tap": a vertical v2 wire crossing (column of isolated input pixels) from the
+"tap": a vertical wire crossing (column of isolated input pixels) from the
 track down to a one-pixel wire stub sitting on the gate. Taps cross the tracks
 below them (each track is bridged horizontally by the same crossing pixel).
 

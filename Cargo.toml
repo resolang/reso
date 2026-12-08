@@ -4,7 +4,7 @@ members  = ["crates/reso", "crates/reso-cli", "crates/reso-editor"]
 default-members = ["crates/reso", "crates/reso-cli"]
 
 [workspace.package]
-version       = "2.0.0"
+version       = "0.1.0"
 authors       = ["Lynn Pepin <reso@lynndotpy.xyz>"]
 edition       = "2021"
 license       = "MIT"
@@ -13,7 +13,7 @@ homepage      = "https://resolang.dev"
 rust-version  = "1.95"
 
 [workspace.dependencies]
-reso  = { path = "crates/reso", version = "2.0.0" }
+reso  = { path = "crates/reso", version = "0.1.0" }
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 
 # Enable a small amount of optimization in debug mode

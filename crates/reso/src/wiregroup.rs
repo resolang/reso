@@ -1,6 +1,6 @@
 //! wiregroup.rs: Group wire regions that are linked by wire crossings.
 //!
-//! New in v2. A wire can "cross" a gap through an isolated input region:
+//! New in v0.1.0. A wire can "cross" a gap through an isolated input region:
 //!
 //! ```text
 //!   O

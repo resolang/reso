@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod doc;
+pub mod gesture;
 pub mod history;
 pub mod io;
 pub mod player;

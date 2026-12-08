@@ -181,9 +181,10 @@ for (x,y) in (width, height):
 | ------ | ---- |
 | `doc.rs` | Pure pixel operations on the document (`RgbaImage`): pencil/line/rect/fill, torus shift, resize, copy/paste, wire recolor, PNG encode/decode. |
 | `history.rs` | Undo/redo as whole-image snapshots, capped by count and bytes. |
+| `gesture.rs` | Multi-finger taps on touch screens (two: undo, three: redo; optional). While a touch has two or more fingers, the canvas ignores the pointer, since browsers make the first finger a mouse. |
 | `sim.rs` | Compile the image with the engine, write wire state back into pixels, region/wire-group selection, stats. |
 | `io.rs` | Open/save: `rfd` dialogs natively, file picker + download on the web; `fetch_url` (ehttp; local paths too, natively) and `query_param`. |
-| `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), "web 2.0" visuals in a light and a dark `Palette` (`c()` is the current one; `sync` follows the context's theme each frame, which follows the OS unless overridden), top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px shadow), vector run icons. |
+| `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), "web 2.0" visuals in a light and a dark `Palette` (`c()` is the current one; `sync` follows the context's theme each frame, which follows the OS unless overridden), top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px shadow), vector icons (run controls, tools, undo/redo), and touch sizing (`touch`: a coarse pointer or a touch seen; taller side-panel buttons). |
 | `player.rs` | The player: loads `src` (URL query on the web, argument natively; else the bundled demo), fits the board, play/step/reset/speed. Options: `src`, `autoplay`, `speed`, `controls`, `theme`. |
 | `app.rs` | The UI: panels, canvas, tools, shortcuts, run loop, autosave. `EditorApp::show` is one frame; tests drive it headlessly with synthetic input. |
 

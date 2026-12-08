@@ -125,9 +125,48 @@ pub fn c() -> &'static Palette {
   if DARK_MODE.load(Ordering::Relaxed) { &DARK } else { &LIGHT }
 }
 
-/// Follow the context's theme (light or dark). Call at the start of each frame.
+/// Follow the context's theme (light or dark), and notice touch screens. Call at the start of each frame.
 pub fn sync(ctx: &egui::Context) {
   DARK_MODE.store(ctx.theme() == egui::Theme::Dark, Ordering::Relaxed);
+  if !touch(ctx) && (coarse_pointer() || ctx.input(|i| i.has_touch_screen())) {
+    set_touch(ctx, true);
+  }
+}
+
+fn touch_id() -> egui::Id {
+  egui::Id::unique("reso-touch")
+}
+
+/// Whether to size controls for fingers: the browser says the main pointer is
+/// coarse (phones, tablets; iPads say so even though Safari claims to be a Mac),
+/// or a touch has been seen. Kept in the context, so it holds for one window.
+pub fn touch(ctx: &egui::Context) -> bool {
+  ctx.data(|d| d.get_temp(touch_id())).unwrap_or(false)
+}
+
+/// Turn touch sizing on or off.
+pub fn set_touch(ctx: &egui::Context, on: bool) {
+  ctx.data_mut(|d| d.insert_temp(touch_id(), on));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn coarse_pointer() -> bool {
+  static COARSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+  *COARSE.get_or_init(|| {
+    web_sys::window()
+      .and_then(|w| w.match_media("(pointer: coarse)").ok().flatten())
+      .is_some_and(|m| m.matches())
+  })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn coarse_pointer() -> bool {
+  false
+}
+
+/// Height of the side panel's buttons: taller on touch screens.
+pub fn row_h(ui: &egui::Ui) -> f32 {
+  if touch(ui.ctx()) { 36.0 } else { 26.0 }
 }
 
 /// A theme preference from a word: "light", "dark", or anything else for the system's.
@@ -262,8 +301,8 @@ pub fn heading(ui: &mut egui::Ui, text: &str) {
   engraved(ui.painter(), rect.left_bottom() - Vec2::new(0.0, 3.0), Align2::LEFT_BOTTOM, &spaced, font, c().TEXT_WEAK);
 }
 
-/// Small vector icons for the run controls (the bundled fonts have no symbols).
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Small vector icons for buttons (the bundled fonts have no symbols).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
   None,
   Play,
@@ -271,30 +310,126 @@ pub enum Icon {
   Step,
   Reset,
   Back,
+  // Tools (about 14px square)
+  Cursor,
+  Select,
+  Pencil,
+  Eyedropper,
+  Line,
+  Fill,
+  Rect,
+  Undo,
+  Redo,
+  /// Chevrons: collapse (pointing left) and expand (right) the side panel
+  Collapse,
+  Expand,
 }
 
 const ICON_W: f32 = 12.0;
 
 fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32) {
-  let h = 5.0; // half height
-  let tri = |x0: f32, x1: f32| {
-    Shape::convex_polygon(
-      vec![Pos2::new(center.x + x0, center.y - h), Pos2::new(center.x + x1, center.y), Pos2::new(center.x + x0, center.y + h)],
-      color,
-      Stroke::NONE,
-    )
+  for s in icon_shapes(icon, center, color) {
+    painter.add(s);
+  }
+}
+
+/// Paint an icon embossed like button text: with a light shadow below, or,
+/// on a selected (accent) button, white with a dark shadow above.
+fn paint_icon_embossed(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32, selected: bool, enabled: bool) {
+  if selected {
+    paint_icon(painter, icon, center - Vec2::new(0.0, 1.0), c().ENGRAVE_DARK);
+    paint_icon(painter, icon, center, Color32::WHITE);
+  } else {
+    paint_icon(painter, icon, center + Vec2::new(0.0, c().ENGRAVE_DY), c().ENGRAVE_LIGHT);
+    paint_icon(painter, icon, center, if enabled { color } else { c().TEXT_DISABLED });
+  }
+}
+
+fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
+  let at = |x: f32, y: f32| center + Vec2::new(x, y);
+  let poly = |pts: &[(f32, f32)]| Shape::convex_polygon(pts.iter().map(|&(x, y)| at(x, y)).collect(), color, Stroke::NONE);
+  let stroke = |w: f32| Stroke::new(w, color);
+  // Tools drawn along the diagonal from bottom left (the tip) to top right:
+  // `t` along it, `s` across it
+  let diag = |t: f32, s: f32| {
+    let k = std::f32::consts::FRAC_1_SQRT_2;
+    (-6.0 + (t + s) * k, 6.0 + (-t + s) * k)
   };
-  let bar = |x: f32| Shape::rect_filled(Rect::from_min_size(Pos2::new(center.x + x, center.y - h), Vec2::new(3.0, 2.0 * h)), 0.5, color);
-  let shapes = match icon {
+  let band = |t0: f32, t1: f32, w0: f32, w1: f32| poly(&[diag(t0, -w0), diag(t1, -w1), diag(t1, w1), diag(t0, w0)]);
+  // A curved arrow, counterclockwise over the top (undo), or mirrored (redo)
+  let curl = |dir: f32| {
+    let (cx, cy, r) = (0.5, 2.5, 5.0);
+    let arc: Vec<Pos2> = (0..=12)
+      .map(|i| {
+        let a = (-175.0 + 205.0 * i as f32 / 12.0f32).to_radians();
+        at(dir * (cx + r * a.cos()), cy + r * a.sin())
+      })
+      .collect();
+    let x = dir * (cx - r);
+    vec![Shape::line(arc, stroke(2.0)), poly(&[(x - 3.2, 1.5), (x + 3.2, 1.5), (x, 6.0)])]
+  };
+  let tri = |x0: f32, x1: f32| poly(&[(x0, -5.0), (x1, 0.0), (x0, 5.0)]);
+  let bar = |x: f32| Shape::rect_filled(Rect::from_min_size(at(x, -5.0), Vec2::new(3.0, 10.0)), 0.5, color);
+  match icon {
     Icon::None => vec![],
     Icon::Play => vec![tri(-4.0, 5.0)],
     Icon::Pause => vec![bar(-4.5), bar(1.5)],
     Icon::Step => vec![tri(-5.0, 2.5), bar(2.5)],
     Icon::Reset => vec![bar(-5.5), tri(5.0, -2.5)],
     Icon::Back => vec![tri(1.5, -6.0), bar(2.5)],
-  };
-  for s in shapes {
-    painter.add(s);
+    // An arrow pointer: head and tail
+    Icon::Cursor => vec![
+      poly(&[(-4.5, -7.0), (-4.5, 4.0), (3.5, 1.5)]),
+      poly(&[(-1.6, 1.8), (0.6, 0.9), (3.2, 6.4), (1.0, 7.3)]),
+    ],
+    // Marching ants
+    Icon::Select => {
+      let r = Rect::from_center_size(center, Vec2::new(13.0, 11.0));
+      let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+      Shape::dashed_line(&pts, stroke(1.6), 2.5, 1.8)
+    }
+    // Tip, body, eraser
+    Icon::Pencil => vec![band(0.0, 4.2, 0.3, 2.6), band(5.0, 12.5, 2.6, 2.6), band(13.5, 15.5, 2.6, 2.6)],
+    // Tube, collar, bulb
+    Icon::Eyedropper => {
+      let (bx, by) = diag(13.2, 0.0);
+      vec![
+        band(0.0, 9.0, 0.6, 1.4),
+        band(8.6, 10.4, 3.2, 3.2),
+        Shape::circle_filled(at(bx, by), 3.0, color),
+      ]
+    }
+    Icon::Line => vec![
+      Shape::line_segment([at(-5.0, 5.0), at(5.0, -5.0)], stroke(2.0)),
+      Shape::circle_filled(at(-5.0, 5.0), 2.2, color),
+      Shape::circle_filled(at(5.0, -5.0), 2.2, color),
+    ],
+    // A tipped bucket, with paint pooled inside and a drop falling off its lip
+    Icon::Fill => {
+      let (l, t, r, b) = ((-7.0, 0.5), (-1.5, -5.0), (4.0, 0.5), (-1.5, 6.0));
+      let pts: Vec<Pos2> = [l, t, r, b, l].iter().map(|&(x, y)| at(x, y)).collect();
+      vec![
+        Shape::line(pts, stroke(1.6)),
+        poly(&[l, r, b]),
+        poly(&[(5.3, 1.6), (3.7, 4.6), (6.9, 4.6)]),
+        Shape::circle_filled(at(5.3, 5.0), 1.6, color),
+      ]
+    }
+    Icon::Rect => vec![Shape::rect_stroke(
+      Rect::from_center_size(center, Vec2::new(12.0, 10.0)),
+      0.5,
+      stroke(2.0),
+      egui::StrokeKind::Middle,
+    )],
+    Icon::Collapse | Icon::Expand => {
+      let d = if icon == Icon::Collapse { 1.0 } else { -1.0 };
+      [-3.5, 2.0]
+        .iter()
+        .map(|&x| Shape::line(vec![at(d * (x + 3.0), -5.0), at(d * x, 0.0), at(d * (x + 3.0), 5.0)], stroke(2.0)))
+        .collect()
+    }
+    Icon::Undo => curl(1.0),
+    Icon::Redo => curl(-1.0),
   }
 }
 
@@ -322,45 +457,65 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, enabled
     paint_button(ui.painter(), rect, text_rect, text, font, selected, enabled, resp.hovered(), down);
     if icon != Icon::None {
       let center = Pos2::new(rect.left() + 11.0 + ICON_W / 2.0, rect.center().y + if down { 1.0 } else { 0.0 });
-      let color = if selected { Color32::WHITE } else if enabled { c().ICON } else { c().TEXT_DISABLED };
-      if !selected {
-        paint_icon(ui.painter(), icon, center + Vec2::new(0.0, c().ENGRAVE_DY), c().ENGRAVE_LIGHT);
-      }
-      paint_icon(ui.painter(), icon, center, color);
+      paint_icon_embossed(ui.painter(), icon, center, c().ICON, selected, enabled);
     }
   }
   resp
 }
 
-/// Like `button`, but fills the given width (for tool grids), with an optional
-/// subtle keyboard-shortcut hint in the right corner.
-pub fn button_wide(ui: &mut egui::Ui, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
-  wide_button(ui, None, text, hint, width, selected)
+/// Like `button`, but fills the given width (for tool grids), with an icon on
+/// the left and an optional subtle keyboard-shortcut hint in the right corner.
+pub fn button_wide(ui: &mut egui::Ui, icon: Icon, text: &str, hint: Option<&str>, width: f32, selected: bool, enabled: bool) -> Response {
+  wide_button(ui, Lead::Icon(icon), (text, text), hint, width, selected, enabled)
+}
+
+/// A square button with only an icon (the collapsed side panel). Give it a hover text.
+pub fn icon_button(ui: &mut egui::Ui, icon: Icon, label: &str, width: f32, selected: bool, enabled: bool) -> Response {
+  wide_button(ui, Lead::Icon(icon), ("", label), None, width, selected, enabled)
+}
+
+/// A button with only a color swatch (the collapsed palette).
+pub fn swatch_only(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool) -> Response {
+  wide_button(ui, Lead::Swatch(swatch), ("", label), None, width, selected, true)
 }
 
 /// Like `button_wide`, with a color swatch on the left (for the palette).
 pub fn swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
-  wide_button(ui, Some(swatch), text, hint, width, selected)
+  wide_button(ui, Lead::Swatch(swatch), (text, text), hint, width, selected, true)
 }
 
-fn wide_button(ui: &mut egui::Ui, swatch: Option<Color32>, text: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
+/// What a wide button shows left of its text.
+enum Lead {
+  Swatch(Color32),
+  Icon(Icon),
+}
+
+/// `(text, label)`: what it shows, and its name for screen readers.
+fn wide_button(ui: &mut egui::Ui, lead: Lead, (text, label): (&str, &str), hint: Option<&str>, width: f32, selected: bool, enabled: bool) -> Response {
   let font = FontId::new(14.0, FontFamily::Name(BOLD.into()));
-  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
-  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+  let sense = if enabled { Sense::click() } else { Sense::hover() };
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), sense);
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
   if ui.is_rect_visible(rect) {
     let down = resp.is_pointer_button_down_on();
     let nudge = Vec2::new(0.0, if down { 1.0 } else { 0.0 });
-    // With a swatch, center the text between the swatch and the hint
-    let text_rect = match swatch {
-      Some(_) => Rect::from_min_max(rect.min + Vec2::new(26.0, 0.0), rect.max - Vec2::new(if hint.is_some() { 14.0 } else { 4.0 }, 0.0)),
-      None => rect,
+    // Alone (no text), the swatch or icon is centered
+    let lead_center = if text.is_empty() { rect.center() } else { rect.left_center() + Vec2::new(15.0, 0.0) } + nudge;
+    // Center the text between the swatch or icon and the hint
+    let text_rect = match lead {
+      Lead::Icon(Icon::None) => rect,
+      _ => Rect::from_min_max(rect.min + Vec2::new(26.0, 0.0), rect.max - Vec2::new(if hint.is_some() { 14.0 } else { 4.0 }, 0.0)),
     };
-    paint_button(ui.painter(), rect, text_rect, text, font, selected, true, resp.hovered(), down);
-    if let Some(color) = swatch {
-      let sw = Rect::from_center_size(rect.left_center() + Vec2::new(15.0, 0.0) + nudge, Vec2::splat(13.0));
-      ui.painter().rect_filled(sw.translate(Vec2::new(0.0, c().ENGRAVE_DY)), 3.0, c().ENGRAVE_LIGHT);
-      ui.painter().rect_filled(sw, 3.0, color);
-      ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
+    paint_button(ui.painter(), rect, text_rect, text, font, selected, enabled, resp.hovered(), down);
+    match lead {
+      Lead::Swatch(color) => {
+        let sw = Rect::from_center_size(lead_center, Vec2::splat(13.0));
+        ui.painter().rect_filled(sw.translate(Vec2::new(0.0, c().ENGRAVE_DY)), 3.0, c().ENGRAVE_LIGHT);
+        ui.painter().rect_filled(sw, 3.0, color);
+        ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
+      }
+      // Muted, like the text, so a panel full of them stays calm
+      Lead::Icon(icon) => paint_icon_embossed(ui.painter(), icon, lead_center, c().TEXT_WEAK, selected, enabled),
     }
     if let Some(hint) = hint {
       let pos = rect.right_center() + Vec2::new(-8.0, 0.0) + nudge;
@@ -377,7 +532,7 @@ fn wide_button(ui: &mut egui::Ui, swatch: Option<Color32>, text: &str, hint: Opt
 
 /// Small engraved text in a fixed-size cell (row labels in grids).
 pub fn cell_label(ui: &mut egui::Ui, text: &str, width: f32) {
-  let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
+  let (rect, _) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::hover());
   let font = FontId::new(13.0, FontFamily::Name(BOLD.into()));
   engraved(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, text, font, c().TEXT_WEAK);
 }

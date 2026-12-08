@@ -1,11 +1,12 @@
 //! app.rs: The Reso editor UI (egui/eframe).
 
 use base64::Engine as _;
-use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
+use eframe::egui::{self, Color32, Key, Margin, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
 use image::{Rgba, RgbaImage};
 use reso::{Resel, ResoCircuit};
 
 use crate::doc::{self, Px, WireColor, EMPTY};
+use crate::gesture;
 use crate::history::History;
 use crate::io::{self, Inbox};
 use crate::sim::{self, Selection, Stats};
@@ -48,6 +49,18 @@ impl Tool {
       Tool::Line => "Line",
       Tool::Fill => "Fill",
       Tool::Rect => "Rect",
+    }
+  }
+
+  fn icon(self) -> Icon {
+    match self {
+      Tool::Cursor => Icon::Cursor,
+      Tool::Select => Icon::Select,
+      Tool::Pencil => Icon::Pencil,
+      Tool::Eyedropper => Icon::Eyedropper,
+      Tool::Line => Icon::Line,
+      Tool::Fill => Icon::Fill,
+      Tool::Rect => Icon::Rect,
     }
   }
 
@@ -132,6 +145,11 @@ pub struct EditorApp {
   fit_pending: bool,
   show_grid: bool,
   show_wrap: bool,
+  /// Side panel collapsed to a thin column of icon and swatch buttons
+  side_collapsed: bool,
+  /// Touch screens: two-finger tap undoes, three-finger tap redoes
+  finger_taps: bool,
+  taps: gesture::Taps,
   texture: Option<TextureHandle>,
   tex_gen: u64,
   sel_texture: Option<TextureHandle>,
@@ -262,6 +280,9 @@ impl EditorApp {
       fit_pending: true,
       show_grid: true,
       show_wrap: false,
+      side_collapsed: false,
+      finger_taps: true,
+      taps: gesture::Taps::default(),
       texture: None,
       tex_gen: 0,
       sel_texture: None,
@@ -335,6 +356,8 @@ impl EditorApp {
         Some(("speed", v)) => self.speed = v.parse().unwrap_or(self.speed).clamp(0.5, 1000.0),
         Some(("grid", v)) => self.show_grid = v == "1",
         Some(("wrap", v)) => self.show_wrap = v == "1",
+        Some(("side", v)) => self.side_collapsed = v == "thin",
+        Some(("taps", v)) => self.finger_taps = v == "1",
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         _ => {}
@@ -344,13 +367,15 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={};side={};taps={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
       self.show_wrap as u8,
       theme::preference_name(self.theme_pref),
-      self.brush
+      self.brush,
+      if self.side_collapsed { "thin" } else { "full" },
+      self.finger_taps as u8
     )
   }
 
@@ -691,6 +716,29 @@ impl EditorApp {
 
   // ---------------------------------------------------------------- input
 
+  /// Two-finger tap: undo; three-finger tap: redo (touch screens, if enabled).
+  fn handle_finger_taps(&mut self, ctx: &egui::Context) {
+    let tap = ctx.input(|i| self.taps.update(&i.events, i.time));
+    if !(self.finger_taps && theme::touch(ctx)) {
+      return;
+    }
+    match tap {
+      Some(2) => self.undo(),
+      Some(3) => self.redo(),
+      _ => {}
+    }
+  }
+
+  /// Drop a drag in progress, and the pencil's marks from it.
+  fn cancel_drag(&mut self) {
+    if let Some(before) = self.drag.take().and_then(|d| d.before) {
+      if before != self.img {
+        self.img = before;
+        self.after_edit();
+      }
+    }
+  }
+
   fn handle_shortcuts(&mut self, ctx: &egui::Context) {
     if ctx.egui_wants_keyboard_input() {
       return;
@@ -912,6 +960,10 @@ impl EditorApp {
         }
         ui.checkbox(&mut self.show_grid, "Pixel grid");
         ui.checkbox(&mut self.show_wrap, "Show wrap-around (torus)");
+        ui.checkbox(&mut self.side_collapsed, "Thin side panel (icons only)");
+        if theme::touch(ui.ctx()) {
+          ui.checkbox(&mut self.finger_taps, "Two-finger tap: undo, three: redo");
+        }
         ui.separator();
         let before = self.theme_pref;
         ui.radio_value(&mut self.theme_pref, egui::ThemePreference::System, "Theme: follow system");
@@ -981,12 +1033,62 @@ impl EditorApp {
     });
   }
 
+  /// Undo and redo, pinned to the bottom of the side panel.
+  fn history_buttons(&mut self, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    if self.side_collapsed {
+      let w = ui.available_width();
+      ui.spacing_mut().item_spacing.y = 6.0;
+      if theme::icon_button(ui, Icon::Undo, "Undo", w, false, self.history.can_undo())
+        .on_hover_text(format!("Undo ({})", shortcut(&ctx, "Z")))
+        .clicked()
+      {
+        self.undo();
+      }
+      if theme::icon_button(ui, Icon::Redo, "Redo", w, false, self.history.can_redo())
+        .on_hover_text(format!("Redo ({})", shortcut(&ctx, "Shift+Z")))
+        .clicked()
+      {
+        self.redo();
+      }
+      return;
+    }
+    let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+    ui.horizontal(|ui| {
+      if theme::button_wide(ui, Icon::Undo, "Undo", None, w, false, self.history.can_undo())
+        .on_hover_text(format!("Undo ({})", shortcut(&ctx, "Z")))
+        .clicked()
+      {
+        self.undo();
+      }
+      if theme::button_wide(ui, Icon::Redo, "Redo", None, w, false, self.history.can_redo())
+        .on_hover_text(format!("Redo ({})", shortcut(&ctx, "Shift+Z")))
+        .clicked()
+      {
+        self.redo();
+      }
+    });
+  }
+
   fn side_panel(&mut self, ui: &mut egui::Ui) {
-    theme::heading(ui, "Tools");
+    if self.side_collapsed {
+      return self.side_panel_thin(ui);
+    }
+    ui.horizontal(|ui| {
+      theme::heading_compact(ui, "Tools");
+      ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
+        if theme::icon_button(ui, Icon::Collapse, "Thin side panel", 30.0, false, true)
+          .on_hover_text("Collapse to icons only")
+          .clicked()
+        {
+          self.side_collapsed = true;
+        }
+      });
+    });
     let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::button_wide(ui, tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool)
+        let r = theme::button_wide(ui, tool.icon(), tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool, true)
           .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()).trim_start());
         if r.clicked() {
           self.tool = tool;
@@ -1063,21 +1165,76 @@ impl EditorApp {
     }
   }
 
-  /// Palette buttons, grouped: wires by color (off, on), then nodes, then other colors.
-  fn palette(&mut self, ui: &mut egui::Ui) {
-    // An off-palette primary (e.g. from the eyedropper) becomes "other"
+  /// The collapsed side panel: one column of tool icons and palette swatches.
+  fn side_panel_thin(&mut self, ui: &mut egui::Ui) {
+    let w = ui.available_width();
+    ui.spacing_mut().item_spacing.y = 6.0;
+    if theme::icon_button(ui, Icon::Expand, "Full side panel", w, false, true).on_hover_text("Expand the side panel").clicked() {
+      self.side_collapsed = false;
+    }
+    ui.separator();
+    for tool in Tool::ALL {
+      let r = theme::icon_button(ui, tool.icon(), tool.label(), w, self.tool == tool, true)
+        .on_hover_text(format!("{}  ({})\n{}", tool.label(), key_name(tool.key()), tool.help()).trim_end());
+      if r.clicked() {
+        self.tool = tool;
+        self.pasting = false;
+      }
+    }
+    ui.separator();
+    // Primary over secondary; click either to swap
+    ui.vertical_centered(|ui| {
+      let swap = color_chip(ui, self.primary, 26.0).on_hover_text(format!("Primary: {}\nClick to swap (X)", px_name(self.primary)));
+      let swap2 = color_chip(ui, self.secondary, 18.0).on_hover_text(format!("Secondary: {}\nClick to swap (X)", px_name(self.secondary)));
+      if swap.clicked() || swap2.clicked() {
+        std::mem::swap(&mut self.primary, &mut self.secondary);
+      }
+    });
+    ui.separator();
+    self.adopt_custom();
+    for color in WireColor::ALL {
+      for on in [false, true] {
+        let resel = color.resel(on);
+        self.pick(ui, doc::px_of(resel), "", palette_key(resel), w);
+      }
+    }
+    ui.separator();
+    for resel in [Resel::AND, Resel::XOR, Resel::Input, Resel::Output] {
+      self.pick(ui, doc::px_of(resel), "", palette_key(resel), w);
+    }
+    self.pick(ui, EMPTY, "", None, w);
+    self.pick_other(ui, w);
+  }
+
+  /// An off-palette primary (e.g. from the eyedropper) becomes "other".
+  fn adopt_custom(&mut self) {
     if doc::resel_of(self.primary) == Resel::Empty && self.primary != EMPTY {
       self.custom = self.primary;
     }
+  }
+
+  /// The "other" palette button: any color off the palette (decoration). Click to pick it and edit it.
+  fn pick_other(&mut self, ui: &mut egui::Ui, width: f32) {
+    let custom = self.custom;
+    let r = self.pick(ui, custom, "other", None, width);
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+      let mut c = color32(self.custom);
+      if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::OnlyBlend) {
+        self.custom = Rgba(c.to_srgba_unmultiplied());
+        self.primary = self.custom;
+      }
+    });
+  }
+
+  /// Palette buttons, grouped: wires by color (off, on), then nodes, then other colors.
+  fn palette(&mut self, ui: &mut egui::Ui) {
+    self.adopt_custom();
     let gap = ui.spacing().item_spacing.x;
     let full = ui.available_width();
     let half = (full - gap) / 2.0;
     let label_w = 58.0;
     let wire_w = (full - label_w - 2.0 * gap) / 2.0;
-    let key_of = |resel: Resel| {
-      let i = reso::resel::PALETTE_RESEL.iter().position(|&r| r == resel)?;
-      (i < 10).then(|| ((i + 1) % 10).to_string())
-    };
+    let key_of = palette_key;
     theme::heading_compact(ui, "Wires");
     egui::Grid::new("palette-wires").num_columns(3).spacing([gap, 6.0]).show(ui, |ui| {
       for color in WireColor::ALL {
@@ -1098,24 +1255,22 @@ impl EditorApp {
         ui.end_row();
       }
       self.pick(ui, EMPTY, "Empty", None, half);
-      // Any color off the palette: decoration. Click to pick it and edit it.
-      let custom = self.custom;
-      let r = self.pick(ui, custom, "other", None, half);
-      egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        let mut c = color32(self.custom);
-        if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::OnlyBlend) {
-          self.custom = Rgba(c.to_srgba_unmultiplied());
-          self.primary = self.custom;
-        }
-      });
+      self.pick_other(ui, half);
       ui.end_row();
     });
   }
 
   /// One palette button: left click sets the primary color, right click the secondary.
+  /// A palette button. In the thin side panel, only its swatch shows.
   fn pick(&mut self, ui: &mut egui::Ui, px: Px, text: &str, hint: Option<String>, width: f32) -> egui::Response {
-    let r = theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, self.primary == px)
-      .on_hover_text(format!("{}\nLeft click: primary, right click: secondary", px_name(px)));
+    let selected = self.primary == px;
+    let key = hint.as_deref().map(|k| format!("  ({k})")).unwrap_or_default();
+    let r = if self.side_collapsed {
+      theme::swatch_only(ui, color32(px), &px_name(px), width, selected)
+    } else {
+      theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected)
+    }
+    .on_hover_text(format!("{}{key}\nLeft click: primary, right click: secondary", px_name(px)));
     if r.clicked() {
       self.primary = px;
     }
@@ -1456,6 +1611,12 @@ impl EditorApp {
   }
 
   fn canvas_input(&mut self, ui: &egui::Ui, resp: &egui::Response, to_px: impl Fn(Pos2) -> (i64, i64)) {
+    // Two or more fingers are a gesture (pinch, tap), not drawing: the browser
+    // makes the first finger a mouse, which would have started a stroke
+    if self.taps.multi() {
+      self.cancel_drag();
+      return;
+    }
     let pointer = ui.input(|i| i.pointer.clone());
     let Some(pos) = pointer.interact_pos() else { return };
     let p = to_px(pos);
@@ -1692,6 +1853,7 @@ impl EditorApp {
     theme::sync(&ctx);
     self.handle_dropped_files(&ctx);
     self.handle_shortcuts(&ctx);
+    self.handle_finger_taps(&ctx);
 
     egui::Panel::top("menu").frame(theme::bare_frame(8, 5)).show(ui, |ui| {
       let bg = Backdrop::begin(ui);
@@ -1705,9 +1867,14 @@ impl EditorApp {
       self.status_bar(ui);
       bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 4.0)), theme::c().STATUS, Some(Edge::Top));
     });
-    egui::Panel::left("side").resizable(false).exact_size(232.0).frame(theme::bare_frame(10, 8)).show(ui, |ui| {
+    let (side_w, side_mx) = if self.side_collapsed { (SIDE_THIN, 7) } else { (232.0, 10) };
+    egui::Panel::left("side").resizable(false).exact_size(side_w).frame(theme::bare_frame(side_mx, 8)).show(ui, |ui| {
       let bg = Backdrop::begin(ui);
-      let full = ui.max_rect().expand2(Vec2::new(10.0, 8.0));
+      let full = ui.max_rect().expand2(Vec2::new(side_mx as f32, 8.0));
+      egui::Panel::bottom("side-history")
+        .frame(egui::Frame::NONE.inner_margin(Margin { top: 8, ..Default::default() }))
+        .show_separator_line(false)
+        .show(ui, |ui| self.history_buttons(ui));
       egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
       bg.finish(full, theme::c().PANEL, Some(Edge::Right));
     });
@@ -1756,6 +1923,7 @@ const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
   ("Edit", &[
     ("Cmd+Z", "Undo"),
     ("Cmd+Shift+Z", "Redo"),
+    ("Two-, three-finger tap", "Undo, redo (touch screens; View menu)"),
     ("Cmd+C / X / V", "Copy, cut, paste"),
     ("Delete", "Clear the selection"),
     ("Cmd+A", "Select all"),
@@ -1798,6 +1966,15 @@ fn help_ui(ui: &mut egui::Ui) {
   });
   ui.add_space(8.0);
   ui.small(HELP_NOTES);
+}
+
+/// Width of the collapsed side panel.
+const SIDE_THIN: f32 = 50.0;
+
+/// The number key that picks a palette color, if any.
+fn palette_key(resel: Resel) -> Option<String> {
+  let i = reso::resel::PALETTE_RESEL.iter().position(|&r| r == resel)?;
+  (i < 10).then(|| ((i + 1) % 10).to_string())
 }
 
 fn key_name(key: Key) -> &'static str {
@@ -1927,6 +2104,99 @@ mod tests {
     fn px(&self, x: u32, y: u32) -> Px {
       *self.app.img.get_pixel(x, y)
     }
+  }
+
+  #[test]
+  fn undo_redo_buttons_in_side_panel() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    let before = h.state().img.clone();
+    let and = doc::px_of(Resel::AND);
+    assert!(h.state_mut().edit(|img| doc::put(img, 2, 2, and)));
+    h.run_steps(2);
+    h.get_by_label("Undo").click();
+    h.run_steps(2);
+    assert_eq!(h.state().img, before);
+    h.get_by_label("Redo").click();
+    h.run_steps(2);
+    assert_eq!(*h.state().img.get_pixel(2, 2), and);
+  }
+
+  #[test]
+  fn side_panel_collapses_to_icons() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    h.get_by_label("Thin side panel").click();
+    h.run_steps(2);
+    assert!(h.state().side_collapsed);
+    // Tools and colors still work, by icon and swatch
+    h.get_by_label("Fill").click();
+    h.run_steps(2);
+    assert_eq!(h.state().tool, Tool::Fill);
+    let xor = doc::px_of(Resel::XOR);
+    h.get_by_label(&px_name(xor)).click();
+    h.run_steps(2);
+    assert_eq!(h.state().primary, xor);
+    // The setting persists
+    let mut app = EditorApp::with_storage(None);
+    app.load_settings(&h.state().settings_string());
+    assert!(app.side_collapsed);
+    h.get_by_label("Full side panel").click();
+    h.run_steps(2);
+    assert!(!h.state().side_collapsed);
+  }
+
+  /// Fingers on the canvas, as eframe's web runner reports them: every touch
+  /// start presses the mouse button too, and the first finger is the mouse.
+  fn finger_tap(h: &mut Harness, at: &[Pos2]) {
+    let primary = at[0];
+    let press = Event::PointerButton { pos: primary, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE };
+    let release = Event::PointerButton { pos: primary, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE };
+    let touch = |i: usize, phase| Event::Touch {
+      device_id: egui::TouchDeviceId(0),
+      id: egui::TouchId(i as u64),
+      phase,
+      pos: at[i],
+      force: None,
+    };
+    h.frame(vec![Event::PointerMoved(primary)]);
+    for i in 0..at.len() {
+      h.frame(vec![press.clone(), touch(i, egui::TouchPhase::Start)]);
+    }
+    for i in 0..at.len() {
+      h.frame(vec![release.clone(), Event::PointerGone, touch(i, egui::TouchPhase::End)]);
+    }
+    h.frame(vec![]);
+  }
+
+  #[test]
+  fn finger_taps_undo_and_redo_without_drawing() {
+    let mut h = Harness::new();
+    h.app.tool = Tool::Pencil;
+    h.app.primary = doc::px_of(Resel::AND);
+    let (blank, other) = (h.px(2, 2), h.px(6, 6));
+    h.click(2, 2);
+    assert_eq!(h.px(2, 2), doc::px_of(Resel::AND));
+    let fingers = [h.at(6, 6), h.at(9, 6)];
+    finger_tap(&mut h, &fingers);
+    assert_eq!(h.px(2, 2), blank, "two fingers undo");
+    assert_eq!(h.px(6, 6), other, "and don't draw");
+    assert!(h.app.history.can_redo());
+    let three = [h.at(6, 6), h.at(9, 6), h.at(12, 6)];
+    finger_tap(&mut h, &three);
+    assert_eq!(h.px(2, 2), doc::px_of(Resel::AND), "three fingers redo");
+    assert_eq!(h.px(6, 6), other);
+    // Off: nothing happens (and still no drawing)
+    h.app.finger_taps = false;
+    finger_tap(&mut h, &fingers);
+    assert_eq!(h.px(2, 2), doc::px_of(Resel::AND));
+    assert_eq!(h.px(6, 6), other);
   }
 
   #[test]
@@ -2282,6 +2552,23 @@ mod tests {
     harness.state_mut().running = true;
     harness.run_steps(6);
     harness.render().expect("render").save(path.replace(".png", "-dark.png")).expect("save");
+    harness.state_mut().side_collapsed = true;
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-dark-thin.png")).expect("save");
+
+    // Touch sizing (as on an iPad), at 2x
+    let mut app = EditorApp::with_storage(None);
+    app.tool = Tool::Fill;
+    let mut touch = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1024.0, 768.0))
+      .with_pixels_per_point(2.0)
+      .with_context_setup(|ctx| theme::set_touch(ctx, true))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), app);
+    touch.run_steps(4);
+    touch.render().expect("render").save(path.replace(".png", "-touch.png")).expect("save");
+    touch.state_mut().side_collapsed = true;
+    touch.run_steps(3);
+    touch.render().expect("render").save(path.replace(".png", "-touch-thin.png")).expect("save");
   }
 
   /// Render the screenshots used by README.md and the book into book/src/images/:

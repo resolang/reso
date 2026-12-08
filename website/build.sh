@@ -9,8 +9,20 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-"$root/site"}
 case "$out" in /*) ;; *) out="$(pwd)/$out" ;; esac
 
-rm -rf "$out"
+# The folder is wiped before each build, so only ever wipe one this script made:
+# it must be missing, empty, or hold the marker file written below.
+marker=.reso-website-build
+if [ -e "$out" ] || [ -L "$out" ]; then
+  if [ ! -d "$out" ] || [ -L "$out" ]; then
+    echo "build.sh: $out exists and is not a folder; not touching it" >&2; exit 1
+  fi
+  if [ -n "$(ls -A "$out")" ] && [ ! -f "$out/$marker" ]; then
+    echo "build.sh: $out is not empty and was not made by build.sh; not deleting it" >&2; exit 1
+  fi
+  rm -rf "$out"
+fi
 mkdir -p "$out/fonts" "$out/images" "$out/circuits"
+echo "Made by website/build.sh, which deletes this folder on the next build." > "$out/$marker"
 
 cp "$root/website/index.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"

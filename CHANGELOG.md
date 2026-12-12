@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.1 (unreleased)
+
+### Changed
+
+- A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.
+- Compiling is much faster on big boards where one wire touches many nodes (a 1024×1024 test board: 566 ms → 36 ms).
+
+### Fixed
+
+- The `reso` CLI prints a clear error and exits with status 1 when it can't open the input image or write a PNG frame or the GIF. Before, it panicked (a missing input file showed ``called `Option::unwrap()` on a `None` value``).
+
+### Internal
+
+- Removed stale comments and dead code in the engine; simplified `incidencemap.rs`.

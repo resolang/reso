@@ -25,7 +25,7 @@ cargo run -p reso-editor --release                 # editor, native
 (cd crates/reso-editor && trunk serve player.html --release --port 8081)  # player, web; /embed-example.html
 ```
 
-CLI flags are clap `--input`/`-i`, `--output`/`-o` (filename prefix; optional), `--numiter`/`-n`, `--verbose`/`-v`, `--gif`/`-g`, `--gif-delay`, `--gif-scale`. Long flags take two dashes: a single-dash `-input` does not parse (clap reads it as `-i nput`). Release is via `cargo-dist` on version tags (`.github/workflows/release.yml`). No lint config beyond default `cargo clippy`.
+CLI flags are clap `--input`/`-i`, `--output`/`-o` (filename prefix; optional), `--numiter`/`-n`, `--verbose`/`-v`, `--gif`/`-g`, `--gif-delay`, `--gif-scale`. Long flags take two dashes: a single-dash `-input` does not parse (clap reads it as `-i nput`). Release is via `cargo-dist` on version tags (`.github/workflows/release.yml`). No lint config beyond default `cargo clippy`; `cargo doc -p reso --no-deps` is warning-free (put lists like `[1,2]` and types like `Vec<Resel>` in backticks or ```` ```text ```` blocks in doc comments).
 
 Engine tests load fixture PNGs from `crates/reso/src/testing/` via paths relative to the crate root (`./src/testing/...`; cargo runs tests from the crate dir). The editor embeds some of them, and `reso_logo.png` from the repo root, with `include_bytes!`. Editor UI tests drive `EditorApp::show` headlessly (`app.rs` `tests` module). Contributing rules (CONTRIBUTING.md): commit messages use `<type>: <description>` conventional-commit style; tests are expected for changes.
 
@@ -48,4 +48,4 @@ Simulation step semantics (order matters): input nodes collect states of adjacen
 
 `TODOs.md` describes planned features; ARCHITECTURE.md "Wire crossings" documents the crossing rules. Test boards can be built from ascii with `reselboard::ascii_to_reselboard` (pad with `.` — the torus wraps same-color wires at opposite edges into one region).
 
-Editor (`crates/reso-editor/src`): see ARCHITECTURE.md "Editor". The RGBA image is the document (off-palette pixels are decoration and must survive everything); wire state is written back into pixels with `sim::write_state`.
+Editor (`crates/reso-editor/src`): see ARCHITECTURE.md "Editor". The RGBA image is the document (off-palette pixels are decoration and must survive everything); wire state is written back into pixels with `sim::write_state`. Interface text is being moved into Fluent (`src/i18n.rs`, `locales/en-US/editor.ftl`; plan in TODOs.md "Translations"): new UI text goes in the `.ftl` file, with a `#` comment for translators saying where it appears, and is looked up with `tr("id")` / `tr!("id", name = value)`. UI text must stay ASCII plus × – … (bundled fonts only; a test checks the code and `editor.ftl`).

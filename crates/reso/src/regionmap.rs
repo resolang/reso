@@ -1,4 +1,4 @@
-//! regionmap.rs -- Identify the contiguous regions in a ReselBoard Vec<Vec<Resel>.
+//! regionmap.rs -- Identify the contiguous regions in a ReselBoard `Vec<Vec<Resel>>`.
 //! 
 //! Exactly what it says on the tin, with two complications:
 //! 1. Resels have 4-neighborhood connectivity, except wires, which have 8.
@@ -16,7 +16,7 @@
 //! - add `width`, `height` to `RegionMap`? Or even a whole `ReselBoard`?
 //! - Ensure sorted ordering on all outputs?
 //! 
-//! - region mapper should probably return something like Result<Option<T>, E>
+//! - region mapper should probably return something like `Result<Option<T>, E>`
 //! - Consider: This implements connected component labeling. Publish a generic version?
 
 use crate::resel::{Resel};

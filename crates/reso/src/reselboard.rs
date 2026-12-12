@@ -1,6 +1,6 @@
 //! reselboard.rs: A grid of Resels
 //! 
-//! ReselBoard wraps a Grid<Resel> "board", optionally provides a "mirror"
+//! ReselBoard wraps a `Grid<Resel>` "board", optionally provides a "mirror"
 //! of the board (in the form of an image or text grid), and provides relevant
 //! operations to loading/reading a board from an image, text, or filename
 //! 
@@ -34,7 +34,7 @@ TODOs:
 use crate::resel::{Resel};
 use image::{DynamicImage, GenericImageView};
 
-/// Utility over Vec<Vec<Resel>>, i.e. grid of Resel
+/// Utility over `Vec<Vec<Resel>>`, i.e. grid of Resel
 #[derive(Clone, Debug)]
 pub struct ReselBoard {
   pub board: Vec<Vec<Resel>>,
@@ -80,7 +80,7 @@ pub fn load_image_from_filename_string(filename: String) -> Option<DynamicImage>
   image::open(filename).ok()
 }
 
-/// Instantiate Vec<Vec<Resel>> from &DynamicImage
+/// Instantiate `Vec<Vec<Resel>>` from `&DynamicImage`
 pub fn image_to_vecvecresel(img: &DynamicImage) -> Vec<Vec<Resel>> {
   let (width, height) = img.dimensions();
   let mut reselboard = vec![vec![Resel::Empty; height as usize]; width as usize];

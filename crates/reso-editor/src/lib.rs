@@ -5,6 +5,7 @@ pub mod app;
 pub mod doc;
 pub mod gesture;
 pub mod history;
+pub mod i18n;
 pub mod io;
 pub mod player;
 pub mod sim;

@@ -8,6 +8,8 @@ use reso::{Resel, ResoCircuit};
 use crate::doc::{self, Px, WireColor, EMPTY};
 use crate::gesture;
 use crate::history::History;
+use crate::i18n::tr;
+use crate::tr;
 use crate::io::{self, Inbox};
 use crate::sim::{self, Selection, Stats};
 use crate::theme::{self, Backdrop, Edge, Icon};
@@ -40,16 +42,16 @@ impl Tool {
   /// In the order of the tool grid, two per row
   const ALL: [Tool; 7] = [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect];
 
-  fn label(self) -> &'static str {
-    match self {
-      Tool::Cursor => "Cursor",
-      Tool::Select => "Select",
-      Tool::Pencil => "Pencil",
-      Tool::Eyedropper => "Pick",
-      Tool::Line => "Line",
-      Tool::Fill => "Fill",
-      Tool::Rect => "Rect",
-    }
+  fn label(self) -> String {
+    tr(match self {
+      Tool::Cursor => "tool-cursor",
+      Tool::Select => "tool-select",
+      Tool::Pencil => "tool-pencil",
+      Tool::Eyedropper => "tool-eyedropper",
+      Tool::Line => "tool-line",
+      Tool::Fill => "tool-fill",
+      Tool::Rect => "tool-rect",
+    })
   }
 
   fn icon(self) -> Icon {
@@ -77,16 +79,15 @@ impl Tool {
   }
 
   /// What the tool does, shown under the tools and on hover; empty for none
-  fn help(self) -> &'static str {
+  fn help(self) -> String {
     match self {
-      Tool::Cursor => "Click a region to select it (wires select their whole group). Drag the selection to move it, \
-wrapping around the torus; drag anywhere else to pan.",
-      Tool::Select => "Drag to select a rectangle. Move it with the Cursor; copy, cut and paste from the Edit menu.",
-      Tool::Pencil => "",
-      Tool::Eyedropper => "Click to pick a color. Left: primary, right: secondary.",
-      Tool::Line => "Drag a straight line.",
-      Tool::Fill => "Flood-fill the area of one exact color (doesn't wrap).",
-      Tool::Rect => "Drag a rectangle (outline, or filled with the option below).",
+      Tool::Cursor => tr("tool-cursor-help"),
+      Tool::Select => tr("tool-select-help"),
+      Tool::Pencil => String::new(),
+      Tool::Eyedropper => tr("tool-eyedropper-help"),
+      Tool::Line => tr("tool-line-help"),
+      Tool::Fill => tr("tool-fill-help"),
+      Tool::Rect => tr("tool-rect-help"),
     }
   }
 }
@@ -1088,7 +1089,7 @@ impl EditorApp {
     let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::button_wide(ui, tool.icon(), tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool, true)
+        let r = theme::button_wide(ui, tool.icon(), &tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool, true)
           .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()).trim_start());
         if r.clicked() {
           self.tool = tool;
@@ -1099,15 +1100,16 @@ impl EditorApp {
         }
       }
     });
-    if !self.tool.help().is_empty() {
-      ui.small(self.tool.help());
+    let help = self.tool.help();
+    if !help.is_empty() {
+      ui.small(help);
     }
     if self.tool == Tool::Rect {
-      ui.checkbox(&mut self.rect_filled, "Filled");
+      ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
     }
     if matches!(self.tool, Tool::Pencil | Tool::Line) {
-      ui.add(egui::Slider::new(&mut self.brush, 1..=doc::MAX_BRUSH).text("Brush").suffix(" px"))
-        .on_hover_text("Brush size ([ and ])");
+      ui.add(egui::Slider::new(&mut self.brush, 1..=doc::MAX_BRUSH).text(tr("brush")).suffix(format!(" {}", tr("unit-px"))))
+        .on_hover_text(tr("brush-hint"));
     }
 
     ui.separator();
@@ -1174,8 +1176,8 @@ impl EditorApp {
     }
     ui.separator();
     for tool in Tool::ALL {
-      let r = theme::icon_button(ui, tool.icon(), tool.label(), w, self.tool == tool, true)
-        .on_hover_text(format!("{}  ({})\n{}", tool.label(), key_name(tool.key()), tool.help()).trim_end());
+      let r = theme::icon_button(ui, tool.icon(), &tool.label(), w, self.tool == tool, true)
+        .on_hover_text(format!("{}\n{}", tr!("tool-tooltip", tool = tool.label(), key = key_name(tool.key())), tool.help()).trim_end());
       if r.clicked() {
         self.tool = tool;
         self.pasting = false;
@@ -2694,10 +2696,11 @@ mod tests {
       ("app.rs", include_str!("app.rs")),
       ("theme.rs", include_str!("theme.rs")),
       ("player.rs", include_str!("player.rs")),
+      ("en-US/editor.ftl", include_str!("../locales/en-US/editor.ftl")),
     ] {
       for (n, line) in src.lines().enumerate() {
         let code = line.trim_start();
-        if code.starts_with("//") || code.contains("ALLOWED") {
+        if code.starts_with("//") || code.starts_with('#') || code.contains("ALLOWED") {
           continue;
         }
         if let Some(ch) = code.chars().find(|c| !c.is_ascii() && !ALLOWED.contains(c)) {

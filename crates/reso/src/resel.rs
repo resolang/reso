@@ -2,8 +2,8 @@
 //! 
 //! A "resel" is a "reso pixel".
 //! 
-//! An image or text file is converted to a Vec<Vec<Resel>> as the first step
-//! of preprocessing. Regions of resels in the Vec<Vec<Resel>> form the
+//! An image or text file is converted to a `Vec<Vec<Resel>>` as the first step
+//! of preprocessing. Regions of resels in the `Vec<Vec<Resel>>` form the
 //! logical nodes which form Reso circuits.
 //! 
 //! A Resel can be converted to/from:

@@ -102,6 +102,14 @@ A new website for Reso, featuring a logo which can be directly edited, and examp
 - Examples to add: adders, calculators, CPUs. (Done: a hex counter on a seven-segment display, `examples/seven_segment/`.) Each is a `<figure>` in `.examples` (a grid) in `website/index.html`, with its circuit and GIF added to `website/build.sh`.
 
 
+## Translations (editor and player)
+
+The editor and player interface in other languages, especially Chinese. Interface text goes in Fluent files (`crates/reso-editor/locales/<lang>/*.ftl`; `en-US` is the source), looked up with `tr`/`tr!` (`src/i18n.rs`). The book is not part of this yet.
+
+1. **Set up Fluent.** Status: started on branch `i18n`. Done: `fluent-templates` loader (compiled in, works on web and `file://`), `en-US/editor.ftl` with translator comments, `tr`/`tr!`, tests (ids used in code exist in English; translations add no ids). The tools panel (tool names, help, brush, Filled) is moved over. Remaining: move every other UI string in `app.rs`, `player.rs` and `theme.rs` into `editor.ftl`; pick the language at startup (browser `navigator.languages` on the web, OS locale natively) with a language menu that is saved in settings.
+2. **A warning that translations are 100% LLM-translated**, shown in the interface whenever a language other than English is chosen.
+3. **Translations for major languages, especially Chinese.** Needs a bundled font with CJK glyphs (egui's fonts and Nunito have none; several MB, so maybe loaded only when the language is chosen) and a change to the ASCII-only glyph test in `app.rs`, which today also checks `en-US/editor.ftl`.
+
 ## v3
 
 v3 will extend Reso to 3D, with a voxel editor, with intricate 'Minecraft' scale editing as well as largescale voxel editing. Still to be planned.

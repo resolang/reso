@@ -83,7 +83,7 @@ impl Tool {
     match self {
       Tool::Cursor => tr("tool-cursor-help"),
       Tool::Select => tr("tool-select-help"),
-      Tool::Pencil => String::new(),
+      Tool::Pencil => tr("tool-pencil-help"),
       Tool::Eyedropper => tr("tool-eyedropper-help"),
       Tool::Line => tr("tool-line-help"),
       Tool::Fill => tr("tool-fill-help"),
@@ -220,7 +220,7 @@ impl EditorApp {
     }
     // A shared board in the link: `#png=...`, optionally with `&name=...`
     if let Some(value) = io::page_param("png") {
-      let name = io::page_param("name").filter(|n| !n.is_empty()).unwrap_or_else(|| "shared".to_string());
+      let name = io::page_param("name").filter(|n| !n.is_empty()).unwrap_or_else(|| tr("file-shared"));
       app.inbox.lock().unwrap().push((name, io::decode_share(&value)));
       io::clear_fragment();
     }
@@ -230,21 +230,21 @@ impl EditorApp {
   /// Put a link with the whole board in it on the clipboard (web only; small boards only).
   fn copy_share_link(&mut self, ctx: &egui::Context) {
     let Some(page) = io::page_url() else {
-      self.message = "Share links work in the browser version".to_string();
+      self.message = tr("msg-share-web-only");
       return;
     };
     self.message = match doc::encode_png(&self.img).map(|png| io::share_fragment(&png)) {
       Ok(Some(frag)) => {
         ctx.copy_text(format!("{page}#{frag}"));
-        "Copied a link to this board".to_string()
+        tr("msg-share-copied")
       }
-      Ok(None) => "This board is too big for a link: save the PNG and share that instead".to_string(),
-      Err(e) => format!("Could not make a link: {e}"),
+      Ok(None) => tr("msg-share-too-big"),
+      Err(e) => tr!("msg-share-failed", error = e),
     };
   }
 
   fn open_url(&mut self, url: &str, ctx: &egui::Context) {
-    self.message = format!("Opening {}…", io::name_from_url(url));
+    self.message = tr!("msg-opening", name = io::name_from_url(url));
     io::fetch_url(url, self.inbox.clone(), ctx.clone());
   }
 
@@ -338,7 +338,7 @@ impl EditorApp {
     match restored {
       Some(img) => {
         app.set_image(img);
-        app.message = format!("Restored autosaved {}", app.display_name());
+        app.message = tr!("msg-restored", name = app.display_name());
       }
       None => app.load_example(0),
     }
@@ -346,8 +346,8 @@ impl EditorApp {
     app
   }
 
-  fn display_name(&self) -> &str {
-    if self.name.is_empty() { "untitled" } else { &self.name }
+  fn display_name(&self) -> String {
+    if self.name.is_empty() { tr("file-untitled") } else { self.name.clone() }
   }
 
   fn load_settings(&mut self, s: &str) {
@@ -404,9 +404,9 @@ impl EditorApp {
       Ok(img) => {
         self.name = name.to_string();
         self.set_image(img);
-        self.message = format!("Opened example {name}");
+        self.message = tr!("msg-opened-example", name = name);
       }
-      Err(e) => self.message = format!("Could not open example {name}: {e}"),
+      Err(e) => self.message = tr!("msg-example-failed", name = name, error = e),
     }
   }
 
@@ -415,9 +415,9 @@ impl EditorApp {
       Ok(img) => {
         self.name = name.trim_end_matches(".png").to_string();
         self.set_image(img);
-        self.message = format!("Opened {name}");
+        self.message = tr!("msg-opened", name = name.as_str());
       }
-      Err(e) => self.message = format!("Could not open {name}: {e}"),
+      Err(e) => self.message = tr!("msg-open-failed", name = name.as_str(), error = e),
     }
   }
 
@@ -526,7 +526,7 @@ impl EditorApp {
     self.steps += done;
     if let Some(on) = tripped {
       self.running = false;
-      self.message = format!("Paused at step {}: a watched wire turned {}", self.steps, if on { "on" } else { "off" });
+      self.message = tr!("msg-watch-tripped", steps = self.steps, on = if on { "on" } else { "off" });
     }
     let Some(rc) = self.rc.as_mut() else { return };
     if sim::write_state(rc, &mut self.img) {
@@ -577,7 +577,7 @@ impl EditorApp {
     self.steps = steps;
     // Wire state lives in the pixels, so compiling the image restores the circuit
     self.compile();
-    self.message = format!("Back to step {steps}");
+    self.message = tr!("msg-back-to", steps = steps);
   }
 
   /// The wire group (index) under a pixel, in the compiled circuit
@@ -632,7 +632,7 @@ impl EditorApp {
     }
     self.steps = 0;
     self.compile();
-    self.message = "Reset to the start of the run".into();
+    self.message = tr("msg-reset");
   }
 
   fn run_frame(&mut self, now: f64) {
@@ -667,7 +667,7 @@ impl EditorApp {
       self.clipboard = Some(doc::copy_rect(&self.img, a, b));
       self.clip_texture = None;
       if let Some(c) = &self.clipboard {
-        self.message = format!("Copied {}x{}", c.width(), c.height());
+        self.message = tr!("msg-copied", w = c.width(), h = c.height());
       }
     }
   }
@@ -687,7 +687,7 @@ impl EditorApp {
     if self.clipboard.is_some() {
       self.pasting = true;
       self.tool = Tool::Select;
-      self.message = "Click to place. Esc or right-click to cancel.".into();
+      self.message = tr("msg-paste");
     }
   }
 
@@ -696,8 +696,8 @@ impl EditorApp {
   fn save_png(&mut self) {
     let name = format!("{}.png", self.display_name());
     self.message = match doc::encode_png(&self.img).and_then(|b| io::save_bytes(&name, &b, "png", "image/png")) {
-      Ok(where_) => format!("Saved: {where_}"),
-      Err(e) => format!("Not saved: {e}"),
+      Ok(where_) => tr!("msg-saved", place = where_),
+      Err(e) => tr!("msg-not-saved", error = e),
     };
   }
 
@@ -708,10 +708,10 @@ impl EditorApp {
     let name = format!("{}.gif", self.display_name());
     self.message = match reso::simulate_to_gif(&mut rc, steps, &mut bytes, opts) {
       Ok(()) => match io::save_bytes(&name, &bytes, "gif", "image/gif") {
-        Ok(where_) => format!("Exported {} frames: {where_}", steps + 1),
-        Err(e) => format!("GIF not saved: {e}"),
+        Ok(where_) => tr!("msg-gif-saved", frames = steps + 1, place = where_),
+        Err(e) => tr!("msg-gif-not-saved", error = e),
       },
-      Err(e) => format!("GIF export failed: {e}"),
+      Err(e) => tr!("msg-gif-failed", error = e.to_string()),
     };
   }
 
@@ -848,7 +848,7 @@ impl EditorApp {
       #[cfg(not(target_arch = "wasm32"))]
       match f.bytes() {
         Ok(bytes) => self.open_bytes(name, &bytes),
-        Err(e) => self.message = format!("Could not read {name}: {e}"),
+        Err(e) => self.message = tr!("msg-read-failed", name = name.as_str(), error = e.to_string()),
       }
       #[cfg(target_arch = "wasm32")]
       {
@@ -867,7 +867,7 @@ impl EditorApp {
     for (name, result) in opened {
       match result {
         Ok(bytes) => self.open_bytes(name, &bytes),
-        Err(e) => self.message = format!("Could not open {name}: {e}"),
+        Err(e) => self.message = tr!("msg-open-failed", name = name.as_str(), error = e),
       }
     }
   }
@@ -879,35 +879,35 @@ impl EditorApp {
       let (rect, _) = ui.allocate_exact_size(Vec2::new(54.0, 22.0), Sense::hover());
       let font = egui::FontId::new(19.0, egui::FontFamily::Name(theme::HEAVY.into()));
       theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, "Reso", font, theme::c().TEXT_WEAK);
-      ui.menu_button("File", |ui| {
-        if ui.button("New…").clicked() {
+      ui.menu_button(tr("menu-file"), |ui| {
+        if ui.button(tr("file-new")).clicked() {
           self.new_dialog = Some(self.img.dimensions());
         }
         let ctx = ui.ctx().clone();
         let sc = |k: &str| shortcut(&ctx, k);
-        if ui.add(egui::Button::new("Open PNG…").shortcut_text(sc("O"))).clicked() {
+        if ui.add(egui::Button::new(tr("file-open-png")).shortcut_text(sc("O"))).clicked() {
           io::open_png(self.inbox.clone(), ui.ctx().clone());
         }
-        if ui.button("Open URL…").clicked() {
+        if ui.button(tr("file-open-url")).clicked() {
           self.url_dialog = Some(String::new());
         }
-        if ui.add(egui::Button::new("Save PNG").shortcut_text(sc("S"))).clicked() {
+        if ui.add(egui::Button::new(tr("file-save-png")).shortcut_text(sc("S"))).clicked() {
           self.save_png();
         }
         let web = io::page_url().is_some();
         if ui
-          .add_enabled(web, egui::Button::new("Copy share link"))
-          .on_hover_text("A link with the board inside it, for small boards")
-          .on_disabled_hover_text("Only in the browser version")
+          .add_enabled(web, egui::Button::new(tr("file-share-link")))
+          .on_hover_text(tr("file-share-link-hint"))
+          .on_disabled_hover_text(tr("file-share-link-web-only"))
           .clicked()
         {
           self.copy_share_link(ui.ctx());
         }
-        if ui.button("Export GIF…").clicked() {
+        if ui.button(tr("file-export-gif")).clicked() {
           self.gif_dialog = Some(GifDialog { steps: 16, delay_ms: 100, scale: 8 });
         }
         ui.separator();
-        ui.menu_button("Examples", |ui| {
+        ui.menu_button(tr("file-examples"), |ui| {
           for (i, (name, _)) in EXAMPLES.iter().enumerate() {
             if ui.button(*name).clicked() {
               self.load_example(i);
@@ -915,66 +915,66 @@ impl EditorApp {
           }
         });
       });
-      ui.menu_button("Edit", |ui| {
+      ui.menu_button(tr("menu-edit"), |ui| {
         let ctx = ui.ctx().clone();
         let sc = |k: &str| shortcut(&ctx, k);
-        if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo").shortcut_text(sc("Z"))).clicked() {
+        if ui.add_enabled(self.history.can_undo(), egui::Button::new(tr("edit-undo")).shortcut_text(sc("Z"))).clicked() {
           self.undo();
         }
-        if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo").shortcut_text(sc("Shift+Z"))).clicked() {
+        if ui.add_enabled(self.history.can_redo(), egui::Button::new(tr("edit-redo")).shortcut_text(sc("Shift+Z"))).clicked() {
           self.redo();
         }
         ui.separator();
         let has_sel = self.sel_rect.is_some();
-        if ui.add_enabled(has_sel, egui::Button::new("Copy").shortcut_text(sc("C"))).clicked() {
+        if ui.add_enabled(has_sel, egui::Button::new(tr("edit-copy")).shortcut_text(sc("C"))).clicked() {
           self.copy();
         }
-        if ui.add_enabled(has_sel, egui::Button::new("Cut").shortcut_text(sc("X"))).clicked() {
+        if ui.add_enabled(has_sel, egui::Button::new(tr("edit-cut")).shortcut_text(sc("X"))).clicked() {
           self.cut();
         }
-        if ui.add_enabled(self.clipboard.is_some(), egui::Button::new("Paste").shortcut_text(sc("V"))).clicked() {
+        if ui.add_enabled(self.clipboard.is_some(), egui::Button::new(tr("edit-paste")).shortcut_text(sc("V"))).clicked() {
           self.start_paste();
         }
-        if ui.add_enabled(has_sel, egui::Button::new("Delete").shortcut_text("Del")).clicked() {
+        if ui.add_enabled(has_sel, egui::Button::new(tr("edit-delete")).shortcut_text("Del")).clicked() {
           self.delete_selection();
         }
-        if ui.add(egui::Button::new("Select all").shortcut_text(sc("A"))).clicked() {
+        if ui.add(egui::Button::new(tr("edit-select-all")).shortcut_text(sc("A"))).clicked() {
           let (w, h) = self.img.dimensions();
           self.tool = Tool::Select;
           self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
         }
       });
-      ui.menu_button("Board", |ui| {
-        if ui.button("Resize…").clicked() {
+      ui.menu_button(tr("menu-board"), |ui| {
+        if ui.button(tr("board-resize")).clicked() {
           self.resize_dialog = Some(self.img.dimensions());
         }
-        if ui.button("Tile…").on_hover_text("Repeat the board in a grid, e.g. to grow one cell into a field of them").clicked() {
+        if ui.button(tr("board-tile")).on_hover_text(tr("board-tile-hint")).clicked() {
           self.tile_dialog = Some((2, 2));
         }
       });
-      ui.menu_button("View", |ui| {
-        if ui.button("Fit to window").clicked() {
+      ui.menu_button(tr("menu-view"), |ui| {
+        if ui.button(tr("view-fit")).clicked() {
           self.fit_pending = true;
         }
-        if ui.button("Actual pixels ×1").clicked() {
+        if ui.button(tr("view-actual-pixels")).clicked() {
           self.zoom = 1.0;
         }
-        ui.checkbox(&mut self.show_grid, "Pixel grid");
-        ui.checkbox(&mut self.show_wrap, "Show wrap-around (torus)");
-        ui.checkbox(&mut self.side_collapsed, "Thin side panel (icons only)");
+        ui.checkbox(&mut self.show_grid, tr("view-grid"));
+        ui.checkbox(&mut self.show_wrap, tr("view-wrap"));
+        ui.checkbox(&mut self.side_collapsed, tr("view-thin-panel"));
         if theme::touch(ui.ctx()) {
-          ui.checkbox(&mut self.finger_taps, "Two-finger tap: undo, three: redo");
+          ui.checkbox(&mut self.finger_taps, tr("view-finger-taps"));
         }
         ui.separator();
         let before = self.theme_pref;
-        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::System, "Theme: follow system");
-        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Light, "Theme: light");
-        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Dark, "Theme: dark");
+        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::System, tr("view-theme-system"));
+        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Light, tr("view-theme-light"));
+        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Dark, tr("view-theme-dark"));
         if self.theme_pref != before {
           ui.ctx().set_theme(self.theme_pref);
         }
       });
-      if ui.button("Help").clicked() {
+      if ui.button(tr("menu-help")).clicked() {
         self.show_help = !self.show_help;
       }
     });
@@ -982,36 +982,36 @@ impl EditorApp {
 
   fn run_bar(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-      let (play, icon) = if self.running { ("Pause", Icon::Pause) } else { ("Play", Icon::Play) };
-      if theme::button(ui, icon, play, self.running, true).on_hover_text("Space").clicked() {
+      let (play, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
+      if theme::button(ui, icon, &play, self.running, true).on_hover_text("Space").clicked() {
         self.toggle_run();
       }
-      if theme::button(ui, Icon::Back, "Back", false, self.can_step_back())
-        .on_hover_text("Step back (,)")
+      if theme::button(ui, Icon::Back, &tr("run-back"), false, self.can_step_back())
+        .on_hover_text(tr("run-back-hint"))
         .clicked()
       {
         self.step_back();
       }
-      if theme::button(ui, Icon::Step, "Step", false, true).on_hover_text(".").clicked() {
+      if theme::button(ui, Icon::Step, &tr("run-step"), false, true).on_hover_text(".").clicked() {
         self.running = false;
         self.step(1);
       }
-      if theme::button(ui, Icon::Reset, "Reset", false, self.run_start.is_some())
-        .on_hover_text("Back to the image as it was when the run started")
+      if theme::button(ui, Icon::Reset, &tr("run-reset"), false, self.run_start.is_some())
+        .on_hover_text(tr("run-reset-hint"))
         .clicked()
       {
         self.reset();
       }
       ui.separator();
-      let label = ui.label("Speed");
-      ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(" steps/s"))
+      let label = ui.label(tr("run-speed"));
+      ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(format!(" {}", tr("unit-steps-per-s"))))
         .labelled_by(label.id);
       ui.separator();
-      ui.checkbox(&mut self.live, "Live compile")
-        .on_hover_text("Recompile after every edit. When off, edits wait for Compile or Reset.");
+      ui.checkbox(&mut self.live, tr("run-live"))
+        .on_hover_text(tr("run-live-hint"));
       let stale = self.stale();
-      if theme::button(ui, Icon::None, if stale { "Compile*" } else { "Compile" }, false, stale)
-        .on_hover_text("Recompile the circuit from the image")
+      if theme::button(ui, Icon::None, &tr(if stale { "run-compile-stale" } else { "run-compile" }), false, stale)
+        .on_hover_text(tr("run-compile-hint"))
         .clicked()
       {
         self.compile();
@@ -1023,13 +1023,13 @@ impl EditorApp {
         let small = egui::FontId::new(11.0, egui::FontFamily::Name(theme::BOLD.into()));
         let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
         let rate = match self.measured_rate() {
-          Some(r) if r >= 10.0 => format!("{r:.0} steps/s"),
-          Some(r) => format!("{r:.1} steps/s"),
-          None => "paused".to_string(),
+          Some(r) if r >= 10.0 => tr!("run-rate", rate = format!("{r:.0}")),
+          Some(r) => tr!("run-rate", rate = format!("{r:.1}")),
+          None => tr("run-paused"),
         };
         let p = ui.painter();
         theme::engraved(p, rect.left_top(), egui::Align2::LEFT_TOP, &rate, small, theme::c().TEXT_WEAK);
-        theme::engraved(p, rect.left_bottom(), egui::Align2::LEFT_BOTTOM, &format!("step {}", self.steps), font, theme::c().TEXT_WEAK);
+        theme::engraved(p, rect.left_bottom(), egui::Align2::LEFT_BOTTOM, &tr!("run-step-count", steps = self.steps), font, theme::c().TEXT_WEAK);
       }
     });
   }
@@ -1040,14 +1040,14 @@ impl EditorApp {
     if self.side_collapsed {
       let w = ui.available_width();
       ui.spacing_mut().item_spacing.y = 6.0;
-      if theme::icon_button(ui, Icon::Undo, "Undo", w, false, self.history.can_undo())
-        .on_hover_text(format!("Undo ({})", shortcut(&ctx, "Z")))
+      if theme::icon_button(ui, Icon::Undo, &tr("edit-undo"), w, false, self.history.can_undo())
+        .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
         .clicked()
       {
         self.undo();
       }
-      if theme::icon_button(ui, Icon::Redo, "Redo", w, false, self.history.can_redo())
-        .on_hover_text(format!("Redo ({})", shortcut(&ctx, "Shift+Z")))
+      if theme::icon_button(ui, Icon::Redo, &tr("edit-redo"), w, false, self.history.can_redo())
+        .on_hover_text(tr!("edit-redo-hint", key = shortcut(&ctx, "Shift+Z")))
         .clicked()
       {
         self.redo();
@@ -1056,14 +1056,14 @@ impl EditorApp {
     }
     let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     ui.horizontal(|ui| {
-      if theme::button_wide(ui, Icon::Undo, "Undo", None, w, false, self.history.can_undo())
-        .on_hover_text(format!("Undo ({})", shortcut(&ctx, "Z")))
+      if theme::button_wide(ui, Icon::Undo, &tr("edit-undo"), None, w, false, self.history.can_undo())
+        .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
         .clicked()
       {
         self.undo();
       }
-      if theme::button_wide(ui, Icon::Redo, "Redo", None, w, false, self.history.can_redo())
-        .on_hover_text(format!("Redo ({})", shortcut(&ctx, "Shift+Z")))
+      if theme::button_wide(ui, Icon::Redo, &tr("edit-redo"), None, w, false, self.history.can_redo())
+        .on_hover_text(tr!("edit-redo-hint", key = shortcut(&ctx, "Shift+Z")))
         .clicked()
       {
         self.redo();
@@ -1076,10 +1076,10 @@ impl EditorApp {
       return self.side_panel_thin(ui);
     }
     ui.horizontal(|ui| {
-      theme::heading_compact(ui, "Tools");
+      theme::heading_compact(ui, &tr("heading-tools"));
       ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
-        if theme::icon_button(ui, Icon::Collapse, "Thin side panel", 30.0, false, true)
-          .on_hover_text("Collapse to icons only")
+        if theme::icon_button(ui, Icon::Collapse, &tr("panel-collapse"), 30.0, false, true)
+          .on_hover_text(tr("panel-collapse-hint"))
           .clicked()
         {
           self.side_collapsed = true;
@@ -1113,11 +1113,11 @@ impl EditorApp {
     }
 
     ui.separator();
-    theme::heading(ui, "Colors");
+    theme::heading(ui, &tr("heading-colors"));
     ui.horizontal(|ui| {
-      color_chip(ui, self.primary, 28.0).on_hover_text("Primary (left click)");
-      color_chip(ui, self.secondary, 20.0).on_hover_text("Secondary (right click)");
-      if ui.small_button("Swap").on_hover_text("Swap (X)").clicked() {
+      color_chip(ui, self.primary, 28.0).on_hover_text(tr("color-primary-hint"));
+      color_chip(ui, self.secondary, 20.0).on_hover_text(tr("color-secondary-hint"));
+      if ui.small_button(tr("color-swap")).on_hover_text(tr("color-swap-hint")).clicked() {
         std::mem::swap(&mut self.primary, &mut self.secondary);
       }
     });
@@ -1125,15 +1125,15 @@ impl EditorApp {
     self.palette(ui);
 
     ui.separator();
-    theme::heading(ui, "Selection");
+    theme::heading(ui, &tr("heading-selection"));
     if let Some(sel) = self.region_sel.clone() {
       ui.label(sel.describe());
-      ui.small(format!("{} adjacent region(s)", sel.adjacent));
+      ui.small(tr!("sel-adjacent", count = sel.adjacent));
       if let (Some(_), Some(anchor)) = (sel.group, self.region_anchor) {
         let watched = self.is_watched(anchor);
         if ui
-          .checkbox(&mut watched.clone(), "Watch: pause when it changes")
-          .on_hover_text("While running, pause as soon as this wire group turns on or off")
+          .checkbox(&mut watched.clone(), tr("sel-watch"))
+          .on_hover_text(tr("sel-watch-hint"))
           .clicked()
         {
           self.toggle_watch(anchor);
@@ -1141,7 +1141,7 @@ impl EditorApp {
       }
       if sel.group.is_some() {
         ui.horizontal(|ui| {
-          ui.label("Recolor group:");
+          ui.label(tr("sel-recolor"));
           for color in WireColor::ALL {
             let px = doc::px_of(color.resel(true));
             let resp = color_chip(ui, px, 18.0).on_hover_text(color.name());
@@ -1156,14 +1156,14 @@ impl EditorApp {
         });
       }
       if self.stale() {
-        ui.colored_label(theme::c().WARN, "Circuit is stale: compile to update.");
+        ui.colored_label(theme::c().WARN, tr("sel-stale"));
       }
     } else if let Some((a, b)) = self.sel_rect {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
       let (x, y) = doc::wrap_point(&self.img, (x0, y0));
-      ui.label(format!("Rectangle {}x{} at ({x}, {y})", x1 - x0 + 1, y1 - y0 + 1));
+      ui.label(tr!("sel-rect", w = x1 - x0 + 1, h = y1 - y0 + 1, x = x, y = y));
     } else {
-      ui.small("Nothing selected. Click a region with the Cursor (V) to inspect it.");
+      ui.small(tr("sel-none"));
     }
   }
 
@@ -1171,7 +1171,7 @@ impl EditorApp {
   fn side_panel_thin(&mut self, ui: &mut egui::Ui) {
     let w = ui.available_width();
     ui.spacing_mut().item_spacing.y = 6.0;
-    if theme::icon_button(ui, Icon::Expand, "Full side panel", w, false, true).on_hover_text("Expand the side panel").clicked() {
+    if theme::icon_button(ui, Icon::Expand, &tr("panel-expand"), w, false, true).on_hover_text(tr("panel-expand-hint")).clicked() {
       self.side_collapsed = false;
     }
     ui.separator();
@@ -1186,8 +1186,8 @@ impl EditorApp {
     ui.separator();
     // Primary over secondary; click either to swap
     ui.vertical_centered(|ui| {
-      let swap = color_chip(ui, self.primary, 26.0).on_hover_text(format!("Primary: {}\nClick to swap (X)", px_name(self.primary)));
-      let swap2 = color_chip(ui, self.secondary, 18.0).on_hover_text(format!("Secondary: {}\nClick to swap (X)", px_name(self.secondary)));
+      let swap = color_chip(ui, self.primary, 26.0).on_hover_text(tr!("color-primary-swap", color = px_name(self.primary)));
+      let swap2 = color_chip(ui, self.secondary, 18.0).on_hover_text(tr!("color-secondary-swap", color = px_name(self.secondary)));
       if swap.clicked() || swap2.clicked() {
         std::mem::swap(&mut self.primary, &mut self.secondary);
       }
@@ -1218,7 +1218,7 @@ impl EditorApp {
   /// The "other" palette button: any color off the palette (decoration). Click to pick it and edit it.
   fn pick_other(&mut self, ui: &mut egui::Ui, width: f32) {
     let custom = self.custom;
-    let r = self.pick(ui, custom, "other", None, width);
+    let r = self.pick(ui, custom, &tr("palette-other"), None, width);
     egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
       let mut c = color32(self.custom);
       if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::OnlyBlend) {
@@ -1237,26 +1237,26 @@ impl EditorApp {
     let label_w = 58.0;
     let wire_w = (full - label_w - 2.0 * gap) / 2.0;
     let key_of = palette_key;
-    theme::heading_compact(ui, "Wires");
+    theme::heading_compact(ui, &tr("heading-wires"));
     egui::Grid::new("palette-wires").num_columns(3).spacing([gap, 6.0]).show(ui, |ui| {
       for color in WireColor::ALL {
-        theme::cell_label(ui, capitalize(color.name()).as_str(), label_w);
+        theme::cell_label(ui, capitalize(&color.name()).as_str(), label_w);
         for on in [false, true] {
           let resel = color.resel(on);
-          self.pick(ui, doc::px_of(resel), if on { "on" } else { "off" }, key_of(resel), wire_w);
+          self.pick(ui, doc::px_of(resel), &tr(if on { "palette-on" } else { "palette-off" }), key_of(resel), wire_w);
         }
         ui.end_row();
       }
     });
-    theme::heading_compact(ui, "Nodes");
+    theme::heading_compact(ui, &tr("heading-nodes"));
     egui::Grid::new("palette-nodes").num_columns(2).spacing([gap, 6.0]).show(ui, |ui| {
-      for row in [[(Resel::AND, "AND"), (Resel::XOR, "XOR")], [(Resel::Input, "Input"), (Resel::Output, "Output")]] {
+      for row in [[(Resel::AND, "palette-and"), (Resel::XOR, "palette-xor")], [(Resel::Input, "palette-input"), (Resel::Output, "palette-output")]] {
         for (resel, text) in row {
-          self.pick(ui, doc::px_of(resel), text, key_of(resel), half);
+          self.pick(ui, doc::px_of(resel), &tr(text), key_of(resel), half);
         }
         ui.end_row();
       }
-      self.pick(ui, EMPTY, "Empty", None, half);
+      self.pick(ui, EMPTY, &tr("palette-empty"), None, half);
       self.pick_other(ui, half);
       ui.end_row();
     });
@@ -1272,7 +1272,7 @@ impl EditorApp {
     } else {
       theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected)
     }
-    .on_hover_text(format!("{}{key}\nLeft click: primary, right click: secondary", px_name(px)));
+    .on_hover_text(format!("{}{key}\n{}", px_name(px), tr("palette-hint")));
     if r.clicked() {
       self.primary = px;
     }
@@ -1285,32 +1285,32 @@ impl EditorApp {
   fn status_bar(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
       let s = self.stats;
-      ui.label(format!(
-        "{} {}x{}  |  wires {} ({} on) in {} groups, inputs {}, logic {}, outputs {}",
-        self.display_name(),
-        self.img.width(),
-        self.img.height(),
-        s.wires,
-        s.wires_on,
-        s.groups,
-        s.inputs,
-        s.logic,
-        s.outputs
+      ui.label(tr!(
+        "status-board",
+        name = self.display_name(),
+        w = self.img.width(),
+        h = self.img.height(),
+        wires = s.wires,
+        on = s.wires_on,
+        groups = s.groups,
+        inputs = s.inputs,
+        logic = s.logic,
+        outputs = s.outputs,
       ));
       if self.stale() {
-        ui.colored_label(theme::c().WARN, "(not compiled)");
+        ui.colored_label(theme::c().WARN, tr("status-not-compiled"));
       }
       if !self.watches.is_empty() {
         ui.separator();
-        ui.label(format!("watching {}", self.watches.len()));
-        if ui.small_button("Clear").on_hover_text("Stop watching all wires").clicked() {
+        ui.label(tr!("status-watching", count = self.watches.len()));
+        if ui.small_button(tr("status-clear")).on_hover_text(tr("status-clear-hint")).clicked() {
           self.watches.clear();
         }
       }
       ui.separator();
       if let Some((x, y)) = self.hover {
         if let Some(px) = self.img.get_pixel_checked(x as u32, y as u32) {
-          ui.label(format!("({x}, {y}) {}", px_name(*px)));
+          ui.label(tr!("status-hover", x = x, y = y, pixel = px_name(*px)));
         }
       }
       ui.separator();
@@ -1322,24 +1322,24 @@ impl EditorApp {
     if let Some((mut w, mut h)) = self.new_dialog {
       let mut open = true;
       let mut create = false;
-      egui::Window::new("New board").open(&mut open).collapsible(false).show(ctx, |ui| {
+      egui::Window::new(tr("dialog-new")).open(&mut open).collapsible(false).show(ctx, |ui| {
         size_fields(ui, &mut w, &mut h);
-        create = ui.button("Create").clicked();
+        create = ui.button(tr("dialog-create")).clicked();
       });
       self.new_dialog = if create || !open { None } else { Some((w, h)) };
       if create {
         self.name.clear();
         self.set_image(doc::blank(w, h));
-        self.message = format!("New {w}x{h} board");
+        self.message = tr!("msg-new-board", w = w, h = h);
       }
     }
     if let Some((mut w, mut h)) = self.resize_dialog {
       let mut open = true;
       let mut apply = false;
-      egui::Window::new("Resize board").open(&mut open).collapsible(false).show(ctx, |ui| {
+      egui::Window::new(tr("dialog-resize")).open(&mut open).collapsible(false).show(ctx, |ui| {
         size_fields(ui, &mut w, &mut h);
-        ui.small("Anchored at the top-left. New area is empty. Remember the board wraps around.");
-        apply = ui.button("Resize").clicked();
+        ui.small(tr("dialog-resize-note"));
+        apply = ui.button(tr("dialog-resize-apply")).clicked();
       });
       self.resize_dialog = if apply || !open { None } else { Some((w, h)) };
       if apply {
@@ -1351,36 +1351,36 @@ impl EditorApp {
       let mut open = true;
       let mut apply = false;
       let (w, h) = self.img.dimensions();
-      egui::Window::new("Tile board").open(&mut open).collapsible(false).show(ctx, |ui| {
+      egui::Window::new(tr("dialog-tile")).open(&mut open).collapsible(false).show(ctx, |ui| {
         egui::Grid::new("tile-fields").num_columns(2).show(ui, |ui| {
-          ui.label("Columns");
+          ui.label(tr("dialog-tile-columns"));
           stepper(ui, &mut nx, (doc::MAX_SIDE / w).max(1));
           ui.end_row();
-          ui.label("Rows");
+          ui.label(tr("dialog-tile-rows"));
           stepper(ui, &mut ny, (doc::MAX_SIDE / h).max(1));
           ui.end_row();
         });
-        ui.small(format!("The board becomes {}x{}: {nx}x{ny} copies of it.", w * nx, h * ny));
-        apply = ui.button("Tile").clicked();
+        ui.small(tr!("dialog-tile-note", w = w * nx, h = h * ny, nx = nx, ny = ny));
+        apply = ui.button(tr("dialog-tile-apply")).clicked();
       });
       self.tile_dialog = if apply || !open { None } else { Some((nx, ny)) };
       if apply {
         self.sel_rect = None;
         self.transform(|img| doc::tile(img, nx, ny));
         self.fit_pending = true;
-        self.message = format!("Tiled {nx}x{ny}");
+        self.message = tr!("msg-tiled", nx = nx, ny = ny);
       }
     }
     if let Some(mut d) = self.gif_dialog.take() {
       let mut open = true;
       let mut export = false;
       let max_scale = (doc::MAX_SIDE / self.img.width().max(self.img.height())).max(1);
-      egui::Window::new("Export GIF").open(&mut open).collapsible(false).show(ctx, |ui| {
-        ui.add(egui::Slider::new(&mut d.steps, 1..=512).text("steps"));
-        ui.add(egui::Slider::new(&mut d.delay_ms, 10..=2000).text("ms per frame"));
-        ui.add(egui::Slider::new(&mut d.scale, 1..=max_scale.min(64)).text("scale"));
-        ui.small("Simulates from the current image. Frame 0 is the image itself.");
-        export = ui.button("Export").clicked();
+      egui::Window::new(tr("dialog-gif")).open(&mut open).collapsible(false).show(ctx, |ui| {
+        ui.add(egui::Slider::new(&mut d.steps, 1..=512).text(tr("dialog-gif-steps")));
+        ui.add(egui::Slider::new(&mut d.delay_ms, 10..=2000).text(tr("dialog-gif-delay")));
+        ui.add(egui::Slider::new(&mut d.scale, 1..=max_scale.min(64)).text(tr("dialog-gif-scale")));
+        ui.small(tr("dialog-gif-note"));
+        export = ui.button(tr("dialog-gif-export")).clicked();
       });
       if export {
         self.export_gif(d.steps, d.delay_ms, d.scale);
@@ -1391,14 +1391,14 @@ impl EditorApp {
     if let Some(mut url) = self.url_dialog.take() {
       let mut open = true;
       let mut go = false;
-      egui::Window::new("Open from URL").open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
+      egui::Window::new(tr("dialog-url")).open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
         let r = ui.add(
           egui::TextEdit::singleline(&mut url).hint_text("https://example.com/circuit.png").desired_width(400.0),
         );
         r.request_focus();
         go = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        ui.small("In the browser, the server must allow cross-origin requests (CORS). Relative URLs work too.");
-        go |= ui.add_enabled(!url.trim().is_empty(), egui::Button::new("Open")).clicked();
+        ui.small(tr("dialog-url-note"));
+        go |= ui.add_enabled(!url.trim().is_empty(), egui::Button::new(tr("dialog-url-open"))).clicked();
       });
       if go && !url.trim().is_empty() {
         self.open_url(url.trim(), ctx);
@@ -1409,7 +1409,7 @@ impl EditorApp {
     if self.show_help {
       let mut open = self.show_help;
       let max_h = (ctx.content_rect().height() - 120.0).max(200.0);
-      egui::Window::new("Reso editor help").open(&mut open).default_width(520.0).default_height(max_h.min(640.0)).default_pos([260.0, 70.0]).show(ctx, |ui| {
+      egui::Window::new(tr("help-title")).open(&mut open).default_width(520.0).default_height(max_h.min(640.0)).default_pos([260.0, 70.0]).show(ctx, |ui| {
         egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, false]).show(ui, help_ui);
       });
       self.show_help = open;
@@ -1811,7 +1811,7 @@ impl EditorApp {
         if m.offset != (0, 0) {
           self.history.push(m.before);
           let (w, h) = (self.img.width() as i64, self.img.height() as i64);
-          self.message = format!("Moved by ({}, {})", m.offset.0.rem_euclid(w), m.offset.1.rem_euclid(h));
+          self.message = tr!("msg-moved", x = m.offset.0.rem_euclid(w), y = m.offset.1.rem_euclid(h));
           // Moving always recompiles, so the selection follows what moved
           self.compile();
         }
@@ -1898,78 +1898,82 @@ impl EditorApp {
 
 // -------------------------------------------------------------------- helpers
 
-const HELP_INTRO: &str = "Reso circuits are pixel art. Wires (orange, sapphire, lime; dark = off, bright = on) \
-carry signals into input nodes (+), through AND (&) and XOR (^) nodes, to output nodes (=), which drive wires. \
-An input that touches no logic or output node is a wire crossing.";
+/// A key or gesture in the help window: plain key names stay as they are,
+/// words are messages.
+enum Keys {
+  Plain(&'static str),
+  Words(&'static str),
+}
+use Keys::{Plain, Words};
 
-/// Keyboard and mouse bindings, by section: (keys, action). "Cmd" means Cmd on macOS, Ctrl elsewhere.
-const HELP_KEYS: &[(&str, &[(&str, &str)])] = &[
-  ("Tools", &[
-    ("V", "Cursor: click a region or wire group to select it, drag the selection to move it, drag elsewhere to pan"),
-    ("M", "Select a rectangle"),
-    ("B", "Pencil"),
-    ("I", "Pick a color"),
-    ("L", "Line"),
-    ("F", "Fill"),
-    ("R", "Rectangle"),
+/// Keyboard and mouse bindings, by section: (heading, rows of keys and action).
+/// Headings and actions are message ids. "Cmd" means Cmd on macOS, Ctrl elsewhere.
+const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
+  ("heading-tools", &[
+    (Plain("V"), "help-cursor"),
+    (Plain("M"), "help-select"),
+    (Plain("B"), "help-pencil"),
+    (Plain("I"), "help-pick"),
+    (Plain("L"), "help-line"),
+    (Plain("F"), "help-fill"),
+    (Plain("R"), "help-rect"),
   ]),
-  ("Colors", &[
-    ("1 … 0", "Palette colors"),
-    ("X", "Swap primary and secondary"),
-    ("Right click", "Draw with the secondary color"),
-    ("[ ]", "Smaller, bigger brush (Pencil and Line, 1 to 8 px)"),
+  ("heading-colors", &[
+    (Plain("1 … 0"), "help-palette"),
+    (Plain("X"), "help-swap"),
+    (Words("help-key-right-click"), "help-secondary"),
+    (Plain("[ ]"), "help-brush"),
   ]),
-  ("Run", &[
-    ("Space", "Play or pause"),
-    (".", "Step once"),
-    (",", "Step back"),
+  ("help-run", &[
+    (Plain("Space"), "help-play"),
+    (Plain("."), "help-step"),
+    (Plain(","), "help-step-back"),
   ]),
-  ("Edit", &[
-    ("Cmd+Z", "Undo"),
-    ("Cmd+Shift+Z", "Redo"),
-    ("Two-, three-finger tap", "Undo, redo (touch screens; View menu)"),
-    ("Cmd+C / X / V", "Copy, cut, paste"),
-    ("Delete", "Clear the selection"),
-    ("Cmd+A", "Select all"),
-    ("Esc", "Deselect, cancel paste"),
-    ("Shift+Arrows", "Nudge the selection (or the whole board) one pixel, wrapping"),
+  ("menu-edit", &[
+    (Plain("Cmd+Z"), "help-undo"),
+    (Plain("Cmd+Shift+Z"), "help-redo"),
+    (Words("help-key-finger-tap"), "help-finger-tap"),
+    (Plain("Cmd+C / X / V"), "help-copy"),
+    (Plain("Delete"), "help-delete"),
+    (Plain("Cmd+A"), "help-select-all"),
+    (Plain("Esc"), "help-esc"),
+    (Plain("Shift+Arrows"), "help-nudge"),
   ]),
-  ("File", &[
-    ("Cmd+O", "Open a PNG"),
-    ("Cmd+S", "Save as PNG"),
-    ("Drop a PNG", "Open it"),
+  ("menu-file", &[
+    (Plain("Cmd+O"), "help-open"),
+    (Plain("Cmd+S"), "help-save"),
+    (Words("help-key-drop"), "help-drop"),
   ]),
-  ("View", &[
-    ("Scroll, two fingers", "Pan"),
-    ("Pinch, Ctrl+Scroll", "Zoom"),
-    ("Middle drag", "Pan (any tool)"),
+  ("menu-view", &[
+    (Words("help-key-scroll"), "help-pan"),
+    (Words("help-key-pinch"), "help-zoom"),
+    (Words("help-key-middle-drag"), "help-middle-drag"),
   ]),
 ];
-
-const HELP_NOTES: &str = "Reset returns to the image as it was when the run started. \
-Live compile recompiles after every edit. With it off, the running circuit keeps its old shape \
-(only wire pixels still of their old color are updated) until you Compile or Reset. Moving and resizing always recompile. \
-Your work is autosaved locally.";
 
 fn help_ui(ui: &mut egui::Ui) {
   let cmd = shortcut(ui.ctx(), "");
   let cmd = cmd.trim_end_matches('+');
-  ui.label(HELP_INTRO);
+  ui.label(tr("help-intro"));
   ui.add_space(4.0);
   // One grid for every section, so the action column lines up throughout
   egui::Grid::new("help-keys").num_columns(2).spacing([14.0, 5.0]).show(ui, |ui| {
     for (section, rows) in HELP_KEYS {
-      theme::heading_compact(ui, section);
+      theme::heading_compact(ui, &tr(section));
       ui.end_row();
       for (keys, action) in *rows {
-        theme::keycap(ui, &keys.replace("Cmd", cmd));
-        ui.label(*action);
+        let keys = match keys {
+          Plain(k) => k.replace("Cmd", cmd),
+          Words(id) => tr(id),
+        };
+        theme::keycap(ui, &keys);
+        ui.label(tr(action));
         ui.end_row();
       }
     }
   });
   ui.add_space(8.0);
-  ui.small(HELP_NOTES);
+  ui.small(tr("help-notes"));
 }
 
 /// Width of the collapsed side panel.
@@ -2011,37 +2015,34 @@ fn color_chip(ui: &mut egui::Ui, px: Px, size: f32) -> egui::Response {
   resp
 }
 
-fn resel_name(r: Resel) -> &'static str {
-  match r {
-    Resel::WireOrangeOff => "orange wire (off)",
-    Resel::WireOrangeOn => "orange wire (on)",
-    Resel::WireSapphireOff => "sapphire wire (off)",
-    Resel::WireSapphireOn => "sapphire wire (on)",
-    Resel::WireLimeOff => "lime wire (off)",
-    Resel::WireLimeOn => "lime wire (on)",
-    Resel::AND => "AND",
-    Resel::XOR => "XOR",
-    Resel::Input => "input",
-    Resel::Output => "output",
-    Resel::Empty => "empty",
+fn resel_name(r: Resel) -> String {
+  if let Some(color) = WireColor::of(r) {
+    return tr!(if r.wire_state() == Some(true) { "pixel-wire-on" } else { "pixel-wire-off" }, color = color.name());
   }
+  tr(match r {
+    Resel::AND => "pixel-and",
+    Resel::XOR => "pixel-xor",
+    Resel::Input => "pixel-input",
+    Resel::Output => "pixel-output",
+    _ => "pixel-empty",
+  })
 }
 
 fn px_name(px: Px) -> String {
   let hex = format!("#{:02x}{:02x}{:02x}", px[0], px[1], px[2]);
   match doc::resel_of(px) {
-    Resel::Empty if px == doc::CLEAR => "transparent (empty)".to_string(),
-    Resel::Empty if px != EMPTY => format!("{hex} decoration"),
-    r => format!("{hex} {}", resel_name(r)),
+    Resel::Empty if px == doc::CLEAR => tr("pixel-transparent"),
+    Resel::Empty if px != EMPTY => tr!("pixel-decoration", hex = hex),
+    r => tr!("pixel-named", hex = hex, kind = resel_name(r)),
   }
 }
 
 fn size_fields(ui: &mut egui::Ui, w: &mut u32, h: &mut u32) {
   egui::Grid::new("size-fields").num_columns(2).show(ui, |ui| {
-    ui.label("Width");
+    ui.label(tr("dialog-width"));
     stepper(ui, w, doc::MAX_SIDE);
     ui.end_row();
-    ui.label("Height");
+    ui.label(tr("dialog-height"));
     stepper(ui, h, doc::MAX_SIDE);
     ui.end_row();
   });
@@ -2052,9 +2053,9 @@ fn size_fields(ui: &mut egui::Ui, w: &mut u32, h: &mut u32) {
 fn stepper(ui: &mut egui::Ui, v: &mut u32, max: u32) {
   ui.horizontal(|ui| {
     let side = theme::row_h(ui);
-    let minus = step_button(ui, "-", "Decrease", side);
+    let minus = step_button(ui, "-", &tr("dialog-decrease"), side);
     ui.add_sized([56.0, side], egui::DragValue::new(v).range(1..=max));
-    let plus = step_button(ui, "+", "Increase", side);
+    let plus = step_button(ui, "+", &tr("dialog-increase"), side);
     *v = (*v as i64 + plus as i64 - minus as i64).clamp(1, max as i64) as u32;
   });
 }
@@ -2793,6 +2794,31 @@ mod tests {
     assert_eq!(h.app.img.dimensions(), (w * 3, hh * 2));
     assert_eq!(h.px(2 * w + 1, hh + 1), corner);
     assert!(!h.app.stale());
+  }
+
+  #[test]
+  fn help_window_and_dialogs_have_their_text() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    // Every message the help window, the dialogs and the status bar look up exists
+    let st = h.state_mut();
+    st.show_help = true;
+    st.new_dialog = Some((8, 8));
+    st.resize_dialog = Some((8, 8));
+    st.tile_dialog = Some((2, 2));
+    st.gif_dialog = Some(GifDialog { steps: 4, delay_ms: 100, scale: 2 });
+    st.url_dialog = Some(String::new());
+    h.run_steps(2);
+    h.get_by_label("Reso editor help");
+    h.get_by_label("Pan (any tool)");
+    h.get_by_label("Tile board");
+    for px in [EMPTY, doc::CLEAR, Rgba([1, 2, 3, 255])].into_iter().chain(reso::resel::PALETTE_RESEL.map(doc::px_of)) {
+      assert!(!px_name(px).is_empty());
+    }
+    assert_eq!(px_name(doc::px_of(Resel::WireLimeOn)).split_once(' ').unwrap().1, "lime wire (on)");
   }
 
   #[test]

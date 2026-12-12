@@ -30,12 +30,13 @@ pub enum WireColor {
 impl WireColor {
   pub const ALL: [WireColor; 3] = [WireColor::Orange, WireColor::Sapphire, WireColor::Lime];
 
-  pub fn name(self) -> &'static str {
-    match self {
-      WireColor::Orange => "orange",
-      WireColor::Sapphire => "sapphire",
-      WireColor::Lime => "lime",
-    }
+  /// The color's name, in the interface language
+  pub fn name(self) -> String {
+    crate::i18n::tr(match self {
+      WireColor::Orange => "color-orange",
+      WireColor::Sapphire => "color-sapphire",
+      WireColor::Lime => "color-lime",
+    })
   }
 
   pub fn of(resel: Resel) -> Option<WireColor> {
@@ -368,10 +369,10 @@ pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
 pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage, String> {
   let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_rgba8();
   if img.width() == 0 || img.height() == 0 {
-    return Err("image is empty".into());
+    return Err(crate::i18n::tr("err-image-empty"));
   }
   if img.width() > MAX_SIDE || img.height() > MAX_SIDE {
-    return Err(format!("image is larger than {MAX_SIDE}x{MAX_SIDE}"));
+    return Err(crate::tr!("err-image-too-big", max = MAX_SIDE));
   }
   Ok(img)
 }

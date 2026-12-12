@@ -52,29 +52,71 @@ pub fn languages() -> Vec<LanguageIdentifier> {
 
 /// The message `id` in the current language
 pub fn tr(id: &str) -> String {
-  LOCALES.lookup(&language(), id)
+  check(id, LOCALES.lookup(&language(), id))
+}
+
+/// The loader gives "Unknown localization key" for a message that is missing,
+/// or that lacks an argument it uses. In tests that is a bug: fail at once
+/// (UI tests reach most lookups).
+fn check(id: &str, text: String) -> String {
+  #[cfg(test)]
+  assert!(!text.starts_with("Unknown localization key"), "message {id:?} is missing, or an argument for it is");
+  let _ = id;
+  text
 }
 
 /// The message `id` in the current language, with arguments; see [`tr!`](crate::tr)
 pub fn tr_args(id: &str, args: &[(&'static str, FluentValue<'static>)]) -> String {
   let args: HashMap<Cow<'static, str>, FluentValue> = args.iter().map(|(k, v)| (Cow::Borrowed(*k), v.clone())).collect();
-  LOCALES.lookup_with_args(&language(), id, &args)
+  check(id, LOCALES.lookup_with_args(&language(), id, &args))
 }
 
 /// A translated message: `tr!("tool-pencil")`, or with Fluent arguments,
-/// `tr!("tool-tooltip", tool = "Pencil", key = "B")`. Argument values are numbers or strings.
+/// `tr!("tool-tooltip", tool = "Pencil", key = "B")`. Argument values are
+/// numbers or strings (any [`Arg`]); numbers can pick a plural form.
 #[macro_export]
 macro_rules! tr {
   ($id:expr) => {
     $crate::i18n::tr($id)
   };
   ($id:expr, $($name:ident = $value:expr),+ $(,)?) => {
-    $crate::i18n::tr_args($id, &[$((stringify!($name), $crate::i18n::Value::from($value))),+])
+    $crate::i18n::tr_args($id, &[$((stringify!($name), $crate::i18n::Arg::value($value))),+])
   };
 }
 
-#[doc(hidden)]
-pub type Value = FluentValue<'static>;
+/// A value for a Fluent argument in [`tr!`](crate::tr): a string or a number.
+pub trait Arg {
+  fn value(self) -> FluentValue<'static>;
+}
+
+impl Arg for &str {
+  fn value(self) -> FluentValue<'static> {
+    FluentValue::from(self.to_string())
+  }
+}
+
+impl Arg for String {
+  fn value(self) -> FluentValue<'static> {
+    FluentValue::from(self)
+  }
+}
+
+impl Arg for &String {
+  fn value(self) -> FluentValue<'static> {
+    FluentValue::from(self.clone())
+  }
+}
+
+macro_rules! number_arg {
+  ($($t:ty),*) => {$(
+    impl Arg for $t {
+      fn value(self) -> FluentValue<'static> {
+        FluentValue::from(self)
+      }
+    }
+  )*};
+}
+number_arg!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize, f32, f64);
 
 #[cfg(test)]
 mod tests {
@@ -132,12 +174,27 @@ mod tests {
   }
 
   #[test]
+  fn plurals_and_selectors() {
+    assert_eq!(tr!("sel-adjacent", count = 1), "1 adjacent region");
+    assert_eq!(tr!("sel-adjacent", count = 3usize), "3 adjacent regions");
+    assert_eq!(tr!("msg-watch-tripped", steps = 5, on = "off"), "Paused at step 5: a watched wire turned off");
+    assert_eq!(
+      tr!("sel-wire-region", class = "lime wire", region = 4, pixels = 9, group = 2, regions = 1, on = "on"),
+      "lime wire, region 4, 9 px, group 2 (1 wire region), on"
+    );
+    assert_eq!(tr!("color-primary-swap", color = "AND").lines().count(), 2, "Fluent keeps the line break");
+  }
+
+  #[test]
   fn every_message_used_in_code_exists_in_english() {
     let english: Vec<String> = ftl_files("en-US").iter().flat_map(|(_, s)| message_ids(s)).collect();
     for (file, src) in [
       ("app.rs", include_str!("app.rs")),
       ("theme.rs", include_str!("theme.rs")),
       ("player.rs", include_str!("player.rs")),
+      ("sim.rs", include_str!("sim.rs")),
+      ("doc.rs", include_str!("doc.rs")),
+      ("io.rs", include_str!("io.rs")),
     ] {
       for id in used_ids(src) {
         assert!(english.contains(&id), "{file}: message {id:?} is not in locales/en-US");

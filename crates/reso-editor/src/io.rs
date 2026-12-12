@@ -15,7 +15,7 @@ pub type Inbox = Arc<Mutex<Vec<Incoming>>>;
 pub fn open_png(inbox: Inbox, ctx: eframe::egui::Context) {
   #[cfg(not(target_arch = "wasm32"))]
   {
-    if let Some(path) = rfd::FileDialog::new().add_filter("PNG image", &["png"]).pick_file() {
+    if let Some(path) = rfd::FileDialog::new().add_filter(crate::i18n::tr("file-filter-png"), &["png"]).pick_file() {
       let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
       inbox.lock().unwrap().push((name, std::fs::read(&path).map_err(|e| e.to_string())));
       ctx.request_repaint();
@@ -23,7 +23,7 @@ pub fn open_png(inbox: Inbox, ctx: eframe::egui::Context) {
   }
   #[cfg(target_arch = "wasm32")]
   wasm_bindgen_futures::spawn_local(async move {
-    if let Some(file) = rfd::AsyncFileDialog::new().add_filter("PNG image", &["png"]).pick_file().await {
+    if let Some(file) = rfd::AsyncFileDialog::new().add_filter(crate::i18n::tr("file-filter-png"), &["png"]).pick_file().await {
       let bytes = file.read().await;
       inbox.lock().unwrap().push((file.file_name(), Ok(bytes)));
       ctx.request_repaint();
@@ -55,9 +55,9 @@ pub fn fetch_url(url: &str, inbox: Inbox, ctx: eframe::egui::Context) {
   ehttp::fetch(ehttp::Request::get(url), move |res| {
     let result = match res {
       Ok(r) if r.ok => Ok(r.bytes),
-      Ok(r) => Err(format!("HTTP {} {} for {what}", r.status, r.status_text)),
+      Ok(r) => Err(crate::tr!("err-http", status = r.status, text = r.status_text.as_str(), what = what)),
       // Browsers hide the reason; it is usually CORS (the server doesn't allow other sites)
-      Err(e) => Err(format!("could not download {what}: {e} (on the web, the server must allow CORS)")),
+      Err(e) => Err(crate::tr!("err-download", what = what, error = e.to_string())),
     };
     inbox.lock().unwrap().push((name, result));
     ctx.request_repaint();
@@ -80,7 +80,7 @@ pub fn share_fragment(png: &[u8]) -> Option<String> {
 pub fn decode_share(value: &str) -> Result<Vec<u8>, String> {
   use base64::Engine as _;
   let value = value.trim_end_matches('=');
-  base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(value).map_err(|e| format!("bad share link: {e}"))
+  base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(value).map_err(|e| crate::tr!("err-share-link", error = e.to_string()))
 }
 
 /// `name=value` from a `a=1&b=2` list (a URL query or fragment).
@@ -155,7 +155,7 @@ pub fn save_bytes(name: &str, bytes: &[u8], ext: &str, mime: &str) -> Result<Str
       .set_file_name(name)
       .add_filter(ext, &[ext])
       .save_file()
-      .ok_or_else(|| "cancelled".to_string())?;
+      .ok_or_else(|| crate::i18n::tr("err-cancelled"))?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
   }
@@ -163,7 +163,7 @@ pub fn save_bytes(name: &str, bytes: &[u8], ext: &str, mime: &str) -> Result<Str
   {
     let _ = ext;
     download(name, bytes, mime).map_err(|e| format!("{e:?}"))?;
-    Ok(format!("downloaded {name}"))
+    Ok(crate::tr!("msg-downloaded", name = name))
   }
 }
 

@@ -10,6 +10,8 @@ use image::RgbaImage;
 use reso::ResoCircuit;
 
 use crate::doc;
+use crate::i18n::tr;
+use crate::tr;
 use crate::io::{self, Inbox};
 use crate::sim;
 use crate::theme::{self, Backdrop, Edge, Icon};
@@ -149,7 +151,7 @@ impl Player {
         self.last_time = None;
         self.status = Status::Ready;
       }
-      Err(e) => self.status = Status::Error(format!("{name}: {e}")),
+      Err(e) => self.status = Status::Error(tr!("player-error", name = name.as_str(), error = e)),
     }
   }
 
@@ -197,7 +199,7 @@ impl Player {
     if !self.started {
       self.started = true;
       match (self.opts.png.clone(), self.opts.src.clone()) {
-        (Some(png), _) => self.inbox.lock().unwrap().push(("shared".to_string(), io::decode_share(&png))),
+        (Some(png), _) => self.inbox.lock().unwrap().push((tr("file-shared"), io::decode_share(&png))),
         (None, Some(src)) => io::fetch_url(&src, self.inbox.clone(), ctx.clone()),
         (None, None) => {
           let (name, bytes) = crate::app::EXAMPLES[0];
@@ -237,26 +239,26 @@ impl Player {
   fn controls(&mut self, ui: &mut egui::Ui) {
     let ready = matches!(self.status, Status::Ready);
     ui.horizontal(|ui| {
-      let (label, icon) = if self.running { ("Pause", Icon::Pause) } else { ("Play", Icon::Play) };
-      if theme::button(ui, icon, label, self.running, ready).on_hover_text("Space").clicked() {
+      let (label, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
+      if theme::button(ui, icon, &label, self.running, ready).on_hover_text("Space").clicked() {
         self.running = !self.running;
       }
-      if theme::button(ui, Icon::Step, "Step", false, ready).clicked() {
+      if theme::button(ui, Icon::Step, &tr("run-step"), false, ready).clicked() {
         self.running = false;
         self.step(1);
       }
-      if theme::button(ui, Icon::Reset, "Reset", false, ready && self.steps > 0).clicked() {
+      if theme::button(ui, Icon::Reset, &tr("run-reset"), false, ready && self.steps > 0).clicked() {
         self.reset();
       }
       ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
-        let text = format!("step {}", self.steps);
+        let text = tr!("run-step-count", steps = self.steps);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(72.0, 24.0), Sense::hover());
         theme::engraved(ui.painter(), rect.right_center(), egui::Align2::RIGHT_CENTER, &text, font, theme::c().TEXT_WEAK);
         if ui.available_width() > 150.0 {
           ui.spacing_mut().slider_width = (ui.available_width() - 120.0).clamp(40.0, 140.0);
-          let slider = ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix("/s"));
-          let label = ui.label("Speed");
+          let slider = ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(tr("unit-per-s")));
+          let label = ui.label(tr("run-speed"));
           slider.labelled_by(label.id);
         }
       });
@@ -275,7 +277,7 @@ impl Player {
       painter.text(area.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(15.0), color);
     };
     match &self.status {
-      Status::Loading(src) => return message(&format!("Loading {}…", io::name_from_url(src)), Color32::from_gray(200)),
+      Status::Loading(src) => return message(&tr!("player-loading", name = io::name_from_url(src)), Color32::from_gray(200)),
       Status::Error(e) => return message(e, Color32::from_rgb(0xff, 0xb0, 0xa0)),
       Status::Ready => {}
     }

@@ -10,6 +10,8 @@ use image::{DynamicImage, RgbaImage};
 use reso::{Resel, ReselBoard, ResoCircuit};
 
 use crate::doc::{self, WireColor};
+use crate::i18n::tr;
+use crate::tr;
 
 /// Compile an image into a circuit. The circuit doesn't keep its own image copy.
 pub fn compile(img: &RgbaImage) -> ResoCircuit {
@@ -84,21 +86,21 @@ pub struct Selection {
 impl Selection {
   pub fn describe(&self) -> String {
     let class = match self.resel {
-      Resel::AND => "AND node".to_string(),
-      Resel::XOR => "XOR node".to_string(),
-      Resel::Input if self.crossing => "input (wire crossing)".to_string(),
-      Resel::Input => "input node".to_string(),
-      Resel::Output => "output node".to_string(),
-      r => format!("{} wire", WireColor::of(r).map(|c| c.name()).unwrap_or("?")),
+      Resel::AND => tr("sel-and"),
+      Resel::XOR => tr("sel-xor"),
+      Resel::Input if self.crossing => tr("sel-crossing"),
+      Resel::Input => tr("sel-input"),
+      Resel::Output => tr("sel-output"),
+      r => tr!("sel-wire", color = WireColor::of(r).map(|c| c.name()).unwrap_or_else(|| "?".into())),
     };
-    let mut s = format!("{class}, region {}, {} px", self.region, self.xys.len());
-    if let Some((g, n)) = self.group {
-      s += &format!(", group {g} ({n} wire region{})", if n == 1 { "" } else { "s" });
+    let (region, pixels) = (self.region, self.xys.len());
+    match (self.group, self.on) {
+      (Some((group, regions)), Some(on)) => {
+        let on = if on { "on" } else { "off" };
+        tr!("sel-wire-region", class = class, region = region, pixels = pixels, group = group, regions = regions, on = on)
+      }
+      _ => tr!("sel-region", class = class, region = region, pixels = pixels),
     }
-    if let Some(on) = self.on {
-      s += if on { ", on" } else { ", off" };
-    }
-    s
   }
 }
 

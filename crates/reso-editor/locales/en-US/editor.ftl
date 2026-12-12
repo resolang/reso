@@ -44,3 +44,302 @@ brush = Brush
 unit-px = px
 # Tooltip on the brush slider; [ and ] are its keyboard shortcuts.
 brush-hint = Brush size ([ and ])
+
+## Menu bar
+
+menu-file = File
+menu-edit = Edit
+menu-board = Board
+menu-view = View
+menu-help = Help
+
+# File menu. "…" means the item opens a dialog.
+file-new = New…
+file-open-png = Open PNG…
+file-open-url = Open URL…
+file-save-png = Save PNG
+file-share-link = Copy share link
+file-share-link-hint = A link with the board inside it, for small boards
+file-share-link-web-only = Only in the browser version
+file-export-gif = Export GIF…
+# Submenu listing the bundled example circuits (their names stay as they are).
+file-examples = Examples
+# File type in the open-file dialog.
+file-filter-png = PNG image
+# Name of a board that was never saved; also the default file name.
+file-untitled = untitled
+# Name of a board opened from a share link.
+file-shared = shared
+
+# Edit menu, and the undo/redo buttons.
+edit-undo = Undo
+edit-redo = Redo
+edit-copy = Copy
+edit-cut = Cut
+edit-paste = Paste
+edit-delete = Delete
+edit-select-all = Select all
+# Tooltip on the undo and redo buttons, with the shortcut, e.g. "Undo (Cmd+Z)".
+edit-undo-hint = Undo ({ $key })
+edit-redo-hint = Redo ({ $key })
+
+# Board menu.
+board-resize = Resize…
+board-tile = Tile…
+board-tile-hint = Repeat the board in a grid, e.g. to grow one cell into a field of them
+
+# View menu.
+view-fit = Fit to window
+view-actual-pixels = Actual pixels ×1
+view-grid = Pixel grid
+view-wrap = Show wrap-around (torus)
+view-thin-panel = Thin side panel (icons only)
+# Only on touch screens.
+view-finger-taps = Two-finger tap: undo, three: redo
+view-theme-system = Theme: follow system
+view-theme-light = Theme: light
+view-theme-dark = Theme: dark
+
+## Run bar (top of the window; the player uses Play, Pause, Step, Reset, Speed too)
+
+run-play = Play
+run-pause = Pause
+run-back = Back
+run-back-hint = Step back (,)
+run-step = Step
+run-reset = Reset
+run-reset-hint = Back to the image as it was when the run started
+run-speed = Speed
+# Unit after the speed slider, and after the measured speed, e.g. "12 steps/s".
+unit-steps-per-s = steps/s
+# Shorter unit, after the player's speed slider, e.g. "16/s".
+unit-per-s = /s
+run-live = Live compile
+run-live-hint = Recompile after every edit. When off, edits wait for Compile or Reset.
+run-compile = Compile
+# The Compile button when the image changed since the last compile.
+run-compile-stale = Compile*
+run-compile-hint = Recompile the circuit from the image
+# Above the step count while running or paused, e.g. "12 steps/s".
+run-rate = { $rate } steps/s
+run-paused = paused
+# The number of simulation steps run so far, e.g. "step 12".
+run-step-count = step { $steps }
+
+## Side panel
+
+heading-tools = Tools
+heading-colors = Colors
+heading-selection = Selection
+heading-wires = Wires
+heading-nodes = Nodes
+panel-collapse = Thin side panel
+panel-collapse-hint = Collapse to icons only
+panel-expand = Full side panel
+panel-expand-hint = Expand the side panel
+
+# The two current colors: primary (left mouse button) and secondary (right).
+color-primary-hint = Primary (left click)
+color-secondary-hint = Secondary (right click)
+color-swap = Swap
+color-swap-hint = Swap (X)
+# Tooltips on the color chips in the thin side panel; $color is a color name.
+color-primary-swap =
+    Primary: { $color }
+    Click to swap (X)
+color-secondary-swap =
+    Secondary: { $color }
+    Click to swap (X)
+# Tooltip on a palette button: the color's name and its number key, then this line.
+palette-hint = Left click: primary, right click: secondary
+# Palette buttons for the wire colors, off (dark) and on (bright).
+palette-off = off
+palette-on = on
+palette-and = AND
+palette-xor = XOR
+palette-input = Input
+palette-output = Output
+palette-empty = Empty
+# Any color that is not on the palette (decoration, ignored by the circuit).
+palette-other = other
+
+# The wire colors. In the side panel they are shown capitalized.
+color-orange = orange
+color-sapphire = sapphire
+color-lime = lime
+
+# Names of pixel kinds, in tooltips and the status bar. $color is a wire color.
+pixel-wire-off = { $color } wire (off)
+pixel-wire-on = { $color } wire (on)
+pixel-and = AND
+pixel-xor = XOR
+pixel-input = input
+pixel-output = output
+pixel-empty = empty
+# A fully transparent pixel, which counts as empty.
+pixel-transparent = transparent (empty)
+# A pixel of a color off the palette, e.g. "#a0b0c0 decoration".
+pixel-decoration = { $hex } decoration
+# A palette pixel: its color code and its kind, e.g. "#ff8000 orange wire (on)".
+pixel-named = { $hex } { $kind }
+
+# The clicked region, under Selection. $class is one of the sel-* names below.
+sel-and = AND node
+sel-xor = XOR node
+sel-input = input node
+# An input pixel group that touches no logic or output: wires cross through it.
+sel-crossing = input (wire crossing)
+sel-output = output node
+sel-wire = { $color } wire
+sel-region = { $class }, region { $region }, { $pixels } px
+# For wires, which are selected with the whole group they belong to.
+sel-wire-region = { $class }, region { $region }, { $pixels } px, group { $group } ({ $regions ->
+        [one] 1 wire region
+       *[other] { $regions } wire regions
+    }), { $on ->
+        [on] on
+       *[off] off
+    }
+sel-adjacent = { $count ->
+        [one] 1 adjacent region
+       *[other] { $count } adjacent regions
+    }
+sel-watch = Watch: pause when it changes
+sel-watch-hint = While running, pause as soon as this wire group turns on or off
+sel-recolor = Recolor group:
+sel-stale = Circuit is stale: compile to update.
+# A rectangle selected with the Select tool.
+sel-rect = Rectangle { $w }x{ $h } at ({ $x }, { $y })
+sel-none = Nothing selected. Click a region with the Cursor (V) to inspect it.
+
+## Status bar (bottom of the window)
+
+# The board's name and size, then counts of its parts.
+status-board = { $name } { $w }x{ $h }  |  wires { $wires } ({ $on } on) in { $groups } groups, inputs { $inputs }, logic { $logic }, outputs { $outputs }
+status-not-compiled = (not compiled)
+# Number of wire groups being watched (see sel-watch).
+status-watching = watching { $count }
+status-clear = Clear
+status-clear-hint = Stop watching all wires
+# The pixel under the mouse, e.g. "(3, 4) #ff8000 orange wire (on)".
+status-hover = ({ $x }, { $y }) { $pixel }
+
+## Messages in the status bar. $error is an error message, often in English.
+
+msg-share-web-only = Share links work in the browser version
+msg-share-copied = Copied a link to this board
+msg-share-too-big = This board is too big for a link: save the PNG and share that instead
+msg-share-failed = Could not make a link: { $error }
+msg-opening = Opening { $name }…
+msg-restored = Restored autosaved { $name }
+msg-opened-example = Opened example { $name }
+msg-example-failed = Could not open example { $name }: { $error }
+msg-opened = Opened { $name }
+msg-open-failed = Could not open { $name }: { $error }
+msg-read-failed = Could not read { $name }: { $error }
+msg-watch-tripped = Paused at step { $steps }: a watched wire turned { $on ->
+        [on] on
+       *[off] off
+    }
+msg-back-to = Back to step { $steps }
+msg-reset = Reset to the start of the run
+msg-copied = Copied { $w }x{ $h }
+msg-paste = Click to place. Esc or right-click to cancel.
+# $place is a file path, or msg-downloaded on the web.
+msg-saved = Saved: { $place }
+msg-not-saved = Not saved: { $error }
+msg-gif-saved = Exported { $frames } frames: { $place }
+msg-gif-not-saved = GIF not saved: { $error }
+msg-gif-failed = GIF export failed: { $error }
+msg-new-board = New { $w }x{ $h } board
+msg-tiled = Tiled { $nx }x{ $ny }
+msg-moved = Moved by ({ $x }, { $y })
+msg-downloaded = downloaded { $name }
+
+# Errors, shown inside the messages above.
+err-cancelled = cancelled
+err-image-empty = image is empty
+err-image-too-big = image is larger than { $max }x{ $max }
+err-http = HTTP { $status } { $text } for { $what }
+err-download = could not download { $what }: { $error } (on the web, the server must allow CORS)
+err-share-link = bad share link: { $error }
+
+## Dialogs
+
+dialog-new = New board
+dialog-create = Create
+dialog-resize = Resize board
+dialog-resize-note = Anchored at the top-left. New area is empty. Remember the board wraps around.
+dialog-resize-apply = Resize
+dialog-tile = Tile board
+dialog-tile-columns = Columns
+dialog-tile-rows = Rows
+dialog-tile-note = The board becomes { $w }x{ $h }: { $nx }x{ $ny } copies of it.
+dialog-tile-apply = Tile
+dialog-gif = Export GIF
+# Slider labels in the Export GIF dialog.
+dialog-gif-steps = steps
+dialog-gif-delay = ms per frame
+dialog-gif-scale = scale
+dialog-gif-note = Simulates from the current image. Frame 0 is the image itself.
+dialog-gif-export = Export
+dialog-url = Open from URL
+dialog-url-note = In the browser, the server must allow cross-origin requests (CORS). Relative URLs work too.
+dialog-url-open = Open
+dialog-width = Width
+dialog-height = Height
+# Tooltips on the - and + buttons beside a number.
+dialog-decrease = Decrease
+dialog-increase = Increase
+
+## Help window (Help menu)
+
+help-title = Reso editor help
+help-intro = Reso circuits are pixel art. Wires (orange, sapphire, lime; dark = off, bright = on) carry signals into input nodes (+), through AND (&) and XOR (^) nodes, to output nodes (=), which drive wires. An input that touches no logic or output node is a wire crossing.
+help-notes = Reset returns to the image as it was when the run started. Live compile recompiles after every edit. With it off, the running circuit keeps its old shape (only wire pixels still of their old color are updated) until you Compile or Reset. Moving and resizing always recompile. Your work is autosaved locally.
+
+# Section headings in the list of shortcuts (others reuse the menu names).
+help-run = Run
+# Left column: keys or gestures. Plain key names (Cmd+Z, Esc, Space) are not translated.
+help-key-right-click = Right click
+help-key-finger-tap = Two-, three-finger tap
+help-key-drop = Drop a PNG
+help-key-scroll = Scroll, two fingers
+help-key-pinch = Pinch, Ctrl+Scroll
+help-key-middle-drag = Middle drag
+# Right column: what they do.
+help-cursor = Cursor: click a region or wire group to select it, drag the selection to move it, drag elsewhere to pan
+help-select = Select a rectangle
+help-pencil = Pencil
+help-pick = Pick a color
+help-line = Line
+help-fill = Fill
+help-rect = Rectangle
+help-palette = Palette colors
+help-swap = Swap primary and secondary
+help-secondary = Draw with the secondary color
+help-brush = Smaller, bigger brush (Pencil and Line, 1 to 8 px)
+help-play = Play or pause
+help-step = Step once
+help-step-back = Step back
+help-undo = Undo
+help-redo = Redo
+help-finger-tap = Undo, redo (touch screens; View menu)
+help-copy = Copy, cut, paste
+help-delete = Clear the selection
+help-select-all = Select all
+help-esc = Deselect, cancel paste
+help-nudge = Nudge the selection (or the whole board) one pixel, wrapping
+help-open = Open a PNG
+help-save = Save as PNG
+help-drop = Open it
+help-pan = Pan
+help-zoom = Zoom
+help-middle-drag = Pan (any tool)
+
+## Player (the embeddable simulator; also uses run-* above)
+
+# While a circuit downloads; $name is its file name.
+player-loading = Loading { $name }…
+# A failed load: the file name, then the error.
+player-error = { $name }: { $error }

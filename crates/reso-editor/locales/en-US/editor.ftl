@@ -59,7 +59,7 @@ file-open-png = Open PNG…
 file-open-url = Open URL…
 file-save-png = Save PNG
 file-share-link = Copy share link
-file-share-link-hint = A link with the board inside it, for small boards
+file-share-link-hint = A link with the board inside it, only for small boards
 file-share-link-web-only = Only in the browser version
 file-export-gif = Export GIF…
 # Submenu listing the bundled example circuits (their names stay as they are).
@@ -204,13 +204,13 @@ sel-adjacent = { $count ->
         [one] 1 adjacent region
        *[other] { $count } adjacent regions
     }
-sel-watch = Watch: pause when it changes
-sel-watch-hint = While running, pause as soon as this wire group turns on or off
+sel-watch = Watch: Pauses on changes
+sel-watch-hint = While running: Pause as soon as this wire group turns on or off
 sel-recolor = Recolor group:
 sel-stale = Circuit is stale: compile to update.
 # A rectangle selected with the Select tool.
 sel-rect = Rectangle { $w }x{ $h } at ({ $x }, { $y })
-sel-none = Nothing selected. Click a region with the Cursor (V) to inspect it.
+sel-none = Nothing selected: Click a region with the Cursor (V) to inspect it.
 
 ## Status bar (bottom of the window)
 
@@ -228,7 +228,7 @@ status-hover = ({ $x }, { $y }) { $pixel }
 
 msg-share-web-only = Share links work in the browser version
 msg-share-copied = Copied a link to this board
-msg-share-too-big = This board is too big for a link: save the PNG and share that instead
+msg-share-too-big = This board is too big for a link. Save and share a PNG instead
 msg-share-failed = Could not make a link: { $error }
 msg-opening = Opening { $name }…
 msg-restored = Restored autosaved { $name }
@@ -269,7 +269,7 @@ err-share-link = bad share link: { $error }
 dialog-new = New board
 dialog-create = Create
 dialog-resize = Resize board
-dialog-resize-note = Anchored at the top-left. New area is empty. Remember the board wraps around.
+dialog-resize-note = Anchored at the top-left, with new areas empty. (Remember the board wraps around its edges!)
 dialog-resize-apply = Resize
 dialog-tile = Tile board
 dialog-tile-columns = Columns
@@ -281,10 +281,10 @@ dialog-gif = Export GIF
 dialog-gif-steps = steps
 dialog-gif-delay = ms per frame
 dialog-gif-scale = scale
-dialog-gif-note = Simulates from the current image. Frame 0 is the image itself.
+dialog-gif-note = Simulates from the current image, starting with frame 0.
 dialog-gif-export = Export
 dialog-url = Open from URL
-dialog-url-note = In the browser, the server must allow cross-origin requests (CORS). Relative URLs work too.
+dialog-url-note = In the browser, the server must allow cross-origin requests (CORS). (Relative URLs work too.)
 dialog-url-open = Open
 dialog-width = Width
 dialog-height = Height
@@ -296,7 +296,7 @@ dialog-increase = Increase
 
 help-title = Reso editor help
 help-intro = Reso circuits are pixel art. Wires (orange, sapphire, lime; dark = off, bright = on) carry signals into input nodes (+), through AND (&) and XOR (^) nodes, to output nodes (=), which drive wires. An input that touches no logic or output node is a wire crossing.
-help-notes = Reset returns to the image as it was when the run started. Live compile recompiles after every edit. With it off, the running circuit keeps its old shape (only wire pixels still of their old color are updated) until you Compile or Reset. Moving and resizing always recompile. Your work is autosaved locally.
+help-notes = Reset returns to the image as it was when the run started. Live compile recompiles after every edit (recommended; otherwise you might see unexpected behavior until manual Compile.) Moving and resizing always recompile. Work is autosaved locally.
 
 # Section headings in the list of shortcuts (others reuse the menu names).
 help-run = Run

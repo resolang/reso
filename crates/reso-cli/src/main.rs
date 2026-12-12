@@ -3,10 +3,10 @@
 use clap::{Parser};
 
 
+use std::process::ExitCode;
 use std::time::{SystemTime, SystemTimeError, Duration};
 
-use reso::reselboard::{ReselBoard, load_image_from_filename_string};
-use reso::{ResoCircuit, GifOptions, GifRecorder};
+use reso::{ReselBoard, ResoCircuit, GifOptions, GifRecorder};
 
 /// Reso: simulate pixel-art logic circuits
 #[derive(Parser, Debug)]
@@ -43,35 +43,42 @@ struct Args {
 
 }
 
-// Record start and end timing
-pub fn main() {
-  let args = Args::parse();
+pub fn main() -> ExitCode {
+  match run(Args::parse()) {
+    Ok(()) => ExitCode::SUCCESS,
+    Err(e) => {
+      eprintln!("reso: {e}");
+      ExitCode::FAILURE
+    }
+  }
+}
+
+fn run(args: Args) -> Result<(), String> {
   if args.verbose {
     println!("Compiling {}", args.input)
   }
   let start_compile = SystemTime::now();
-  let mut rc = ResoCircuit::from(
-    ReselBoard::from(
-      load_image_from_filename_string(
-        args.input.clone()
-      ).unwrap()
-    )
-  );
+  let image = image::open(&args.input)
+    .map_err(|e| format!("could not open {}: {e}", args.input))?;
+  let mut rc = ResoCircuit::from(ReselBoard::from(image));
   if args.verbose {
     print_duration(SystemTime::now().duration_since(start_compile));
   }
 
 
   // Optional GIF recorder; frame 0 is the input image
-  let mut gif_recorder = args.gif.as_ref().map(|path| {
-    let file = std::fs::File::create(path)
-      .unwrap_or_else(|e| panic!("Could not create GIF file {}: {}", path, e));
-    let options = GifOptions { delay_ms: args.gif_delay, scale: args.gif_scale };
-    let mut recorder = GifRecorder::new(std::io::BufWriter::new(file), options)
-      .expect("Could not start GIF");
-    recorder.push(&rc).expect("Could not write GIF frame");
-    recorder
-  });
+  let gif_error = |e: &dyn std::fmt::Display| format!("could not write {}: {e}", args.gif.as_deref().unwrap_or_default());
+  let mut gif_recorder = match &args.gif {
+    None => None,
+    Some(path) => {
+      let file = std::fs::File::create(path).map_err(|e| gif_error(&e))?;
+      let options = GifOptions { delay_ms: args.gif_delay, scale: args.gif_scale };
+      let mut recorder = GifRecorder::new(std::io::BufWriter::new(file), options)
+        .map_err(|e| gif_error(&e))?;
+      recorder.push(&rc).map_err(|e| gif_error(&e))?;
+      Some(recorder)
+    }
+  };
 
   let mut tt_interpolated: String;
   let start_time = SystemTime::now();
@@ -96,18 +103,14 @@ pub fn main() {
     }
 
     if let Some(recorder) = gif_recorder.as_mut() {
-      recorder.push(&rc).expect("Could not write GIF frame");
+      recorder.push(&rc).map_err(|e| gif_error(&e))?;
     }
 
-    if args.output.is_some() {
-      let filename = format!(
-        "{}{}.png",
-        args.output.as_ref().unwrap_or(&String::from("output_")),
-        tt_interpolated
-      );
+    if let Some(prefix) = &args.output {
+      let filename = format!("{prefix}{tt_interpolated}.png");
       rc.get_image().unwrap().save(&filename)
-        .unwrap_or_else(|e| panic!("Could not save {}: {}", filename, e));
-    }   
+        .map_err(|e| format!("could not save {filename}: {e}"))?;
+    }
   }
 
   // Finish the GIF (flushes and closes the file)
@@ -122,6 +125,7 @@ pub fn main() {
   if args.verbose {
     print_duration(SystemTime::now().duration_since(start_time));
   }
+  Ok(())
 }
 
 fn print_duration(duration: Result<Duration, SystemTimeError>) {
@@ -138,7 +142,7 @@ fn print_duration(duration: Result<Duration, SystemTimeError>) {
       } else if duration.is_zero() {
         println!("Done instantly. Wow! This should be impossible.");
       } else {
-        println!("Done in almost an insant.");
+        println!("Done in almost an instant.");
       }
     },
     Err(_) => {

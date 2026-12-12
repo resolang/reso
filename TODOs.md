@@ -32,7 +32,7 @@ O+++O
 
 (Note: `OO+OO` with `O` directly above and below the `+` does *not* work for same-color wires; the `O`s touch diagonally at the corners of the `+`, so they're already one 8-connected region.)
 
-This new crossing feature also allows different colors to cross eachother, such as
+This new crossing feature also allows different colors to cross each other, such as
 
 ```
   O
@@ -46,7 +46,7 @@ Wire resels adjacent to input resels will look for orthogonal wires up to 255 re
 
 **Status: implemented** in `src/wiregroup.rs` (wire groups via union-find; regions are unchanged, and linked wires share state in `ResoCircuit`). Rules are documented in ARCHITECTURE.md ("Wire crossings") and `book/src/crossings.md`. Decided: straight lines only; any colors link; span limit `MAX_CROSSING_SPAN = 255`; torus wraps; mixed on/off group starts on.
 
-Done for 0.1.0: version set to 0.1.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Remaining (later, not yet): merge `editor` (which contains `v2`) into `main` and tag `v0.1.0`; cargo-dist publishes the CLI from the tag. The site (resolang.dev) is deployed by hand with `website/deploy.sh`. README.md is already written for the release: it says `cargo install reso-cli`, and its images are absolute URLs on `main` (for crates.io, where `crates/reso` uses it as its readme), so they show only once `main` has them. Images are regenerated with `cargo test -p reso-editor --release --lib readme_images -- --ignored`.
+Done for 0.1.0: version set to 0.1.0; example images in `book/src/images/` (used by `book/src/crossings.md`). Released 2026-12-08: `v0.1.0` tagged on `main` (cargo-dist builds the GitHub Release), and `reso` and `reso-cli` 0.1.0 published to crates.io. The site (resolang.dev) is deployed by hand with `website/deploy.sh`. README.md is already written for the release: it says `cargo install reso-cli`, and its images are absolute URLs on `main` (for crates.io, where `crates/reso` uses it as its readme), so they show only once `main` has them. Images are regenerated with `cargo test -p reso-editor --release --lib readme_images -- --ignored`.
 
 For example, these five orange wires cross over these input resels.
 
@@ -66,7 +66,7 @@ OO+++++++OO
 
 ## Reso GUI (editor)
 
-A dedicated pixel-art editor for Reso, for editing, compiling, and running circuits. Written in Rust with egui/eframe. It runs on desktop (native) and in the browser (wasm); a dedicated web app will host it. It is not deployed anywhere yet: it runs client-side and locally (`trunk serve`).
+A dedicated pixel-art editor for Reso, for editing, compiling, and running circuits. Written in Rust with egui/eframe. It runs on desktop (native) and in the browser (wasm); it is deployed with the website, at resolang.dev, and runs client-side (locally with `trunk serve`).
 
 Decisions:
 

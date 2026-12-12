@@ -24,47 +24,6 @@ use crate::regionmap::{RegionMap};
 use crate::incidencemap::{IncidenceMap};
 use crate::wiregroup::{WireGroups};
 
-/*
-- maintains to iterate:
-
-  - input_state:  vec<vec<bool>> // shape: im.input_inc_wires
-  - logic_state:  vec<bool>   // shape: rb.logic_regions
-  - output_state: vec<bool>   // shape: rb.output_regions
-  - wire_state:   vec<bool>   // shape: rb.wire_regions
-
-  except for wire_state, these are only used during .iterate(),
-  but not worth allocating/deallocating each run (... right?)
-
-- impl From for...
-  - ReselBoard
-  - Image, vec<vec<char>>
-  - Filename (png or txt)
-
-- iterate():
-
-  | for each | collect from incident | to             |
-  | -------- | --------------------- | -------------- |
-  | input    | wires                 | input_state    |
-  | logic    | inputs                | logic_state    |
-  | output   | inputs, logics        | output_state   |
-  | wire     | output                | wire_state     |
-
-  for each input: collect from incident wires
-  for each logic: collect from incidence inputs
-  for each output: collect from incident inputs, logics
-  for each wire: collect from incident outputs
-
-
-  also calls "update_image" by default
-
-- update_image(): for each wire, update the state
-
-- what else?
-  - serialize/deserialize?
-  - spew wire state over a port?
-  - read wire state from a port?
-*/
-
 #[derive(Debug, Clone)]
 pub struct ResoCircuit {
   pub rb: ReselBoard,
@@ -147,8 +106,6 @@ impl From<ReselBoard> for ResoCircuit {
   }
 }
 
-// todo: impl from image, str vec, file?
-
 /// Set every wire in a group to the OR of the group's wire states
 fn unify_wire_groups(wg: &WireGroups, wire_state: &mut [bool]) {
   for wires in &wg.group_to_wires {
@@ -189,33 +146,21 @@ impl ResoCircuit{
       }
     }
 
-    /* todo remove
-    println!(
-      "logic_regions={:?}\nreverse_dense={:?}\nregion_to_resel={:?}",
-      self.rm.logic_regions,
-      self.rm.reverse_dense,
-      self.rm.region_to_resel,
-    );
-    */
     // Collect logic state from incident inputs
     for (li, inc_inputs) in self.im.logic_inc_inputs.iter().enumerate() {
       // li = logic_index, inc_inputs = list of input_index
-      let lri = self.rm.logic_regions[li];//self.rm.reverse_dense[li];
+      let lri = self.rm.logic_regions[li];
 
       // For each incident input,
       for ii in inc_inputs.iter() {
         // ii = input_index
         
         if self.rm.region_to_resel[lri] == Resel::AND {
-          self.logic_state[li] = (
-            self.logic_state[li] || self.input_state[*ii].iter().all(|&x| x) // AND over inputs incident wires
-          );
+          // AND over the input's incident wires
+          self.logic_state[li] = self.logic_state[li] || self.input_state[*ii].iter().all(|&x| x);
         } else if self.rm.region_to_resel[lri] == Resel::XOR {
-          self.logic_state[li] = (
-            self.logic_state[li] || self.input_state[*ii].iter().fold(
-              false, |acc, &x| acc ^ x // XOR over inputs incident wires
-            )
-          );
+          // XOR over the input's incident wires
+          self.logic_state[li] = self.logic_state[li] || self.input_state[*ii].iter().fold(false, |acc, &x| acc ^ x);
         } else {
           panic!(
             "rc.rm.region_to_resel[lri={}]={:?} is not logic?!?",
@@ -229,9 +174,8 @@ impl ResoCircuit{
     // Collect output state from incident inputs
     for (oi, inc_inputs) in self.im.output_inc_inputs.iter().enumerate() {
       for ii in inc_inputs.iter() {
-        self.output_state[oi] = (
-          self.output_state[oi] || self.input_state[*ii].iter().any(|&x| x) // OR over input incident wires
-        )
+        // OR over the input's incident wires
+        self.output_state[oi] = self.output_state[oi] || self.input_state[*ii].iter().any(|&x| x)
       }
     }
 
@@ -242,7 +186,7 @@ impl ResoCircuit{
       }
     }
 
-    // Collect wire state from incident logics
+    // Collect wire state from incident outputs
     for (wi, inc_outputs) in self.im.wire_inc_outputs.iter().enumerate() {
       self.wire_state[wi] = false;
       for oi in inc_outputs.iter() {
@@ -273,7 +217,6 @@ impl ResoCircuit{
     // Let's iterate over every wire region and update its pixels
     for (wi, ri) in self.rm.wire_regions.iter().enumerate() {
       // First, get the Resel class we want to update to.
-      // (todo: This should be less ugly)
       let update_to_resel = match self.rm.region_to_resel[*ri] {
         Resel::WireOrangeOn | Resel::WireOrangeOff => {
           if self.wire_state[wi] {Resel::WireOrangeOn} else {Resel::WireOrangeOff}

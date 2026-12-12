@@ -52,12 +52,6 @@
 //! - output_regions[1]   == 7
 //! ```
 //! 
-//! TODO: From here!
-//! - More tests
-//! - Review / clean this up
-//! - Then, CLI in main
-//! - Then, ARCHITECTURE.md, ALGORITHMS.md, README.md
-//! - Then, ResoCircuit
 
 use crate::resel::{Resel};
 use crate::regionmap::{RegionMap};
@@ -83,52 +77,23 @@ pub struct IncidenceMap {
 fn incidencemap_from_regionmap(
   rm: &RegionMap
 ) -> IncidenceMap {
-  // todo redundant: There's a lot of repeating here
-  // Surely there is some way to repeat less 
-  let mut input_inc_wires:    Vec<Vec<usize>> = vec![];
-  let mut logic_inc_inputs:   Vec<Vec<usize>> = vec![];
-  let mut output_inc_inputs:  Vec<Vec<usize>> = vec![];
-  let mut output_inc_logics:  Vec<Vec<usize>> = vec![];
-  let mut wire_inc_outputs:   Vec<Vec<usize>> = vec![];
-
-  // e.g. input_inc_wires[dense_input_index] -> list of dense wire indices
-
-  
-  // Can't iterate over closures unless you "Box" them
-  // I do not understand this and I don't like it
-  // Look how ugly this is
-  for (x_inc_y, x_regions, y_condition) in [
-    (&mut input_inc_wires,   &rm.input_regions, //|y| y.is_wire()),
-      Box::new(|y: Resel| y.is_wire()) as Box<dyn Fn(Resel) -> bool>),
-    (&mut logic_inc_inputs,  &rm.logic_regions, //|y| y.is_input()),
-      Box::new(|y: Resel| y.is_input()) as Box<dyn Fn(Resel) -> bool>),
-    (&mut output_inc_inputs, &rm.output_regions,//|y| y.is_input()),
-      Box::new(|y: Resel| y.is_input()) as Box<dyn Fn(Resel) -> bool>),
-    (&mut output_inc_logics, &rm.output_regions,//|y| y.is_logic()),
-      Box::new(|y: Resel| y.is_logic()) as Box<dyn Fn(Resel) -> bool>),
-    (&mut wire_inc_outputs,  &rm.wire_regions,  //|y| y.is_output()),
-      Box::new(|y: Resel| y.is_output()) as Box<dyn Fn(Resel) -> bool>),
-  ] {
-    for (x_i, ri) in x_regions.iter().enumerate() {
-      assert_eq!(x_i, x_inc_y.len());
-      x_inc_y.push(vec![]);
-
-      for adj_ri in rm.get_adjacent_regions(*ri) {
-
-        if y_condition(rm.region_to_resel[adj_ri]) {
-          x_inc_y[x_i].push(rm.reverse_dense[adj_ri])
-        }
-      }
-    }
-  }
-  
+  // x_inc_y[dense x index] -> dense indices of the adjacent y regions,
+  // e.g. input_inc_wires[dense input index] -> list of dense wire indices
+  let incidences = |x_regions: &[usize], is_y: fn(&Resel) -> bool| -> Vec<Vec<usize>> {
+    x_regions.iter().map(|&ri| {
+      rm.get_adjacent_regions(ri).into_iter()
+        .filter(|&adj_ri| is_y(&rm.region_to_resel[adj_ri]))
+        .map(|adj_ri| rm.reverse_dense[adj_ri])
+        .collect()
+    }).collect()
+  };
 
   IncidenceMap{
-    input_inc_wires,
-    logic_inc_inputs,
-    output_inc_inputs,
-    output_inc_logics,
-    wire_inc_outputs,
+    input_inc_wires:   incidences(&rm.input_regions,  Resel::is_wire),
+    logic_inc_inputs:  incidences(&rm.logic_regions,  Resel::is_input),
+    output_inc_inputs: incidences(&rm.output_regions, Resel::is_input),
+    output_inc_logics: incidences(&rm.output_regions, Resel::is_logic),
+    wire_inc_outputs:  incidences(&rm.wire_regions,   Resel::is_output),
   }
 }
 

@@ -217,7 +217,7 @@ mod reselboard_tests {
   };
 
   #[test]
-  fn test_regon_map_basic() {
+  fn test_region_map_basic() {
     for rb in [
       ReselBoard::from(vec![vec![Resel::Empty]]),
       ReselBoard::from(load_image_from_filename("./src/testing/test_01_new-palette.png").unwrap()),

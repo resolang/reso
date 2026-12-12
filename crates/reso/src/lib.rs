@@ -18,11 +18,9 @@
 
 pub mod resel;
 pub mod reselboard;
-#[allow(unused_parens)]
 pub mod regionmap;
 pub mod incidencemap;
 pub mod wiregroup;
-#[allow(unused_parens)]
 pub mod resocircuit;
 pub mod animate;
 

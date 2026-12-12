@@ -94,21 +94,6 @@ pub fn image_to_vecvecresel(img: &DynamicImage) -> Vec<Vec<Resel>> {
   reselboard
 }
 
-// Instantiate DynamicImage from &Vec<Vec<Resel>>;
-/*
-// todo another time; DynamicImage is hard to work with, can't figure this out
-pub fn vecvecresel_to_image(board: &Vec<Vec<Resel>>) -> DynamicImage {
-  // todo: Another place where we'd benefit from using 'grid'. Needs checks
-  let width = board.len();
-  let height = board[0].len();
-
-  let as_pixels: Vec<Vec<Rgba<u8>>> = board.into_iter()
-    .map(|row| {row.into_iter()
-      .map(|resel: &Resel| <Rgba<u8>>::from(*resel)).collect()
-    }).collect();
-}
-*/
-
 /// Instantiate a ReselBoard from ascii rows, e.g. `["OO+OO", "..=.."]`.
 /// Each string is one row (y); each char is one resel (x).
 /// Uses the ascii palette of `Resel::from(&str)`; unknown chars (e.g. `.`) are Empty.
@@ -190,7 +175,7 @@ pub fn delta_to_neighbor(
 
 /// Get a list of absolute coordinates of neighbors
 /// Given deltas, the pixel they apply to, and the board width/height 
-/// Conveneince wrapping over delta_to_neighbor.
+/// Convenience wrapper over delta_to_neighbor.
 pub fn get_neighbors(
   deltas: Vec<(isize, isize)>, x: usize, y: usize, width: usize, height: usize
 ) -> Vec<(usize, usize)> {

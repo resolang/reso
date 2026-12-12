@@ -48,25 +48,8 @@ impl From<ReselBoard> for ResoCircuit {
     let im = IncidenceMap::from(&rm);
     let wg = WireGroups::from(&rm);
 
-    /* get state of all the wires
-
-    python:
-    wire_state = [
-      rm.region_to_resel[region].wire_state()
-      for region in rm.wire_regions
-    ]
-
-    regionmap currently takes wire region state as the
-    first pixel (on or off) it encounters.
-
-    this means something like `oOOOO` would be recorded
-    as WireOrangeOff, because `o` would be encountered first.
-
-    it _should_ update the entire region state on the subsequent
-    `O` but we don't.
-
-    this won't be a problem for nicely-defined circuits
-    */
+    // Initial state of each wire region: a region with any "on" pixel
+    // is on (the region map classes it as on)
     let mut wire_state: Vec<bool> = rm.wire_regions.iter().map(
       |region| {
         rm.region_to_resel[*region]

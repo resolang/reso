@@ -67,7 +67,7 @@ In this implementation, the logic graph of a Reso circuit is compiled from 2D  b
   - Each region represents a node. See `regionmap.rs` for more info.
 4. Adjacency between regions is calculated to form the logic graph (`IncidenceMap`). Adjacency is always orthogonal, even for wires (`RegionMap::get_adjacent_regions`).
 5. Wire regions linked by wire crossings are grouped into `WireGroups` (`wiregroup.rs`). See "Wire crossings" below.
-6. `ResoCircuit::from(ReselBoard)` runs steps 3 to 5, reads the initial state of each wire region from the first resel the region mapper encountered, ORs those states over each wire group, and allocates the iteration buffers.
+6. `ResoCircuit::from(ReselBoard)` runs steps 3 to 5, reads the initial state of each wire region (on if any of its resels is on), ORs those states over each wire group, and allocates the iteration buffers.
 
 
 ## Dense indices

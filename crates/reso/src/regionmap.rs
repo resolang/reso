@@ -12,7 +12,6 @@
 //! 
 //! TODO:
 //! - Example code in docs
-//! - Region with mixed on/off wires should be classed as "on".
 //! - add `width`, `height` to `RegionMap`? Or even a whole `ReselBoard`?
 //! - Ensure sorted ordering on all outputs?
 //! 
@@ -34,7 +33,8 @@ use crate::reselboard::{
 /// 
 /// - `xy_to_region[x][y]` = the region index at a given coordinate
 /// - `region_to_xys[i]`   = the coordinate of a region index
-/// - `region_to_resel[i]` = the Resel of a given region
+/// - `region_to_resel[i]` = the Resel of a given region (a wire region with
+///   any "on" pixel is "on")
 /// - The "dense indices" maintain a list of region indices
 ///   four different types of resel.
 ///   - `wire_regions` for wires (Orange, Sapphire, Lime, on or off)
@@ -160,8 +160,11 @@ fn region_map_from_reselboard(
 
       while let Some((x, y)) = neighbors.pop() {
         // Record new pixel in our region
-        
         xy_to_region[x][y] = region_idx;
+        // A wire region with any "on" pixel is on (e.g. `oOOO`)
+        if rb.board[x][y].wire_state() == Some(true) {
+          region_to_resel[region_idx] = rb.board[x][y];
+        }
         region_to_xys[region_idx].push((x,y));
         visited[x][y] = true;
 
@@ -351,7 +354,8 @@ mod reselboard_tests {
       rm.region_to_resel,
       vec![
         Resel::Empty,
-        Resel::WireOrangeOn, Resel::WireLimeOn, Resel::WireSapphireOff,
+        // The sapphire region mixes off and on resels, so it's on
+        Resel::WireOrangeOn, Resel::WireLimeOn, Resel::WireSapphireOn,
         Resel::Input, Resel::Input
       ]
     );
@@ -435,7 +439,7 @@ mod reselboard_tests {
       vec![
         Resel::Empty,
         Resel::WireLimeOn,
-        Resel::WireOrangeOff,
+        Resel::WireOrangeOn, // mixes off and on resels, so it's on
         Resel::WireSapphireOn,
         Resel::Input,
         Resel::Input
@@ -592,6 +596,20 @@ mod reselboard_tests {
 
   // todo: We could use more tests for more examples.
   // todo: The above tests could be made more robust; too fragile to ordering
-}
 
-// eof
+  #[test]
+  fn test_mixed_wire_region_is_on() {
+    use crate::reselboard::ascii_to_reselboard;
+    for rows in [
+      [".oOOO.", "......"],
+      [".OOOo.", "......"],
+      [".oooo.", ".....O"], // diagonal: one region
+    ] {
+      let rm = RegionMap::from(&ascii_to_reselboard(&rows));
+      assert_eq!(rm.wire_regions.len(), 1, "{:?}", rows);
+      assert_eq!(rm.region_to_resel[rm.wire_regions[0]], Resel::WireOrangeOn, "{:?}", rows);
+    }
+    let rm = RegionMap::from(&ascii_to_reselboard(&[".ssss.", "......"]));
+    assert_eq!(rm.region_to_resel[rm.wire_regions[0]], Resel::WireSapphireOff);
+  }
+}

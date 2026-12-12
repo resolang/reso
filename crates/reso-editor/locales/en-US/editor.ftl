@@ -28,12 +28,13 @@ tool-tooltip = { $tool }  ({ $key })
 
 # Help text, shown under the tools and on hover. The torus: the board wraps
 # around at its edges, so moving off the right edge comes back on the left.
-tool-cursor-help = Click a region to select it (wires select their whole group). Drag the selection to move it, wrapping around the torus; drag anywhere else to pan.
-tool-select-help = Drag to select a rectangle. Move it with the Cursor; copy, cut and paste from the Edit menu.
-tool-eyedropper-help = Click to pick a color. Left: primary, right: secondary.
-tool-line-help = Drag a straight line.
-tool-fill-help = Flood-fill the area of one exact color (doesn't wrap).
-tool-rect-help = Drag a rectangle (outline, or filled with the option below).
+tool-cursor-help = Cursor: Drag to pan, click to select. 
+tool-select-help = Rectangle selection. Move with the Cursor.
+tool-pencil-help = Pencil: Draw resels
+tool-eyedropper-help = Color picker. Left: primary, right: secondary.
+tool-line-help = Line tool, for straight lines.
+tool-fill-help = Bucket / flood fill contiguous areas. (Does not wrap!)
+tool-rect-help = Rectangle draw (outline or filled)
 
 # Checkbox under the tools when the Rect tool is chosen.
 rect-filled = Filled

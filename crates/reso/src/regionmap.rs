@@ -83,16 +83,16 @@ impl RegionMap {
         *x, *y, self.width, self.height
       ) {
         let neighbor_region = self.xy_to_region[nx][ny];
-        if (
-          region != neighbor_region
-          && !adjacent_regions.contains(&neighbor_region)
-        ) {
+        if region != neighbor_region {
           adjacent_regions.push(neighbor_region)
         }
       }
     }
 
-    adjacent_regions.sort();
+    // Sort and dedup at the end: checking `contains` on every push is
+    // quadratic for a big wire touching many nodes
+    adjacent_regions.sort_unstable();
+    adjacent_regions.dedup();
     adjacent_regions
   }
 }

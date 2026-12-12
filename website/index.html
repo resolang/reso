@@ -2,7 +2,6 @@
 <!--
   The Reso website. Build with website/build.sh, which adds the editor (editor/),
   the player (player/), fonts, GIFs, images and circuits.
-  Text marked "Claude-written" is a placeholder for Lynn to replace (see TODOs.md).
 -->
 <html lang="en">
 <head>
@@ -10,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Reso -- A visual logic circuit design language</title>
-  <meta name="description" content="Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.">
+  <meta name="description" content="Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone, Piet, and Conway's Game of Life.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -33,10 +32,9 @@
 <section class="hero">
   <div>
     <h1>Reso</h1>
-    <p>Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone and Conway's Game of Life.</p>
+    <p>Reso is a visual circuit design language, meant to let anybody who can draw pixel art create executable logic circuits, inspired by Redstone, Piet, and Conway's Game of Life.</p>
     <div class="buttons">
-      <!-- Claude-written -->
-      <a class="button primary" href="editor/index.html?src=../circuits/reso_logo.png" data-circuit="circuits/reso_logo.png">Edit the logo</a>
+      <a class="button primary" href="editor/index.html?src=../circuits/reso_logo.png" data-circuit="circuits/reso_logo.png">Open logo in the editor</a>
       <a class="button" href="editor/index.html" target="_blank">Open editor in new tab</a>
       <button class="button" popovertarget="how">How does it work?</button>
     </div>
@@ -55,15 +53,14 @@
     <div class="screen" style="--aspect: 24 / 22" data-player="circuits/demo_all_features.png" data-speed="3">
       <img class="pixels" src="images/demo.gif" width="384" height="304" alt="The demo circuit, running">
     </div>
-    <figcaption>A small circuit showing every feature: all three wire colors, input/output gates, AND and XOR (a half adder), and wire crossings (same-color and color-changing).
+    <figcaption>Like the logo, this circuit shows off Reso's features! Colored wires carry boolean values to input nodes, which pass through logic and output nodes. Wire crossings are demonstrated too.
       <a href="editor/index.html?src=../circuits/demo_all_features.png" data-circuit="circuits/demo_all_features.png">Open in the editor</a></figcaption>
   </figure>
   <figure>
     <div class="screen" style="--aspect: 303 / 260" data-player="circuits/seven_segment.png" data-speed="16">
-      <img class="pixels" src="images/seven_segment.gif" width="606" height="442" alt="A hex counter on a seven-segment display, running">
+      <img class="pixels" src="images/seven_segment.gif" width="606" height="442" alt="A hex counter on a seven-segment display.">
     </div>
-    <!-- Claude-written -->
-    <figcaption>A seven-segment display counting in hex, 0 to F: a clock, a 4-bit counter, and a decoder.
+    <figcaption>A clock, a 4-bit counter, and a seven-segment display and decoder! Counting in hex, from 0...F.
       <a href="editor/index.html?src=../circuits/seven_segment.png" data-circuit="circuits/seven_segment.png">Open in the editor</a></figcaption>
   </figure>
   </div>
@@ -72,9 +69,9 @@
 <section id="installation">
   <h2>Installation and usage</h2>
   <table class="crates">
-    <tr><td><code>reso-cli</code></td><td>The <code>reso</code> command: run a circuit, save each step as PNG or the whole run as a GIF.</td></tr>
-    <tr><td><code>reso</code></td><td>The engine library: compiles images into circuits and simulates them. Builds for the web (wasm) too.</td></tr>
-    <tr><td><code>reso-editor</code></td><td>The editor, plus <code>reso-player</code>, a simulator for embedding in web pages. Desktop and browser.</td></tr>
+    <tr><td><code>reso-cli</code></td><td>The <code>reso</code> command: uses the <code>reso</code> library to compile and execute a circuit, outputting as <code>png</code> or <code>gif</code>.</td></tr>
+    <tr><td><code>reso</code></td><td>The engine library: compiles images into circuits and simulates them. Builds for the web with WASM.</td></tr>
+    <tr><td><code>reso-editor</code></td><td>The editor, plus <code>reso-player</code>, a simulator for embedding in web pages. Desktop and browser (see the editor!)</td></tr>
   </table>
 <pre><code># Compile Reso from source
 git clone git@github.com:resolang/reso.git
@@ -96,8 +93,9 @@ cargo run -p reso-editor --release</code></pre>
 <div id="how" class="popup" popover>
   <button class="button close" popovertarget="how" popovertargetaction="hide">Close</button>
   <h2>Circuit execution</h2>
-  <p><em>A brief description of how programs run:</em> <strong>Wires</strong> push their signals through <strong>input nodes</strong>. There are three different colors of wire (orange, sapphire, and lime). Input nodes pass these signals to <strong>logic nodes</strong> and <strong>output nodes</strong>. Logic nodes are used to calculate the 'AND' or 'XOR' of every input signal, and push these on to <strong>output nodes</strong>. The output nodes act as one big <em>OR</em> gate, pushing the new signals out to wires.</p>
-  <p>The colors of different wires don't have any significance. They exist to make it easier to wire on the 2D torus, and to make it easier to keep track of the meaning of wires.</p>
+  <p>Basically: <strong>Wires</strong> push their signals through <strong>input nodes</strong>. The three different colors of wire (orange, sapphire, and lime) have no semantic meaning. Input nodes pass these signals to <strong>logic nodes</strong> and <strong>output nodes</strong>. The two logic nodes are used to calculate the 'AND' or 'XOR' over their input signals, and push these on to <strong>output nodes</strong>. The output nodes act as one big <em>OR</em> gate, pushing the new signals out to wires.</p>
+  <p>Again, the colors of different wires don't have any significance. They exist to make it easier to wire circuits, and to make it easier to keep track of the meaning of wires.</p>
+  <p>The board wraps around the edges, on a torus. (Think "Pac-Man"). This makes it easy to connect wires from one edge to the other.</p>
 
   <h3 id="palette">Palette</h3>
   <p>There are ten semantically relevant colors which get compiled, the other 16777206 colors are ignored. Black and white are reserved to <em>never</em> have semantic meaning.</p>
@@ -119,6 +117,7 @@ cargo run -p reso-editor --release</code></pre>
 
   <h3 id="crossings" style="margin-top: 18px">Wire crossings</h3>
   <p>Wires can cross over each other using an <strong>input</strong> node (<code>+</code>, dark purple) that isn't connected to anything else. We call this a <em>crossing</em>.</p>
+  <p>This feature was introduced in Reso v0.1.0 to improve the ergonomics of complicated circuits in a largely backwards-compatible way.</p>
   <div class="two">
     <figure>
       <img class="pixels" src="images/crossing_plus_16x.png" width="224" height="224" alt="Two orange wires crossing through a plus-shaped input block">

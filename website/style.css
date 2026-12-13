@@ -202,9 +202,3 @@ footer { max-width: 1000px; margin: 0 auto; padding: 4px 20px 28px; color: var(-
 .popup::backdrop { background: rgba(20, 24, 30, 0.45); }
 .popup .close { float: right; margin: -4px -8px 0 12px; }
 
-/* A button that looks like the bar's links */
-button.link {
-  font: inherit; color: var(--text); text-shadow: var(--engrave);
-  background: none; border: 0; padding: 0; cursor: pointer;
-}
-button.link:hover { color: var(--link); }

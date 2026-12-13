@@ -4,7 +4,7 @@
 
 ### Added
 
-- Basic examples in `examples/basics/` (made by `gen_basics.py`), also on the website: an oscillator, OR, AND and XOR gates driven by two clocks, and a half adder.
+- Basic examples in `examples/basics/` (made by `gen_basics.py`), also on the website: an oscillator, OR, AND and XOR gates driven by two clocks, a half adder, a set/reset latch (with a constant wire and a NOT made from XOR), and a full adder.
 
 ### Changed
 

@@ -409,6 +409,26 @@ use super::*;
         }
       }
     }
+
+    // The latch: S pulses at t = 0 mod 8 and R at 4; NOT R (R XOR a wire that
+    // holds itself on) follows R a step later, and Q = S or (Q and NOT R).
+    let mut rc = load("latch");
+    for t in 0..16usize {
+      if t > 0 { rc.iterate() }
+      let got = [(26, 7), (2, 7), (4, 16), (15, 11), (30, 14)].map(|xy| wire_at(&rc, xy));
+      let want = [t % 8 == 0, t % 8 == 4, true, (t + 7) % 8 != 4, (1..=5).contains(&(t % 8))];
+      assert_eq!(got, want, "latch (S, R, ONE, NOT R, Q), t={t}");
+    }
+
+    // The full adder: A, B and Cin count 0..7; sum and carry follow 2 steps later.
+    let mut rc = load("full_adder");
+    for t in 0..16usize {
+      if t > 0 { rc.iterate() }
+      let ones = |t: usize| [t % 2 == 1, t % 4 >= 2, t % 8 >= 4].iter().filter(|&&x| x).count();
+      let got = [(12, 3), (16, 10), (1, 20), (53, 6), (53, 16)].map(|xy| wire_at(&rc, xy));
+      let n = ones(t + 6);   // the count two steps before
+      assert_eq!(got, [t % 2 == 1, t % 4 >= 2, t % 8 >= 4, n % 2 == 1, n >= 2], "full adder (A, B, Cin, sum, carry), t={t}");
+    }
   }
 
   #[test]

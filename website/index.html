@@ -50,6 +50,41 @@
   <h2>Examples</h2>
   <div class="examples">
   <figure>
+    <div class="screen" style="--aspect: 12 / 6" data-player="circuits/oscillator.png" data-speed="2">
+      <img class="pixels" src="images/oscillator.gif" width="192" height="96" alt="An oscillator: two wires in a ring, blinking">
+    </div>
+    <figcaption>An <strong>oscillator</strong>: wire, input, output, wire, input, output, and back to the first wire. The two wires swap their signal every step. <!-- Claude-written -->
+      <a href="editor/index.html?src=../circuits/oscillator.png" data-circuit="circuits/oscillator.png">Open in the editor</a></figcaption>
+  </figure>
+  <figure>
+    <div class="screen" style="--aspect: 39 / 13" data-player="circuits/or_gate.png" data-speed="2">
+      <img class="pixels" src="images/or_gate.gif" width="624" height="208" alt="Two clocks driving an OR gate and a lamp">
+    </div>
+    <figcaption>An <strong>OR</strong> gate. The top clock blinks every step and the bottom one every two steps, so together they go through 00, 01, 10 and 11. Both wires touch one input node, and the output node (the gate's body) ORs them onto the lamp. <!-- Claude-written -->
+      <a href="editor/index.html?src=../circuits/or_gate.png" data-circuit="circuits/or_gate.png">Open in the editor</a></figcaption>
+  </figure>
+  <figure>
+    <div class="screen" style="--aspect: 39 / 13" data-player="circuits/and_gate.png" data-speed="2">
+      <img class="pixels" src="images/and_gate.gif" width="624" height="208" alt="Two clocks driving an AND gate and a lamp">
+    </div>
+    <figcaption>An <strong>AND</strong> gate, with the same clocks. Nodes can be any size and shape, as long as they are one connected region, so this AND node is drawn as an AND gate. <!-- Claude-written -->
+      <a href="editor/index.html?src=../circuits/and_gate.png" data-circuit="circuits/and_gate.png">Open in the editor</a></figcaption>
+  </figure>
+  <figure>
+    <div class="screen" style="--aspect: 39 / 13" data-player="circuits/xor_gate.png" data-speed="2">
+      <img class="pixels" src="images/xor_gate.gif" width="624" height="208" alt="Two clocks driving an XOR gate and a lamp">
+    </div>
+    <figcaption>An <strong>XOR</strong> gate. The gray curve is decoration: colors outside the palette are ignored. <!-- Claude-written -->
+      <a href="editor/index.html?src=../circuits/xor_gate.png" data-circuit="circuits/xor_gate.png">Open in the editor</a></figcaption>
+  </figure>
+  <figure>
+    <div class="screen" style="--aspect: 39 / 22" data-player="circuits/half_adder.png" data-speed="2">
+      <img class="pixels" src="images/half_adder.gif" width="624" height="352" alt="A half adder: two clocks, an XOR for the sum and an AND for the carry">
+    </div>
+    <figcaption>A <strong>half adder</strong>: the XOR gives the sum and the AND gives the carry. The top clock's wire crosses the bottom one's on its way to the AND gate. <!-- Claude-written -->
+      <a href="editor/index.html?src=../circuits/half_adder.png" data-circuit="circuits/half_adder.png">Open in the editor</a></figcaption>
+  </figure>
+  <figure>
     <div class="screen" style="--aspect: 24 / 22" data-player="circuits/demo_all_features.png" data-speed="3">
       <img class="pixels" src="images/demo.gif" width="384" height="304" alt="The demo circuit, running">
     </div>

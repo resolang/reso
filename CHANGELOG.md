@@ -2,6 +2,10 @@
 
 ## 0.1.1 (unreleased)
 
+### Added
+
+- Basic examples in `examples/basics/` (made by `gen_basics.py`), also on the website: an oscillator, OR, AND and XOR gates driven by two clocks, and a half adder.
+
 ### Changed
 
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.

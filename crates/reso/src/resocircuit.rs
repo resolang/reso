@@ -374,6 +374,44 @@ use super::*;
   }
 
   #[test]
+  fn test_basic_examples() {
+    // examples/basics (made by gen_basics.py). The oscillator's two wires swap
+    // every step. The gates share two clocks, A = 0 1 0 1 and B = 0 0 1 1, and
+    // light their lamps one step later; the lamps start as after (1, 1).
+    let load = |name: &str| ResoCircuit::from(ReselBoard::from(
+      load_image_from_filename(&format!("../../examples/basics/{name}.png")).unwrap()
+    ));
+    let wire_at = |rc: &ResoCircuit, (x, y): (usize, usize)| {
+      rc.wire_state[rc.rm.reverse_dense[rc.rm.xy_to_region[x][y]]]
+    };
+
+    let mut rc = load("oscillator");
+    for t in 0..8 {
+      if t > 0 { rc.iterate() }
+      assert_eq!((wire_at(&rc, (1, 1)), wire_at(&rc, (10, 1))), (t % 2 == 0, t % 2 == 1), "t={}", t);
+    }
+
+    let (a, b, lamp, carry) = ((12, 3), (16, 10), (35, 6), (35, 16));
+    let gates: [(&str, Vec<((usize, usize), fn(bool, bool) -> bool)>); 4] = [
+      ("or_gate", vec![(lamp, |a, b| a || b)]),
+      ("and_gate", vec![(lamp, |a, b| a && b)]),
+      ("xor_gate", vec![(lamp, |a, b| a ^ b)]),
+      ("half_adder", vec![(lamp, |a, b| a ^ b), (carry, |a, b| a && b)]),
+    ];
+    for (name, lamps) in gates {
+      let mut rc = load(name);
+      for t in 0..8usize {
+        if t > 0 { rc.iterate() }
+        assert_eq!((wire_at(&rc, a), wire_at(&rc, b)), (t % 2 == 1, t % 4 >= 2), "{name} clocks, t={t}");
+        let (pa, pb) = ((t + 3) % 2 == 1, (t + 3) % 4 >= 2);   // A and B one step before
+        for (xy, f) in &lamps {
+          assert_eq!(wire_at(&rc, *xy), f(pa, pb), "{name} lamp at {xy:?}, t={t}");
+        }
+      }
+    }
+  }
+
+  #[test]
   fn test_demo_all_features() {
     // demo_all_features.png: a 3-phase ring (orange -> sapphire -> lime)
     // drives a half adder; the lime ring and both adder outputs pass through

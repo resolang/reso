@@ -316,6 +316,13 @@ dialog-gif-export = Export
 dialog-url = Open from URL
 dialog-url-note = In the browser, the server must allow cross-origin requests (CORS). (Relative URLs work too.)
 dialog-url-open = Open
+# Asks before a PNG dropped on the window replaces the board.
+dialog-drop = Open dropped image?
+# Body of that dialog: file name and its size in pixels.
+dialog-drop-note = Open { $name } ({ $w }x{ $h })? It replaces the current board and clears undo.
+# Buttons of that dialog.
+dialog-drop-open = Open
+dialog-drop-cancel = Cancel
 dialog-width = Width
 dialog-height = Height
 # Tooltips on the - and + buttons beside a number.
@@ -370,7 +377,7 @@ help-esc = Deselect, cancel paste
 help-nudge = Nudge the selection (or the whole board) one pixel, wrapping
 help-open = Open a PNG
 help-save = Save as PNG
-help-drop = Open it
+help-drop = Open it (asks first)
 help-pan = Pan
 help-zoom = Zoom
 help-middle-drag = Pan (any tool)

@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Editor: dropping a PNG on the window asks before it replaces the board ("Open dropped image?", with its name and size). Before, it opened right away, clearing undo. A file that isn't a PNG still just shows an error.
 - Editor: the thin side panel shows tools and palette colors two per row, with the current tool's options (brush size and shape, Filled, Flip and Rotate direction) in one row under the tools, and the primary and secondary colors side by side.
 - Editor: the tools are reordered (Pencil beside Line, Fill beside Pick), and their descriptions are shorter. The tool description and options keep the same space for every tool, so the side panel no longer shifts when you switch tools. They sit in a lighter, inset section that divides the tools from the colors, in place of the separator lines.
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.

@@ -252,7 +252,11 @@ pub struct EditorApp {
   gif_dialog: Option<GifDialog>,
   show_help: bool,
   url_dialog: Option<String>,
+  /// A dropped image waiting for "Open dropped image?": (file name, image)
+  drop_dialog: Option<(String, RgbaImage)>,
   inbox: Inbox,
+  /// Files dropped on the window, read but not yet decoded
+  drop_inbox: Inbox,
   message: String,
   saved_gen: u64,
   themed: bool,
@@ -406,7 +410,9 @@ impl EditorApp {
       watches: Vec::new(),
       gif_dialog: None,
       show_help: false,
+      drop_dialog: None,
       inbox: Inbox::default(),
+      drop_inbox: Inbox::default(),
       message: String::new(),
       saved_gen: 0,
       themed: false,
@@ -501,13 +507,15 @@ impl EditorApp {
 
   fn open_bytes(&mut self, name: String, bytes: &[u8]) {
     match doc::decode_png(bytes) {
-      Ok(img) => {
-        self.name = name.trim_end_matches(".png").to_string();
-        self.set_image(img);
-        self.message = tr!("msg-opened", name = name.as_str());
-      }
+      Ok(img) => self.open_image(name, img),
       Err(e) => self.message = tr!("msg-open-failed", name = name.as_str(), error = e),
     }
+  }
+
+  fn open_image(&mut self, name: String, img: RgbaImage) {
+    self.name = name.trim_end_matches(".png").to_string();
+    self.set_image(img);
+    self.message = tr!("msg-opened", name = name.as_str());
   }
 
   /// Apply a user edit. Records undo if the edit changed anything.
@@ -930,18 +938,19 @@ impl EditorApp {
     }
   }
 
+  /// Dropped files are read into `drop_inbox`, then wait for the "Open dropped image?" dialog.
   fn handle_dropped_files(&mut self, ctx: &egui::Context) {
     let dropped = ctx.input(|i| i.raw.dropped_files.clone());
     for f in dropped {
       let name = f.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
       #[cfg(not(target_arch = "wasm32"))]
       match f.bytes() {
-        Ok(bytes) => self.open_bytes(name, &bytes),
+        Ok(bytes) => self.drop_inbox.lock().unwrap().push((name, Ok(bytes))),
         Err(e) => self.message = tr!("msg-read-failed", name = name.as_str(), error = e.to_string()),
       }
       #[cfg(target_arch = "wasm32")]
       {
-        let inbox = self.inbox.clone();
+        let inbox = self.drop_inbox.clone();
         let ctx = ctx.clone();
         wasm_bindgen_futures::spawn_local(async move {
           match f.bytes_async().await {
@@ -950,6 +959,13 @@ impl EditorApp {
           }
           ctx.request_repaint();
         });
+      }
+    }
+    let dropped: Vec<_> = std::mem::take(&mut *self.drop_inbox.lock().unwrap());
+    for (name, result) in dropped {
+      match result.and_then(|bytes| doc::decode_png(&bytes)) {
+        Ok(img) => self.drop_dialog = Some((name, img)),
+        Err(e) => self.message = tr!("msg-open-failed", name = name.as_str(), error = e),
       }
     }
     let opened: Vec<_> = std::mem::take(&mut *self.inbox.lock().unwrap());
@@ -1646,6 +1662,27 @@ impl EditorApp {
         self.open_url(url.trim(), ctx);
       } else if open {
         self.url_dialog = Some(url);
+      }
+    }
+    if let Some((name, img)) = self.drop_dialog.take() {
+      let mut open = true;
+      let (mut confirm, mut cancel) = (false, false);
+      egui::Window::new(tr("dialog-drop"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+          ui.label(tr!("dialog-drop-note", name = name.as_str(), w = img.width(), h = img.height()));
+          ui.horizontal(|ui| {
+            confirm = ui.button(tr("dialog-drop-open")).clicked();
+            cancel = ui.button(tr("dialog-drop-cancel")).clicked();
+          });
+        });
+      if confirm {
+        self.open_image(name, img);
+      } else if open && !cancel {
+        self.drop_dialog = Some((name, img));
       }
     }
     if self.show_help {
@@ -2385,13 +2422,14 @@ mod tests {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
+      self.frame_with(RawInput { events, ..Default::default() });
+    }
+
+    /// One frame with this input (screen and time filled in)
+    fn frame_with(&mut self, mut input: RawInput) {
       self.time += 1.0 / 60.0;
-      let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
-        time: Some(self.time),
-        events,
-        ..Default::default()
-      };
+      input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)));
+      input.time = Some(self.time);
       let app = &mut self.app;
       let mut out = self.ctx.run_ui(input, |ui| app.show(ui));
       out.textures_delta.clear();
@@ -2898,6 +2936,56 @@ mod tests {
     assert_eq!(h.app.name, "test_crossing");
     h.app.open_url("/no/such/file.png", &h.ctx.clone());
     h.frame(vec![]);
+    assert!(h.app.message.starts_with("Could not open"), "{}", h.app.message);
+  }
+
+  /// A file dropped from memory, for tests
+  #[derive(Debug)]
+  struct MemFile(std::path::PathBuf, Vec<u8>);
+
+  impl egui::DroppedFile for MemFile {
+    fn path(&self) -> &std::path::Path {
+      &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+      Ok(self.1.clone())
+    }
+  }
+
+  #[test]
+  fn dropped_png_asks_before_opening() {
+    let mut h = Harness::new();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../reso/src/testing/test_crossing.png");
+    let bytes = std::fs::read(path).unwrap();
+    let drop = |h: &mut Harness, name: &str, bytes: Vec<u8>| {
+      h.frame_with(RawInput {
+        dropped_files: vec![std::sync::Arc::new(MemFile(name.into(), bytes))],
+        ..Default::default()
+      });
+    };
+    let before = h.app.img.clone();
+
+    // Cancel keeps the board
+    drop(&mut h, "test_crossing.png", bytes.clone());
+    h.frame(vec![]);
+    assert!(h.app.drop_dialog.is_some());
+    assert_eq!(h.app.img, before, "nothing opens before confirming");
+    h.app.drop_dialog = None; // what Cancel and the close button do
+    h.frame(vec![]);
+    assert_eq!(h.app.img, before);
+
+    // Open replaces it
+    drop(&mut h, "test_crossing.png", bytes);
+    h.frame(vec![]);
+    let (name, img) = h.app.drop_dialog.take().unwrap();
+    h.app.open_image(name, img);
+    assert_eq!(h.app.name, "test_crossing");
+    assert_ne!(h.app.img, before);
+
+    // Not a PNG: no dialog, just a message
+    drop(&mut h, "notes.txt", b"hello".to_vec());
+    h.frame(vec![]);
+    assert!(h.app.drop_dialog.is_none());
     assert!(h.app.message.starts_with("Could not open"), "{}", h.app.message);
   }
 

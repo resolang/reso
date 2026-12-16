@@ -5,6 +5,7 @@
 ### Added
 
 - Basic examples in `examples/basics/` (made by `gen_basics.py`), also on the website: an oscillator, OR, AND and XOR gates driven by two clocks, a half adder, a set/reset latch (with a constant wire and a NOT made from XOR), and a full adder.
+- Editor: a Circle tool (E), right of Rect, for circles and ellipses, outlined or filled. While dragging a Rect or Circle, Shift makes it square (a circle) and Cmd/Ctrl draws it from the center, as in Affinity.
 
 ### Changed
 

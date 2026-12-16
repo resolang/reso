@@ -318,6 +318,7 @@ pub enum Icon {
   Line,
   Fill,
   Rect,
+  Circle,
   Undo,
   Redo,
   /// Chevrons: collapse (pointing left) and expand (right) the side panel
@@ -421,6 +422,7 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       stroke(2.0),
       egui::StrokeKind::Middle,
     )],
+    Icon::Circle => vec![Shape::circle_stroke(center, 6.0, stroke(2.0))],
     Icon::Collapse | Icon::Expand => {
       let d = if icon == Icon::Collapse { 1.0 } else { -1.0 };
       [-3.5, 2.0]

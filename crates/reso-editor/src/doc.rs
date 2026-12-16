@@ -190,6 +190,64 @@ pub fn draw_rect(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, fill
   changed
 }
 
+/// The corners of a shape dragged from `start` to `end`. `square` makes it
+/// as wide as it is tall (the longer side wins); `centered` puts `start` at
+/// its center instead of a corner.
+pub fn shape_corners(start: (i64, i64), end: (i64, i64), square: bool, centered: bool) -> ((i64, i64), (i64, i64)) {
+  let (mut dx, mut dy) = (end.0 - start.0, end.1 - start.1);
+  if square {
+    // Centered, the size is 2 * d + 1 either way; from a corner, |d| + 1
+    let d = dx.abs().max(dy.abs());
+    dx = if dx < 0 { -d } else { d };
+    dy = if dy < 0 { -d } else { d };
+  }
+  if centered {
+    ((start.0 - dx, start.1 - dy), (start.0 + dx, start.1 + dy))
+  } else {
+    (start, (start.0 + dx, start.1 + dy))
+  }
+}
+
+/// The pixels of the ellipse that fits the box with corners a and b (inclusive):
+/// all of it, or (not `filled`) its outline, which is one pixel thick and 8-connected.
+pub fn ellipse_points(a: (i64, i64), b: (i64, i64), filled: bool) -> Vec<(i64, i64)> {
+  let (x0, y0, x1, y1) = rect_bounds(a, b);
+  let (w, h) = ((x1 - x0 + 1) as f64, (y1 - y0 + 1) as f64);
+  let (cx, cy) = (x0 as f64 + (w - 1.0) / 2.0, y0 as f64 + (h - 1.0) / 2.0);
+  // A little inside the box, so small circles come out round (a 3x3 one is a plus)
+  let (rx, ry) = (w / 2.0 - 0.25, h / 2.0 - 0.25);
+  // One or two pixels thin, it is the whole box (a bar)
+  let bar = w <= 2.0 || h <= 2.0;
+  let inside = |x: i64, y: i64| {
+    let (u, v) = ((x as f64 - cx) / rx, (y as f64 - cy) / ry);
+    (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (bar || u * u + v * v <= 1.0)
+  };
+  let mut pts = Vec::new();
+  for y in y0..=y1 {
+    for x in x0..=x1 {
+      if inside(x, y) && (filled || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dy)| !inside(x + dx, y + dy))) {
+        pts.push((x, y));
+      }
+    }
+  }
+  pts
+}
+
+/// Draw an ellipse that fits the box with corners a and b; with `wrap`, parts
+/// off the board wrap around the torus (and it is at most the board's size).
+pub fn draw_ellipse(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, filled: bool, wrap: bool) -> bool {
+  let (x0, y0, mut x1, mut y1) = rect_bounds(a, b);
+  if wrap {
+    x1 = x1.min(x0 + img.width() as i64 - 1);
+    y1 = y1.min(y0 + img.height() as i64 - 1);
+  }
+  let mut changed = false;
+  for (x, y) in ellipse_points((x0, y0), (x1, y1), filled) {
+    changed |= plot(img, x, y, px, wrap);
+  }
+  changed
+}
+
 /// Flood fill the 4-connected area of exactly-matching color at (x, y).
 /// Does not wrap around the edges: a fill is a drawing operation, not a circuit one.
 pub fn flood_fill(img: &mut RgbaImage, x: i64, y: i64, px: Px) -> bool {
@@ -434,6 +492,38 @@ mod tests {
     assert_eq!(ascii(&img), ["++..+", "....."]);
     draw_line(&mut img, (3, 1), (6, 1), px_of(Resel::Output), 1, true);
     assert_eq!(ascii(&img), ["++..+", "==.=="]);
+  }
+
+  #[test]
+  fn shape_corners_square_and_centered() {
+    assert_eq!(shape_corners((2, 2), (5, 3), false, false), ((2, 2), (5, 3)));
+    // Shift: the longer side wins, keeping the drag's direction
+    assert_eq!(shape_corners((2, 2), (5, 3), true, false), ((2, 2), (5, 5)));
+    assert_eq!(shape_corners((5, 5), (3, 6), true, false), ((5, 5), (3, 7)));
+    // Cmd: the start is the center
+    assert_eq!(shape_corners((5, 5), (7, 6), false, true), ((3, 4), (7, 6)));
+    assert_eq!(shape_corners((5, 5), (7, 6), true, true), ((3, 3), (7, 7)));
+  }
+
+  #[test]
+  fn ellipse_outline_and_fill() {
+    let mut img = blank(7, 6);
+    draw_ellipse(&mut img, (4, 4), (0, 0), px_of(Resel::Input), false, false);
+    assert_eq!(ascii(&img), [".+++...", "+...+..", "+...+..", "+...+..", ".+++...", "......."]);
+    let mut img = blank(5, 3);
+    draw_ellipse(&mut img, (0, 0), (2, 2), px_of(Resel::Output), true, false);
+    draw_ellipse(&mut img, (3, 0), (4, 2), px_of(Resel::AND), true, false);
+    assert_eq!(ascii(&img), [".=.&&", "===&&", ".=.&&"]);
+    // A wide one stays one pixel thick, and connected
+    let pts = ellipse_points((0, 0), (20, 6), false);
+    for &(x, y) in &pts {
+      let near = pts.iter().filter(|&&(u, v)| (u, v) != (x, y) && (u - x).abs() <= 1 && (v - y).abs() <= 1).count();
+      assert!(near >= 2, "({x}, {y}) has {near} neighbors");
+    }
+    // Wrapping, like rectangles
+    let mut img = blank(5, 3);
+    draw_ellipse(&mut img, (-1, 0), (1, 2), px_of(Resel::Input), true, true);
+    assert_eq!(ascii(&img), ["+....", "++..+", "+...."]);
   }
 
   #[test]

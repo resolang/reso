@@ -36,11 +36,12 @@ enum Tool {
   Line,
   Fill,
   Rect,
+  Circle,
 }
 
 impl Tool {
   /// In the order of the tool grid, two per row
-  const ALL: [Tool; 7] = [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect];
+  const ALL: [Tool; 8] = [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect, Tool::Circle];
 
   fn label(self) -> String {
     tr(match self {
@@ -51,6 +52,7 @@ impl Tool {
       Tool::Line => "tool-line",
       Tool::Fill => "tool-fill",
       Tool::Rect => "tool-rect",
+      Tool::Circle => "tool-circle",
     })
   }
 
@@ -63,6 +65,7 @@ impl Tool {
       Tool::Line => Icon::Line,
       Tool::Fill => Icon::Fill,
       Tool::Rect => Icon::Rect,
+      Tool::Circle => Icon::Circle,
     }
   }
 
@@ -75,6 +78,7 @@ impl Tool {
       Tool::Line => Key::L,
       Tool::Fill => Key::F,
       Tool::Rect => Key::R,
+      Tool::Circle => Key::E,
     }
   }
 
@@ -90,7 +94,12 @@ impl Tool {
 
   /// Shapes draw outlined or filled
   fn has_fill(self) -> bool {
-    matches!(self, Tool::Rect)
+    self.is_shape()
+  }
+
+  /// Rect and Circle: dragged out from a corner (or the center, with Cmd)
+  fn is_shape(self) -> bool {
+    matches!(self, Tool::Rect | Tool::Circle)
   }
 
   /// What the tool does, shown under the tools and on hover; empty for none
@@ -103,6 +112,7 @@ impl Tool {
       Tool::Line => tr("tool-line-help"),
       Tool::Fill => tr("tool-fill-help"),
       Tool::Rect => tr("tool-rect-help"),
+      Tool::Circle => tr("tool-circle-help"),
     }
   }
 }
@@ -151,6 +161,7 @@ pub struct EditorApp {
   secondary: Px,
   /// The "other" (off-palette, decoration) color in the palette
   custom: Px,
+  /// Rect and Circle draw filled shapes
   rect_filled: bool,
   /// Pencil and Line width in pixels, 1..=doc::MAX_BRUSH
   brush: u32,
@@ -1607,12 +1618,19 @@ impl EditorApp {
           }
         }
         Tool::Rect => {
-          let (x0, y0, x1, y1) = doc::rect_bounds(d.start, d.last);
+          let (a, b) = shape_corners(ui, d);
+          let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
           if self.rect_filled {
             painter.rect_filled(px_rect(x0, y0).union(px_rect(x1, y1)), 0.0, c);
           } else {
             let r = px_rect(x0, y0).union(px_rect(x1, y1));
             painter.rect_stroke(r.shrink(self.zoom / 2.0), 0.0, Stroke::new(self.zoom, c), egui::StrokeKind::Middle);
+          }
+        }
+        Tool::Circle => {
+          let (a, b) = shape_corners(ui, d);
+          for (x, y) in doc::ellipse_points(a, b, self.rect_filled) {
+            painter.rect_filled(px_rect(x, y), 0.0, c);
           }
         }
         _ => {}
@@ -1650,7 +1668,7 @@ impl EditorApp {
         let ((x0, y0), n) = doc::brush_square((x, y), self.brush);
         let r = px_rect(x0, y0).union(px_rect(x0 + n - 1, y0 + n - 1));
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
-      } else if matches!(self.tool, Tool::Rect | Tool::Fill | Tool::Eyedropper) {
+      } else if self.tool.is_shape() || matches!(self.tool, Tool::Fill | Tool::Eyedropper) {
         painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
       }
     }
@@ -1693,7 +1711,7 @@ impl EditorApp {
     let q = if wrap { doc::wrap_point(&self.img, p) } else { p };
 
     match self.tool {
-      Tool::Pencil | Tool::Line | Tool::Rect | Tool::Select => {
+      Tool::Pencil | Tool::Line | Tool::Rect | Tool::Circle | Tool::Select => {
         if pressed && self.drag.is_none() {
           // egui starts a drag after the pointer moves a little: begin where it was pressed
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
@@ -1738,9 +1756,11 @@ impl EditorApp {
                 let brush = self.brush;
                 self.edit(|img| doc::draw_line(img, d.start, d.last, color, brush, wrap));
               }
-              Tool::Rect => {
+              Tool::Rect | Tool::Circle => {
                 let filled = self.rect_filled;
-                self.edit(|img| doc::draw_rect(img, d.start, d.last, color, filled, wrap));
+                let (a, b) = shape_corners(ui, &d);
+                let draw = if self.tool == Tool::Rect { doc::draw_rect } else { doc::draw_ellipse };
+                self.edit(|img| draw(img, a, b, color, filled, wrap));
               }
               Tool::Select
                 if d.start == d.last && resp.clicked() => {
@@ -1959,6 +1979,9 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Plain("L"), "help-line"),
     (Plain("F"), "help-fill"),
     (Plain("R"), "help-rect"),
+    (Plain("E"), "help-circle"),
+    (Words("help-key-shift-drag"), "help-shift-drag"),
+    (Words("help-key-cmd-drag"), "help-cmd-drag"),
   ]),
   ("heading-colors", &[
     (Plain("1 … 0"), "help-palette"),
@@ -2006,7 +2029,7 @@ fn help_ui(ui: &mut egui::Ui) {
       for (keys, action) in *rows {
         let keys = match keys {
           Plain(k) => k.replace("Cmd", cmd),
-          Words(id) => tr(id),
+          Words(id) => tr!(id, cmd = cmd),
         };
         theme::keycap(ui, &keys);
         ui.label(tr(action));
@@ -2032,6 +2055,13 @@ fn key_name(key: Key) -> &'static str {
 }
 
 /// "Cmd+K" on macOS, "Ctrl+K" elsewhere (bundled fonts have no ⌘ glyph)
+/// The corners of the Rect or Circle being dragged: Shift makes it square
+/// (a circle), Cmd (Ctrl) draws it from the center, as in Affinity.
+fn shape_corners(ui: &egui::Ui, d: &Drag) -> ((i64, i64), (i64, i64)) {
+  let m = ui.input(|i| i.modifiers);
+  doc::shape_corners(d.start, d.last, m.shift, m.command)
+}
+
 fn shortcut(ctx: &egui::Context, key: &str) -> String {
   let cmd = if ctx.os() == egui::os::OperatingSystem::Mac { "Cmd" } else { "Ctrl" };
   format!("{cmd}+{key}")
@@ -2179,6 +2209,11 @@ mod tests {
         self.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]);
       }
       self.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    }
+
+    /// Hold down (or let go of) modifier keys
+    fn hold(&mut self, mods: Modifiers) {
+      self.frame(vec![Event::ModifiersChanged(mods)]);
     }
 
     fn px(&self, x: u32, y: u32) -> Px {
@@ -2371,6 +2406,41 @@ mod tests {
     h.click(10, 4);
     assert_eq!(h.px(10, 4), doc::px_of(Resel::XOR));
     assert_eq!(h.px(0, 11), EMPTY);
+  }
+
+  #[test]
+  fn circle_tool_with_shift_and_cmd() {
+    let mut h = Harness::new();
+    h.app.set_image(doc::blank(16, 12));
+    h.frame(vec![]);
+    h.frame(vec![]);
+    let out = doc::px_of(Resel::Output);
+    h.app.primary = out;
+    h.key(Key::E, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Circle);
+    // A 5x5 circle from its corner
+    h.drag((0, 0), (4, 4));
+    assert_eq!(h.px(2, 0), out);
+    assert_eq!(h.px(0, 0), EMPTY);
+    assert_eq!(h.px(2, 2), EMPTY);
+    // Shift: as wide as tall; Cmd: from the center
+    h.app.set_image(doc::blank(16, 12));
+    h.hold(Modifiers::SHIFT | Modifiers::COMMAND);
+    h.drag((8, 6), (11, 7));
+    h.hold(Modifiers::NONE);
+    let img = h.app.img.clone();
+    let lit: Vec<_> = img.enumerate_pixels().filter(|p| *p.2 == out).map(|p| (p.0, p.1)).collect();
+    let (xs, ys): (Vec<_>, Vec<_>) = lit.iter().copied().unzip();
+    assert_eq!((xs.iter().min(), xs.iter().max()), (Some(&5), Some(&11)));
+    assert_eq!((ys.iter().min(), ys.iter().max()), (Some(&3), Some(&9)));
+    // Rect: Shift makes a square
+    h.key(Key::R, Modifiers::NONE);
+    h.app.set_image(doc::blank(16, 12));
+    h.hold(Modifiers::SHIFT);
+    h.drag((1, 1), (4, 2));
+    h.hold(Modifiers::NONE);
+    assert_eq!(h.px(4, 4), out);
+    assert_eq!(h.px(1, 4), out);
   }
 
   #[test]

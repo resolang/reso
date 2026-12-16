@@ -21,6 +21,8 @@ tool-line = Line
 tool-fill = Fill
 # Draws a rectangle. Short for "Rectangle".
 tool-rect = Rect
+# Draws a circle or an ellipse.
+tool-circle = Circle
 
 # Tooltip on a tool in the thin side panel: the tool's name, then its
 # keyboard shortcut in parentheses, e.g. "Pencil  (B)".
@@ -34,7 +36,8 @@ tool-pencil-help = Pencil: Draw resels
 tool-eyedropper-help = Color picker. Left: primary, right: secondary.
 tool-line-help = Line tool, for straight lines.
 tool-fill-help = Bucket / flood fill contiguous areas. (Does not wrap!)
-tool-rect-help = Rectangle draw (outline or filled)
+tool-rect-help = Rectangle draw (outline or filled). Shift: square. Cmd/Ctrl: from the center.
+tool-circle-help = Circle or ellipse draw (outline or filled). Shift: circle. Cmd/Ctrl: from the center.
 
 # Checkbox under the tools when the Rect tool is chosen.
 rect-filled = Filled
@@ -307,6 +310,9 @@ help-key-drop = Drop a PNG
 help-key-scroll = Scroll, two fingers
 help-key-pinch = Pinch, Ctrl+Scroll
 help-key-middle-drag = Middle drag
+# Holding a modifier key while dragging; $cmd is Cmd on a Mac, Ctrl elsewhere.
+help-key-shift-drag = Shift+drag
+help-key-cmd-drag = { $cmd }+drag
 # Right column: what they do.
 help-cursor = Cursor: click a region or wire group to select it, drag the selection to move it, drag elsewhere to pan
 help-select = Select a rectangle
@@ -315,6 +321,9 @@ help-pick = Pick a color
 help-line = Line
 help-fill = Fill
 help-rect = Rectangle
+help-circle = Circle, ellipse
+help-shift-drag = Rect, Circle: square, circle
+help-cmd-drag = Rect, Circle: draw from the center
 help-palette = Palette colors
 help-swap = Swap primary and secondary
 help-secondary = Draw with the secondary color

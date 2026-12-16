@@ -29,6 +29,9 @@ What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circ
 | [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 8 pixels; the slider under the tools does the same. <!-- Claude-written --> |
 | F | Fill | Fill the area of one color under the pointer. |
 | R | Rectangle | Draw a rectangle, outlined or filled. |
+| E | Circle | Draw a circle or ellipse, outlined or filled. <!-- Claude-written --> |
+
+While dragging a Rectangle or Circle, hold **Shift** to make it square (a circle), and **Cmd** (Ctrl on Windows and Linux) to draw it out from its center, as in Affinity. <!-- Claude-written -->
 
 Panning also works with two fingers or the middle mouse button, with any tool. Pinch, or hold Ctrl and scroll, to zoom.
 

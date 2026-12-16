@@ -11,8 +11,8 @@
 
 ### Changed
 
-- Editor: the thin side panel shows tools and palette colors two per row, with the current tool's options (brush size and shape, Filled, Flip and Rotate direction) in a fixed space under the tools, and the primary and secondary colors side by side.
-- Editor: the tools are reordered (Pencil beside Line, Fill beside Pick), and their descriptions are shorter.
+- Editor: the thin side panel shows tools and palette colors two per row, with the current tool's options (brush size and shape, Filled, Flip and Rotate direction) in one row under the tools, and the primary and secondary colors side by side.
+- Editor: the tools are reordered (Pencil beside Line, Fill beside Pick), and their descriptions are shorter. The tool description and options keep the same space for every tool, so the side panel no longer shifts when you switch tools.
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.
 - Compiling is much faster on big boards where one wire touches many nodes (a 1024×1024 test board: 566 ms → 36 ms).
 

@@ -1202,26 +1202,35 @@ impl EditorApp {
         }
       }
     });
-    let help = self.tool.help();
-    if !help.is_empty() {
-      ui.small(help);
-    }
-    if self.tool.has_fill() {
-      ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
-    }
-    if self.tool.is_turn() {
-      self.turn_options(ui, col_w);
-    }
-    if self.tool.has_brush() {
-      ui.horizontal(|ui| {
-        self.brush_shape_button(ui, 30.0);
-        // Up to SLIDER_BRUSH on the slider; type in up to MAX_BRUSH. Leave room for the number.
-        ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(40.0);
-        ui.add(egui::Slider::new(&mut self.brush, 1..=doc::SLIDER_BRUSH).clamping(egui::SliderClamping::Never).suffix(format!(" {}", tr("unit-px"))))
-          .on_hover_text(format!("{}\n{}", tr("brush"), tr("brush-hint")));
-        self.brush = self.brush.clamp(1, doc::MAX_BRUSH);
-      });
-    }
+    // The tool's description and options each keep the same height for every
+    // tool (the longest description's), so the panel below never moves
+    let w = ui.available_width();
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let help_h = Tool::ALL
+      .iter()
+      .map(|t| ui.painter().layout(t.help(), font.clone(), Color32::WHITE, w).size().y)
+      .fold(0.0, f32::max);
+    fixed_height(ui, help_h, |ui| {
+      ui.small(self.tool.help());
+    });
+    // A row of buttons, with room for the (slightly taller) brush slider
+    let row = theme::row_h(ui) + 6.0;
+    fixed_height(ui, row, |ui| {
+      if self.tool.has_fill() {
+        ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+      } else if self.tool.is_turn() {
+        self.turn_options(ui, col_w);
+      } else if self.tool.has_brush() {
+        ui.horizontal(|ui| {
+          self.brush_shape_button(ui);
+          // Up to SLIDER_BRUSH on the slider; type in up to MAX_BRUSH. Leave room for the number.
+          ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(40.0);
+          ui.add(egui::Slider::new(&mut self.brush, 1..=doc::SLIDER_BRUSH).clamping(egui::SliderClamping::Never).suffix(format!(" {}", tr("unit-px"))))
+            .on_hover_text(format!("{}\n{}", tr("brush"), tr("brush-hint")));
+          self.brush = self.brush.clamp(1, doc::MAX_BRUSH);
+        });
+      }
+    });
 
     ui.separator();
     theme::heading(ui, &tr("heading-colors"));
@@ -1300,15 +1309,11 @@ impl EditorApp {
         }
       }
     });
-    // The tool's options: two rows, in a slot that keeps its height for every
-    // tool, so the palette doesn't jump
-    ui.separator();
+    // The tool's options, a little apart from the tools, in a slot that keeps
+    // its height for every tool, so the palette doesn't jump
+    ui.add_space(THIN_OPTION_GAP);
     let row = theme::row_h(ui);
-    let (slot, _) = ui.allocate_exact_size(Vec2::new(w, 2.0 * row + THIN_OPTION_GAP), Sense::hover());
-    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
-      ui.spacing_mut().item_spacing.y = THIN_OPTION_GAP;
-      self.tool_options_thin(ui)
-    });
+    fixed_height(ui, row, |ui| self.tool_options_thin(ui));
     ui.separator();
     // Primary beside secondary, bottoms aligned; click either to swap
     let (big, small) = (26.0, 18.0);
@@ -1348,9 +1353,12 @@ impl EditorApp {
   fn tool_options_thin(&mut self, ui: &mut egui::Ui) {
     let w = ui.available_width();
     if self.tool.has_brush() {
-      ui.add_sized([w, theme::row_h(ui)], egui::DragValue::new(&mut self.brush).range(1..=doc::MAX_BRUSH).suffix(format!(" {}", tr("unit-px"))))
-        .on_hover_text(tr("brush-hint"));
-      self.brush_shape_button(ui, w);
+      ui.horizontal(|ui| {
+        let gap = ui.spacing().item_spacing.x;
+        ui.add_sized([w - BRUSH_SHAPE_W - gap, theme::row_h(ui)], egui::DragValue::new(&mut self.brush).range(1..=doc::MAX_BRUSH).suffix(format!(" {}", tr("unit-px"))))
+          .on_hover_text(tr("brush-hint"));
+        self.brush_shape_button(ui);
+      });
     } else if self.tool.has_fill() {
       ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
     } else if self.tool.is_turn() {
@@ -1364,10 +1372,10 @@ impl EditorApp {
     doc::Brush { size: self.brush, round: self.brush_round }
   }
 
-  /// A button showing the brush's shape (square or round); click to switch.
-  fn brush_shape_button(&mut self, ui: &mut egui::Ui, width: f32) {
+  /// The brush's shape (square or round), as a bare icon; click to switch.
+  fn brush_shape_button(&mut self, ui: &mut egui::Ui) {
     let (icon, id) = if self.brush_round { (Icon::BrushRound, "brush-round") } else { (Icon::BrushSquare, "brush-square") };
-    if theme::icon_button(ui, icon, &tr(id), width, false, true).on_hover_text(tr("brush-shape-hint")).clicked() {
+    if theme::icon_toggle(ui, icon, &tr(id), BRUSH_SHAPE_W).on_hover_text(tr("brush-shape-hint")).clicked() {
       self.brush_round = !self.brush_round;
     }
   }
@@ -2218,8 +2226,19 @@ fn help_ui(ui: &mut egui::Ui) {
   ui.small(tr("help-notes"));
 }
 
-/// Space between the rows of a tool's options in the collapsed side panel.
+/// Lay out a block that takes exactly `height` (or more, if its contents need it).
+fn fixed_height(ui: &mut egui::Ui, height: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+  ui.vertical(|ui| {
+    ui.set_min_size(Vec2::new(ui.available_width(), height));
+    add_contents(ui);
+  });
+}
+
+/// Space between the tools and their options in the collapsed side panel.
 const THIN_OPTION_GAP: f32 = 4.0;
+
+/// Width of the brush shape icon beside the brush size.
+const BRUSH_SHAPE_W: f32 = 16.0;
 
 /// Width of the collapsed side panel.
 const SIDE_THIN: f32 = 88.0;

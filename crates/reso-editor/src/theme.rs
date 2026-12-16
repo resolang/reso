@@ -503,6 +503,19 @@ pub fn icon_button(ui: &mut egui::Ui, icon: Icon, label: &str, width: f32, selec
   wide_button(ui, Lead::Icon(icon), ("", label), None, width, selected, enabled)
 }
 
+/// A bare icon that is clicked like a button (no button around it): muted,
+/// brighter on hover. `label` names it for screen readers.
+pub fn icon_toggle(ui: &mut egui::Ui, icon: Icon, label: &str, width: f32) -> Response {
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::click());
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+  if ui.is_rect_visible(rect) {
+    let color = if resp.hovered() { c().TEXT } else { c().TEXT_WEAK };
+    let nudge = Vec2::new(0.0, if resp.is_pointer_button_down_on() { 1.0 } else { 0.0 });
+    paint_icon(ui.painter(), icon, rect.center() + nudge, color);
+  }
+  resp
+}
+
 /// A button with only a color swatch (the collapsed palette).
 /// The whole button is the color (for the thin side panel's palette).
 pub fn swatch_only(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool) -> Response {

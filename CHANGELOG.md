@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Editor: the thin side panel shows tools and palette colors two per row, with the brush size (Pencil, Line) under the tools.
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.
 - Compiling is much faster on big boards where one wire touches many nodes (a 1024×1024 test board: 566 ms → 36 ms).
 

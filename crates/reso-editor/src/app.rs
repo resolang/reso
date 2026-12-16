@@ -78,6 +78,21 @@ impl Tool {
     }
   }
 
+  /// Its name and key, for tooltips
+  fn tooltip(self) -> String {
+    tr!("tool-tooltip", tool = self.label(), key = key_name(self.key()))
+  }
+
+  /// Pencil and Line draw with a brush size
+  fn has_brush(self) -> bool {
+    matches!(self, Tool::Pencil | Tool::Line)
+  }
+
+  /// Shapes draw outlined or filled
+  fn has_fill(self) -> bool {
+    matches!(self, Tool::Rect)
+  }
+
   /// What the tool does, shown under the tools and on hover; empty for none
   fn help(self) -> String {
     match self {
@@ -1037,24 +1052,24 @@ impl EditorApp {
   /// Undo and redo, pinned to the bottom of the side panel.
   fn history_buttons(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     if self.side_collapsed {
-      let w = ui.available_width();
-      ui.spacing_mut().item_spacing.y = 6.0;
-      if theme::icon_button(ui, Icon::Undo, &tr("edit-undo"), w, false, self.history.can_undo())
-        .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
-        .clicked()
-      {
-        self.undo();
-      }
-      if theme::icon_button(ui, Icon::Redo, &tr("edit-redo"), w, false, self.history.can_redo())
-        .on_hover_text(tr!("edit-redo-hint", key = shortcut(&ctx, "Shift+Z")))
-        .clicked()
-      {
-        self.redo();
-      }
+      ui.horizontal(|ui| {
+        if theme::icon_button(ui, Icon::Undo, &tr("edit-undo"), w, false, self.history.can_undo())
+          .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
+          .clicked()
+        {
+          self.undo();
+        }
+        if theme::icon_button(ui, Icon::Redo, &tr("edit-redo"), w, false, self.history.can_redo())
+          .on_hover_text(tr!("edit-redo-hint", key = shortcut(&ctx, "Shift+Z")))
+          .clicked()
+        {
+          self.redo();
+        }
+      });
       return;
     }
-    let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     ui.horizontal(|ui| {
       if theme::button_wide(ui, Icon::Undo, &tr("edit-undo"), None, w, false, self.history.can_undo())
         .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
@@ -1104,10 +1119,10 @@ impl EditorApp {
     if !help.is_empty() {
       ui.small(help);
     }
-    if self.tool == Tool::Rect {
+    if self.tool.has_fill() {
       ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
     }
-    if matches!(self.tool, Tool::Pencil | Tool::Line) {
+    if self.tool.has_brush() {
       ui.add(egui::Slider::new(&mut self.brush, 1..=doc::MAX_BRUSH).text(tr("brush")).suffix(format!(" {}", tr("unit-px"))))
         .on_hover_text(tr("brush-hint"));
     }
@@ -1167,22 +1182,32 @@ impl EditorApp {
     }
   }
 
-  /// The collapsed side panel: one column of tool icons and palette swatches.
+  /// The collapsed side panel: tool icons and palette swatches, two per row.
   fn side_panel_thin(&mut self, ui: &mut egui::Ui) {
     let w = ui.available_width();
+    let gap = ui.spacing().item_spacing.x;
+    let half = (w - gap) / 2.0;
     ui.spacing_mut().item_spacing.y = 6.0;
     if theme::icon_button(ui, Icon::Expand, &tr("panel-expand"), w, false, true).on_hover_text(tr("panel-expand-hint")).clicked() {
       self.side_collapsed = false;
     }
     ui.separator();
-    for tool in Tool::ALL {
-      let r = theme::icon_button(ui, tool.icon(), &tool.label(), w, self.tool == tool, true)
-        .on_hover_text(format!("{}\n{}", tr!("tool-tooltip", tool = tool.label(), key = key_name(tool.key())), tool.help()).trim_end());
-      if r.clicked() {
-        self.tool = tool;
-        self.pasting = false;
+    egui::Grid::new("tools-thin").num_columns(2).min_col_width(0.0).spacing([gap, 6.0]).show(ui, |ui| {
+      for (i, tool) in Tool::ALL.into_iter().enumerate() {
+        let r = theme::icon_button(ui, tool.icon(), &tool.label(), half, self.tool == tool, true)
+          .on_hover_text(format!("{}\n{}", tool.tooltip(), tool.help()).trim_end());
+        if r.clicked() {
+          self.tool = tool;
+          self.pasting = false;
+        }
+        if i % 2 == 1 {
+          ui.end_row();
+        }
       }
-    }
+    });
+    // The tool's options, in a slot that keeps its height so the palette doesn't jump
+    let (slot, _) = ui.allocate_exact_size(Vec2::new(w, ui.spacing().interact_size.y), Sense::hover());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| self.tool_options_thin(ui));
     ui.separator();
     // Primary over secondary; click either to swap
     ui.vertical_centered(|ui| {
@@ -1194,18 +1219,35 @@ impl EditorApp {
     });
     ui.separator();
     self.adopt_custom();
-    for color in WireColor::ALL {
-      for on in [false, true] {
-        let resel = color.resel(on);
-        self.pick(ui, doc::px_of(resel), "", palette_key(resel), w);
+    egui::Grid::new("palette-thin").num_columns(2).min_col_width(0.0).spacing([gap, 6.0]).show(ui, |ui| {
+      for color in WireColor::ALL {
+        for on in [false, true] {
+          let resel = color.resel(on);
+          self.pick(ui, doc::px_of(resel), "", palette_key(resel), half);
+        }
+        ui.end_row();
       }
+      for row in [[Resel::AND, Resel::XOR], [Resel::Input, Resel::Output]] {
+        for resel in row {
+          self.pick(ui, doc::px_of(resel), "", palette_key(resel), half);
+        }
+        ui.end_row();
+      }
+      self.pick(ui, EMPTY, "", None, half);
+      self.pick_other(ui, half);
+      ui.end_row();
+    });
+  }
+
+  /// The current tool's options in the thin side panel: brush size, or filled shapes.
+  fn tool_options_thin(&mut self, ui: &mut egui::Ui) {
+    if self.tool.has_brush() {
+      ui.spacing_mut().interact_size.x = ui.available_width();
+      ui.add(egui::DragValue::new(&mut self.brush).range(1..=doc::MAX_BRUSH).suffix(format!(" {}", tr("unit-px"))))
+        .on_hover_text(tr("brush-hint"));
+    } else if self.tool.has_fill() {
+      ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
     }
-    ui.separator();
-    for resel in [Resel::AND, Resel::XOR, Resel::Input, Resel::Output] {
-      self.pick(ui, doc::px_of(resel), "", palette_key(resel), w);
-    }
-    self.pick(ui, EMPTY, "", None, w);
-    self.pick_other(ui, w);
   }
 
   /// An off-palette primary (e.g. from the eyedropper) becomes "other".
@@ -1603,7 +1645,7 @@ impl EditorApp {
       painter.circle_stroke(c, r, Stroke::new(1.5, Color32::from_rgb(0xff, 0xd8, 0x4a)));
     }
     if let Some((x, y)) = hover_raw.filter(|_| self.hover.is_some()) {
-      if matches!(self.tool, Tool::Pencil | Tool::Line) {
+      if self.tool.has_brush() {
         // The brush's footprint
         let ((x0, y0), n) = doc::brush_square((x, y), self.brush);
         let r = px_rect(x0, y0).union(px_rect(x0 + n - 1, y0 + n - 1));
@@ -1977,7 +2019,7 @@ fn help_ui(ui: &mut egui::Ui) {
 }
 
 /// Width of the collapsed side panel.
-const SIDE_THIN: f32 = 50.0;
+const SIDE_THIN: f32 = 88.0;
 
 /// The number key that picks a palette color, if any.
 fn palette_key(resel: Resel) -> Option<String> {
@@ -2614,6 +2656,7 @@ mod tests {
     harness.run_steps(6);
     harness.render().expect("render").save(path.replace(".png", "-dark.png")).expect("save");
     harness.state_mut().side_collapsed = true;
+    harness.state_mut().tool = Tool::Line;
     harness.run_steps(3);
     harness.render().expect("render").save(path.replace(".png", "-dark-thin.png")).expect("save");
 

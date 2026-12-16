@@ -7,10 +7,12 @@
 - Basic examples in `examples/basics/` (made by `gen_basics.py`), also on the website: an oscillator, OR, AND and XOR gates driven by two clocks, a half adder, a set/reset latch (with a constant wire and a NOT made from XOR), and a full adder.
 - Editor: a Circle tool (E), right of Rect, for circles and ellipses, outlined or filled. While dragging a Rect or Circle, Shift makes it square (a circle) and Cmd/Ctrl draws it from the center, as in Affinity.
 - Editor: Flip and Rotate tools. A click flips (left to right) or rotates (clockwise) the selection, a rectangle or a region, or the whole board when nothing is selected; Shift+click goes the other way, and so do the direction buttons under the tools. The same four turns are in the Board menu.
+- Editor: a round brush for Pencil and Line (the shape button beside the brush size), and brushes up to 60 px (the slider goes to 24; type in more).
 
 ### Changed
 
-- Editor: the thin side panel shows tools and palette colors two per row, with the brush size (Pencil, Line) under the tools.
+- Editor: the thin side panel shows tools and palette colors two per row, with the current tool's options (brush size and shape, Filled, Flip and Rotate direction) in a fixed space under the tools, and the primary and secondary colors side by side.
+- Editor: the tools are reordered (Pencil beside Line, Fill beside Pick), and their descriptions are shorter.
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.
 - Compiling is much faster on big boards where one wire touches many nodes (a 1024×1024 test board: 566 ms → 36 ms).
 

@@ -44,7 +44,7 @@ enum Tool {
 impl Tool {
   /// In the order of the tool grid, two per row
   const ALL: [Tool; 10] =
-    [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect, Tool::Circle, Tool::Flip, Tool::Rotate];
+    [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Line, Tool::Fill, Tool::Eyedropper, Tool::Rect, Tool::Circle, Tool::Flip, Tool::Rotate];
 
   fn label(self) -> String {
     tr(match self {
@@ -188,6 +188,8 @@ pub struct EditorApp {
   rotate_ccw: bool,
   /// Pencil and Line width in pixels, 1..=doc::MAX_BRUSH
   brush: u32,
+  /// Pencil and Line draw round (else square)
+  brush_round: bool,
 
   // View
   zoom: f32,
@@ -360,6 +362,7 @@ impl EditorApp {
       flip_vertical: false,
       rotate_ccw: false,
       brush: 1,
+      brush_round: false,
       zoom: 8.0,
       pan: Vec2::ZERO,
       fit_pending: true,
@@ -445,6 +448,7 @@ impl EditorApp {
         Some(("taps", v)) => self.finger_taps = v == "1",
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
+        Some(("round", v)) => self.brush_round = v == "1",
         _ => {}
       }
     }
@@ -452,13 +456,14 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={};side={};taps={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
       self.show_wrap as u8,
       theme::preference_name(self.theme_pref),
       self.brush,
+      self.brush_round as u8,
       if self.side_collapsed { "thin" } else { "full" },
       self.finger_taps as u8
     )
@@ -1208,8 +1213,14 @@ impl EditorApp {
       self.turn_options(ui, col_w);
     }
     if self.tool.has_brush() {
-      ui.add(egui::Slider::new(&mut self.brush, 1..=doc::MAX_BRUSH).text(tr("brush")).suffix(format!(" {}", tr("unit-px"))))
-        .on_hover_text(tr("brush-hint"));
+      ui.horizontal(|ui| {
+        self.brush_shape_button(ui, 30.0);
+        // Up to SLIDER_BRUSH on the slider; type in up to MAX_BRUSH. Leave room for the number.
+        ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(40.0);
+        ui.add(egui::Slider::new(&mut self.brush, 1..=doc::SLIDER_BRUSH).clamping(egui::SliderClamping::Never).suffix(format!(" {}", tr("unit-px"))))
+          .on_hover_text(format!("{}\n{}", tr("brush"), tr("brush-hint")));
+        self.brush = self.brush.clamp(1, doc::MAX_BRUSH);
+      });
     }
 
     ui.separator();
@@ -1289,17 +1300,27 @@ impl EditorApp {
         }
       }
     });
-    // The tool's options, in a slot that keeps its height so the palette doesn't jump
-    let (slot, _) = ui.allocate_exact_size(Vec2::new(w, ui.spacing().interact_size.y), Sense::hover());
-    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| self.tool_options_thin(ui));
+    // The tool's options: two rows, in a slot that keeps its height for every
+    // tool, so the palette doesn't jump
     ui.separator();
-    // Primary over secondary; click either to swap
-    ui.vertical_centered(|ui| {
-      let swap = color_chip(ui, self.primary, 26.0).on_hover_text(tr!("color-primary-swap", color = px_name(self.primary)));
-      let swap2 = color_chip(ui, self.secondary, 18.0).on_hover_text(tr!("color-secondary-swap", color = px_name(self.secondary)));
-      if swap.clicked() || swap2.clicked() {
-        std::mem::swap(&mut self.primary, &mut self.secondary);
-      }
+    let row = theme::row_h(ui);
+    let (slot, _) = ui.allocate_exact_size(Vec2::new(w, 2.0 * row + THIN_OPTION_GAP), Sense::hover());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
+      ui.spacing_mut().item_spacing.y = THIN_OPTION_GAP;
+      self.tool_options_thin(ui)
+    });
+    ui.separator();
+    // Primary beside secondary, bottoms aligned; click either to swap
+    let (big, small) = (26.0, 18.0);
+    ui.horizontal(|ui| {
+      ui.add_space(((w - big - small - gap) / 2.0).max(0.0));
+      ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
+        let swap = color_chip(ui, self.primary, big).on_hover_text(tr!("color-primary-swap", color = px_name(self.primary)));
+        let swap2 = color_chip(ui, self.secondary, small).on_hover_text(tr!("color-secondary-swap", color = px_name(self.secondary)));
+        if swap.clicked() || swap2.clicked() {
+          std::mem::swap(&mut self.primary, &mut self.secondary);
+        }
+      });
     });
     ui.separator();
     self.adopt_custom();
@@ -1325,15 +1346,29 @@ impl EditorApp {
 
   /// The current tool's options in the thin side panel: brush size, or filled shapes.
   fn tool_options_thin(&mut self, ui: &mut egui::Ui) {
+    let w = ui.available_width();
     if self.tool.has_brush() {
-      ui.spacing_mut().interact_size.x = ui.available_width();
-      ui.add(egui::DragValue::new(&mut self.brush).range(1..=doc::MAX_BRUSH).suffix(format!(" {}", tr("unit-px"))))
+      ui.add_sized([w, theme::row_h(ui)], egui::DragValue::new(&mut self.brush).range(1..=doc::MAX_BRUSH).suffix(format!(" {}", tr("unit-px"))))
         .on_hover_text(tr("brush-hint"));
+      self.brush_shape_button(ui, w);
     } else if self.tool.has_fill() {
       ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
     } else if self.tool.is_turn() {
       let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
       self.turn_options(ui, half);
+    }
+  }
+
+  /// The brush, as set for Pencil and Line
+  fn brush(&self) -> doc::Brush {
+    doc::Brush { size: self.brush, round: self.brush_round }
+  }
+
+  /// A button showing the brush's shape (square or round); click to switch.
+  fn brush_shape_button(&mut self, ui: &mut egui::Ui, width: f32) {
+    let (icon, id) = if self.brush_round { (Icon::BrushRound, "brush-round") } else { (Icon::BrushSquare, "brush-square") };
+    if theme::icon_button(ui, icon, &tr(id), width, false, true).on_hover_text(tr("brush-shape-hint")).clicked() {
+      self.brush_round = !self.brush_round;
     }
   }
 
@@ -1744,7 +1779,7 @@ impl EditorApp {
       let c = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 200);
       match self.tool {
         Tool::Line => {
-          for (x, y) in doc::brush_line_points(d.start, d.last, self.brush) {
+          for (x, y) in doc::brush_line_points(d.start, d.last, self.brush()) {
             painter.rect_filled(px_rect(x, y), 0.0, c);
           }
         }
@@ -1798,7 +1833,11 @@ impl EditorApp {
         // The brush's footprint
         let ((x0, y0), n) = doc::brush_square((x, y), self.brush);
         let r = px_rect(x0, y0).union(px_rect(x0 + n - 1, y0 + n - 1));
-        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+        if self.brush_round && n > 2 {
+          painter.circle_stroke(r.center(), r.width() / 2.0 - 0.5, Stroke::new(1.0, Color32::WHITE));
+        } else {
+          painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+        }
       } else if self.tool.is_shape() || matches!(self.tool, Tool::Fill | Tool::Eyedropper) {
         painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
       }
@@ -1840,6 +1879,7 @@ impl EditorApp {
     // With wrap-around shown, the copies around the board work like the board
     let wrap = self.show_wrap;
     let q = if wrap { doc::wrap_point(&self.img, p) } else { p };
+    let brush = self.brush();
 
     match self.tool {
       Tool::Pencil | Tool::Line | Tool::Rect | Tool::Circle | Tool::Select => {
@@ -1848,7 +1888,7 @@ impl EditorApp {
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
           let before = (self.tool == Tool::Pencil).then(|| self.img.clone());
           self.drag = Some(Drag { secondary, start, last: start, before });
-          if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, start, start, color, self.brush, wrap) {
+          if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, start, start, color, brush, wrap) {
             self.after_edit();
           }
           if self.tool == Tool::Select {
@@ -1860,7 +1900,7 @@ impl EditorApp {
         if let Some(d) = self.drag.as_mut() {
           let color = if d.secondary { self.secondary } else { self.primary };
           if p != d.last {
-            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color, self.brush, wrap) {
+            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color, brush, wrap) {
               self.img_gen += 1;
               self.edit_gen += 1;
             }
@@ -1884,7 +1924,6 @@ impl EditorApp {
                 }
               }
               Tool::Line => {
-                let brush = self.brush;
                 self.edit(|img| doc::draw_line(img, d.start, d.last, color, brush, wrap));
               }
               Tool::Rect | Tool::Circle => {
@@ -2178,6 +2217,9 @@ fn help_ui(ui: &mut egui::Ui) {
   ui.add_space(8.0);
   ui.small(tr("help-notes"));
 }
+
+/// Space between the rows of a tool's options in the collapsed side panel.
+const THIN_OPTION_GAP: f32 = 4.0;
 
 /// Width of the collapsed side panel.
 const SIDE_THIN: f32 = 88.0;
@@ -3036,6 +3078,7 @@ mod tests {
     h.app.show_wrap = true;
     h.app.theme_pref = egui::ThemePreference::Dark;
     h.app.brush = 5;
+    h.app.brush_round = true;
     let s = h.app.settings_string();
     let mut other = EditorApp::with_storage(None);
     other.load_settings(&s);
@@ -3043,6 +3086,7 @@ mod tests {
     assert_eq!(other.speed, 42.0);
     assert_eq!(other.theme_pref, egui::ThemePreference::Dark);
     assert_eq!(other.brush, 5);
+    assert!(other.brush_round);
     other.load_settings("brush=200");
     assert_eq!(other.brush, doc::MAX_BRUSH);
   }
@@ -3056,10 +3100,10 @@ mod tests {
     let out = doc::px_of(Resel::Output);
     h.app.primary = out;
     h.key(Key::B, Modifiers::NONE);
-    // [ and ] change the size, within 1..=8
+    // [ and ] change the size, within 1..=MAX_BRUSH
     h.key(Key::OpenBracket, Modifiers::NONE);
     assert_eq!(h.app.brush, 1);
-    for _ in 0..10 {
+    for _ in 0..doc::MAX_BRUSH + 2 {
       h.key(Key::CloseBracket, Modifiers::NONE);
     }
     assert_eq!(h.app.brush, doc::MAX_BRUSH);
@@ -3085,6 +3129,13 @@ mod tests {
         assert_eq!(h.px(x, y) == out, inside, "line at ({x}, {y})");
       }
     }
+    // A round 3 px pencil paints a plus
+    h.app.set_image(doc::blank(24, 16));
+    h.app.brush = 3;
+    h.app.brush_round = true;
+    h.key(Key::B, Modifiers::NONE);
+    h.click(4, 4);
+    assert_eq!((h.px(4, 3), h.px(3, 4), h.px(4, 4), h.px(3, 3)), (out, out, out, EMPTY));
   }
 
   #[test]

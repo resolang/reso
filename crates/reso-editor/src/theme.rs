@@ -319,6 +319,9 @@ pub enum Icon {
   Fill,
   Rect,
   Circle,
+  /// Brush shapes: a filled square, a filled circle
+  BrushSquare,
+  BrushRound,
   /// Flip left to right, top to bottom
   FlipH,
   FlipV,
@@ -429,6 +432,8 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       egui::StrokeKind::Middle,
     )],
     Icon::Circle => vec![Shape::circle_stroke(center, 6.0, stroke(2.0))],
+    Icon::BrushSquare => vec![Shape::rect_filled(Rect::from_center_size(center, Vec2::splat(10.0)), 1.0, color)],
+    Icon::BrushRound => vec![Shape::circle_filled(center, 5.5, color)],
     // A solid shape, its mirror image in outline, and the dashed axis between
     Icon::FlipH | Icon::FlipV => {
       let t = |x: f32, y: f32| if icon == Icon::FlipH { at(x, y) } else { at(y, x) };

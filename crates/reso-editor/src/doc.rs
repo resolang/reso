@@ -130,10 +130,41 @@ pub fn line_points(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
   out
 }
 
-/// The largest brush (Pencil and Line), in pixels per side.
-pub const MAX_BRUSH: u32 = 8;
+/// The largest brush (Pencil and Line), in pixels per side, as typed in.
+pub const MAX_BRUSH: u32 = 60;
+/// The largest brush on the slider
+pub const SLIDER_BRUSH: u32 = 24;
 
-/// The top-left corner and side of the square a brush of `size` covers at `p`. The square is
+/// A Pencil and Line brush: its size (pixels per side) and shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brush {
+  pub size: u32,
+  /// Round (a filled circle), else square
+  pub round: bool,
+}
+
+impl Brush {
+  pub fn square(size: u32) -> Self {
+    Brush { size, round: false }
+  }
+
+  pub fn round(size: u32) -> Self {
+    Brush { size, round: true }
+  }
+
+  /// The pixels it covers at (0, 0): see `brush_square` for where its box sits.
+  pub fn footprint(self) -> Vec<(i64, i64)> {
+    let ((x0, y0), n) = brush_square((0, 0), self.size);
+    let (a, b) = ((x0, y0), (x0 + n - 1, y0 + n - 1));
+    if self.round {
+      ellipse_points(a, b, true)
+    } else {
+      (y0..=b.1).flat_map(|y| (x0..=b.0).map(move |x| (x, y))).collect()
+    }
+  }
+}
+
+/// The top-left corner and side of the box a brush of `size` covers at `p`. The box is
 /// centered on `p` for odd sizes; for even sizes `p` is the pixel up and left of its center.
 /// `size` is clamped to 1..=MAX_BRUSH.
 pub fn brush_square((x, y): (i64, i64), size: u32) -> ((i64, i64), i64) {
@@ -142,25 +173,37 @@ pub fn brush_square((x, y): (i64, i64), size: u32) -> ((i64, i64), i64) {
   ((x - o, y - o), n)
 }
 
-/// Points covered by a brush of `size` dragged along the line from a to b, inclusive: sorted, no repeats.
-pub fn brush_line_points(a: (i64, i64), b: (i64, i64), size: u32) -> Vec<(i64, i64)> {
-  let mut out = Vec::new();
-  for p in line_points(a, b) {
-    let ((x0, y0), n) = brush_square(p, size);
-    for y in y0..y0 + n {
-      out.extend((x0..x0 + n).map(|x| (x, y)));
+/// Points covered by a brush dragged along the line from a to b, inclusive: row by row, no repeats.
+pub fn brush_line_points(a: (i64, i64), b: (i64, i64), brush: Brush) -> Vec<(i64, i64)> {
+  let foot = brush.footprint();
+  let line = line_points(a, b);
+  // Stamp the footprint into a mask over the bounding box (big brushes overlap a lot)
+  let ((ox, oy), n) = brush_square((0, 0), brush.size);
+  let (x0, y0, x1, y1) = rect_bounds(a, b);
+  let (bx, by) = (x0 + ox, y0 + oy);
+  let (w, h) = ((x1 - x0 + n) as usize, (y1 - y0 + n) as usize);
+  let mut mask = vec![false; w * h];
+  for (px, py) in line {
+    for &(fx, fy) in &foot {
+      mask[(py + fy - by) as usize * w + (px + fx - bx) as usize] = true;
     }
   }
-  out.sort_unstable();
-  out.dedup();
+  let mut out = Vec::new();
+  for y in 0..h {
+    for x in 0..w {
+      if mask[y * w + x] {
+        out.push((bx + x as i64, by + y as i64));
+      }
+    }
+  }
   out
 }
 
-/// Draw a line with a square brush of `size` (1 = one pixel wide); with `wrap`, parts off the
+/// Draw a line with a brush (size 1 = one pixel wide); with `wrap`, parts off the
 /// board wrap around the torus.
-pub fn draw_line(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, size: u32, wrap: bool) -> bool {
+pub fn draw_line(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, brush: Brush, wrap: bool) -> bool {
   let mut changed = false;
-  for (x, y) in brush_line_points(a, b, size) {
+  for (x, y) in brush_line_points(a, b, brush) {
     changed |= plot(img, x, y, px, wrap);
   }
   changed
@@ -592,7 +635,7 @@ mod tests {
     let mut img = blank(5, 2);
     draw_rect(&mut img, (-1, 0), (1, 0), px_of(Resel::Input), true, true);
     assert_eq!(ascii(&img), ["++..+", "....."]);
-    draw_line(&mut img, (3, 1), (6, 1), px_of(Resel::Output), 1, true);
+    draw_line(&mut img, (3, 1), (6, 1), px_of(Resel::Output), Brush::square(1), true);
     assert_eq!(ascii(&img), ["++..+", "==.=="]);
   }
 
@@ -666,18 +709,29 @@ mod tests {
     assert_eq!(brush_square((5, 5), 3), ((4, 4), 3));
     assert_eq!(brush_square((5, 5), 8), ((2, 2), 8));
     assert_eq!(brush_square((5, 5), 0), ((5, 5), 1));
-    assert_eq!(brush_square((5, 5), 99), ((2, 2), MAX_BRUSH as i64));
-    assert_eq!(brush_line_points((2, 2), (2, 2), 1), vec![(2, 2)]);
-    assert_eq!(brush_line_points((2, 2), (2, 2), 8).len(), 64);
+    assert_eq!(brush_square((5, 5), 99), ((5 - 29, 5 - 29), MAX_BRUSH as i64));
+    assert_eq!(brush_line_points((2, 2), (2, 2), Brush::square(1)), vec![(2, 2)]);
+    assert_eq!(brush_line_points((2, 2), (2, 2), Brush::square(8)).len(), 64);
     // a 3-wide horizontal line: 3 rows, no repeated points
-    assert_eq!(brush_line_points((0, 1), (4, 1), 3).len(), 3 * 7);
+    assert_eq!(brush_line_points((0, 1), (4, 1), Brush::square(3)).len(), 3 * 7);
+    // Round brushes: 1 and 2 are squares, 3 is a plus, 5 a disc
+    assert_eq!(Brush::round(1).footprint(), [(0, 0)]);
+    assert_eq!(Brush::round(2).footprint().len(), 4);
+    assert_eq!(Brush::round(3).footprint(), [(0, -1), (-1, 0), (0, 0), (1, 0), (0, 1)]);
+    assert_eq!(Brush::round(5).footprint().len(), 21);
+    // A round line has rounded ends
+    let pts = brush_line_points((0, 0), (4, 0), Brush::round(3));
+    assert_eq!(pts.len(), 7 + 2 * 5);
+    assert!(!pts.contains(&(-1, -1)) && pts.contains(&(-1, 0)));
+    // The biggest brush, along a long line
+    assert_eq!(brush_line_points((0, 0), (199, 0), Brush::square(MAX_BRUSH)).len(), 259 * 60);
 
     let mut img = blank(7, 5);
-    draw_line(&mut img, (1, 2), (5, 2), px_of(Resel::Input), 3, false);
+    draw_line(&mut img, (1, 2), (5, 2), px_of(Resel::Input), Brush::square(3), false);
     assert_eq!(ascii(&img), [".......", "+++++++", "+++++++", "+++++++", "......."]);
     // 2 wide, diagonal, wrapping off the bottom-right corner
     let mut img = blank(4, 4);
-    draw_line(&mut img, (2, 2), (3, 3), px_of(Resel::Output), 2, true);
+    draw_line(&mut img, (2, 2), (3, 3), px_of(Resel::Output), Brush::square(2), true);
     assert_eq!(ascii(&img), ["=..=", "....", "..==", "=.=="]);
   }
 

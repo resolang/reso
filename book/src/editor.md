@@ -24,10 +24,10 @@ What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circ
 | V | Cursor | Click a region or wire group to select it. Drag the selection to move it; drag anywhere else to pan. |
 | M | Select | Select a rectangle, for copy, cut, paste and delete. |
 | B | Pencil | Draw with the primary color (left button) or the secondary color (right button). |
-| I | Pick | Pick up a color from the board. |
 | L | Line | Draw a straight line. |
-| [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 8 pixels; the slider under the tools does the same. <!-- Claude-written --> |
+| [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 60 pixels. The slider under the tools goes to 24; type in a bigger size. The button beside it switches between a square and a round brush. <!-- Claude-written --> |
 | F | Fill | Fill the area of one color under the pointer. |
+| I | Pick | Pick up a color from the board. |
 | R | Rectangle | Draw a rectangle, outlined or filled. |
 | E | Circle | Draw a circle or ellipse, outlined or filled. <!-- Claude-written --> |
 |   | Flip | Click to flip the selection left to right, or the whole board if nothing is selected. Shift+click flips it top to bottom. <!-- Claude-written --> |

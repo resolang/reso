@@ -37,13 +37,13 @@ tool-tooltip = { $tool }  ({ $key })
 tool-cursor-help = Cursor: Drag to pan, click to select. 
 tool-select-help = Rectangle selection. Move with the Cursor.
 tool-pencil-help = Pencil: Draw resels
-tool-eyedropper-help = Color picker. Left: primary, right: secondary.
-tool-line-help = Line tool, for straight lines.
+tool-eyedropper-help = Color picker
+tool-line-help = Line tool, draws straight
 tool-fill-help = Bucket / flood fill contiguous areas. (Does not wrap!)
-tool-rect-help = Rectangle draw (outline or filled). Shift: square. Cmd/Ctrl: from the center.
-tool-flip-help = Click to flip the selection, or the whole board if nothing is selected. Shift+click: the other way.
-tool-rotate-help = Click to rotate the selection a quarter turn, or the whole board if nothing is selected. Shift+click: the other way.
-tool-circle-help = Circle or ellipse draw (outline or filled). Shift: circle. Cmd/Ctrl: from the center.
+tool-rect-help = Rectangle draw. Shift: 1:1. Cmd/Ctrl: From center.
+tool-flip-help = Click to flip.
+tool-rotate-help = Click to rotate 90 degrees.
+tool-circle-help = Ellipse draw. Shift: 1:1. Cmd/Ctrl: From center.
 
 # Checkbox under the tools when the Rect tool is chosen.
 rect-filled = Filled
@@ -63,7 +63,11 @@ brush = Brush
 # Unit after the brush size, e.g. "3 px".
 unit-px = px
 # Tooltip on the brush slider; [ and ] are its keyboard shortcuts.
-brush-hint = Brush size ([ and ])
+brush-hint = Brush size ([ and ]). The slider goes to 24; type in up to 60.
+# The brush shape button beside the brush size: its name, and its tooltip.
+brush-square = Square brush
+brush-round = Round brush
+brush-shape-hint = Brush shape: square or round (click to switch)
 
 ## Menu bar
 
@@ -352,7 +356,7 @@ help-shift-click = Flip, Rotate: turn the other way
 help-palette = Palette colors
 help-swap = Swap primary and secondary
 help-secondary = Draw with the secondary color
-help-brush = Smaller, bigger brush (Pencil and Line, 1 to 8 px)
+help-brush = Smaller, bigger brush (Pencil and Line, 1 to 60 px)
 help-play = Play or pause
 help-step = Step once
 help-step-back = Step back

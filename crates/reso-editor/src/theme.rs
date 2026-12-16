@@ -52,6 +52,12 @@ pub struct Palette {
   pub FIELD_BG: Color32,
   pub FAINT_BG: Color32,
   pub WIDGET_BG: Color32,
+  /// Inset sections: a lighter fill, the shadow along their top inside edge,
+  /// the highlight along their bottom, and a faint border
+  pub INSET: Color32,
+  pub INSET_SHADOW: u8,
+  pub INSET_LIGHT: Color32,
+  pub INSET_EDGE: Color32,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
@@ -86,6 +92,10 @@ pub const LIGHT: Palette = Palette {
   FIELD_BG: Color32::WHITE,
   FAINT_BG: rgb(0xee, 0xf2, 0xf6),
   WIDGET_BG: rgb(0xd6, 0xdd, 0xe5),
+  INSET: Color32::from_rgba_premultiplied(0x99, 0x99, 0x99, 0x99),
+  INSET_SHADOW: 26,
+  INSET_LIGHT: Color32::from_rgba_premultiplied(0xe6, 0xe6, 0xe6, 0xe6),
+  INSET_EDGE: Color32::from_rgba_premultiplied(0, 0, 0, 0x10),
 };
 
 pub const DARK: Palette = Palette {
@@ -116,6 +126,10 @@ pub const DARK: Palette = Palette {
   FIELD_BG: rgb(0x1c, 0x20, 0x26),
   FAINT_BG: rgb(0x33, 0x39, 0x41),
   WIDGET_BG: rgb(0x4a, 0x52, 0x5d),
+  INSET: Color32::from_rgba_premultiplied(0x0b, 0x0b, 0x0b, 0x0b),
+  INSET_SHADOW: 70,
+  INSET_LIGHT: Color32::from_rgba_premultiplied(0x10, 0x10, 0x10, 0x10),
+  INSET_EDGE: Color32::from_rgba_premultiplied(0, 0, 0, 0x28),
 };
 
 static DARK_MODE: AtomicBool = AtomicBool::new(false);
@@ -667,6 +681,27 @@ fn paint_button(
 /// A frame with no fill (the gradient is painted underneath), and some margin.
 pub fn bare_frame(x: i8, y: i8) -> egui::Frame {
   egui::Frame::NONE.inner_margin(Margin::symmetric(x, y))
+}
+
+/// A section set into the panel: a little lighter, with a soft shadow along its
+/// top inside edge (as if pressed in) and a faint highlight along its bottom.
+pub fn inset<R>(ui: &mut egui::Ui, margin: Margin, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+  let fill = ui.painter().add(Shape::Noop);
+  let out = egui::Frame::NONE.inner_margin(margin).show(ui, add_contents);
+  let rect = out.response.rect;
+  let radius = 6.0;
+  ui.painter().set(fill, Shape::rect_filled(rect, radius, c().INSET));
+  // The shading: the outline moved down (shadow) or up (highlight), clipped to the section
+  let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+  let shade = |dy: f32, color: Color32| {
+    Shape::rect_stroke(rect.translate(Vec2::new(0.0, dy)), radius, Stroke::new(1.0, color), egui::StrokeKind::Inside)
+  };
+  painter.add(shade(1.0, Color32::from_black_alpha(c().INSET_SHADOW)));
+  painter.add(shade(2.0, Color32::from_black_alpha(c().INSET_SHADOW / 2)));
+  painter.add(shade(3.0, Color32::from_black_alpha(c().INSET_SHADOW / 5)));
+  painter.add(shade(-1.0, c().INSET_LIGHT));
+  painter.add(Shape::rect_stroke(rect, radius, Stroke::new(1.0, c().INSET_EDGE), egui::StrokeKind::Inside));
+  out.inner
 }
 
 /// Paint a gradient behind a panel's contents. Call first thing inside the

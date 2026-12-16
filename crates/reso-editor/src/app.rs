@@ -1202,9 +1202,18 @@ impl EditorApp {
         }
       }
     });
-    // The tool's description and options each keep the same height for every
-    // tool (the longest description's), so the panel below never moves
+    // The tool's description and options, set into the panel. Each keeps the
+    // same height for every tool (the longest description's), so the panel
+    // below never moves.
+    ui.add_space(4.0);
+    theme::inset(ui, Margin::symmetric(8, 6), |ui| self.tool_options(ui));
+    self.side_panel_colors(ui);
+  }
+
+  /// The current tool's description and options (full side panel).
+  fn tool_options(&mut self, ui: &mut egui::Ui) {
     let w = ui.available_width();
+    ui.set_width(w);
     let font = egui::TextStyle::Small.resolve(ui.style());
     let help_h = Tool::ALL
       .iter()
@@ -1215,11 +1224,12 @@ impl EditorApp {
     });
     // A row of buttons, with room for the (slightly taller) brush slider
     let row = theme::row_h(ui) + 6.0;
+    let half = (w - ui.spacing().item_spacing.x) / 2.0;
     fixed_height(ui, row, |ui| {
       if self.tool.has_fill() {
         ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
       } else if self.tool.is_turn() {
-        self.turn_options(ui, col_w);
+        self.turn_options(ui, half);
       } else if self.tool.has_brush() {
         ui.horizontal(|ui| {
           self.brush_shape_button(ui);
@@ -1231,8 +1241,10 @@ impl EditorApp {
         });
       }
     });
+  }
 
-    ui.separator();
+  /// The side panel below the tools (full side panel).
+  fn side_panel_colors(&mut self, ui: &mut egui::Ui) {
     theme::heading(ui, &tr("heading-colors"));
     ui.horizontal(|ui| {
       color_chip(ui, self.primary, 28.0).on_hover_text(tr("color-primary-hint"));
@@ -1313,8 +1325,11 @@ impl EditorApp {
     // its height for every tool, so the palette doesn't jump
     ui.add_space(THIN_OPTION_GAP);
     let row = theme::row_h(ui);
-    fixed_height(ui, row, |ui| self.tool_options_thin(ui));
-    ui.separator();
+    theme::inset(ui, Margin::same(4), |ui| {
+      ui.set_width(ui.available_width());
+      fixed_height(ui, row, |ui| self.tool_options_thin(ui))
+    });
+    ui.add_space(THIN_OPTION_GAP);
     // Primary beside secondary, bottoms aligned; click either to swap
     let (big, small) = (26.0, 18.0);
     ui.horizontal(|ui| {

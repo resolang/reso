@@ -30,8 +30,12 @@ What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circ
 | F | Fill | Fill the area of one color under the pointer. |
 | R | Rectangle | Draw a rectangle, outlined or filled. |
 | E | Circle | Draw a circle or ellipse, outlined or filled. <!-- Claude-written --> |
+|   | Flip | Click to flip the selection left to right, or the whole board if nothing is selected. Shift+click flips it top to bottom. <!-- Claude-written --> |
+|   | Rotate | Click to rotate the selection a quarter turn clockwise, or the whole board. Shift+click turns it counterclockwise. <!-- Claude-written --> |
 
 While dragging a Rectangle or Circle, hold **Shift** to make it square (a circle), and **Cmd** (Ctrl on Windows and Linux) to draw it out from its center, as in Affinity. <!-- Claude-written -->
+
+The buttons under Flip and Rotate set which way a click turns (handy on touch screens), and Shift+click turns the other way. Shift+clicking the tool button itself switches its direction too. Flipping and rotating wrap around the torus. <!-- Claude-written -->
 
 Panning also works with two fingers or the middle mouse button, with any tool. Pinch, or hold Ctrl and scroll, to zoom.
 
@@ -72,6 +76,7 @@ In the Board menu:
 
 - **Resize…** changes the size of the board.
 - **Tile…** repeats the whole board in a grid. For example, draw one cell of Conway's Game of Life and tile it into a field of cells.
+- **Flip horizontally**, **Flip vertically**, **Rotate clockwise** and **Rotate counterclockwise** work like the Flip and Rotate tools: on the selection, or on the whole board when nothing is selected. Rotating a board that is not square swaps its width and height. <!-- Claude-written -->
 
 ## Files and sharing
 

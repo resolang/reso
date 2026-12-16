@@ -319,6 +319,12 @@ pub enum Icon {
   Fill,
   Rect,
   Circle,
+  /// Flip left to right, top to bottom
+  FlipH,
+  FlipV,
+  /// Rotate clockwise, counterclockwise
+  RotateCw,
+  RotateCcw,
   Undo,
   Redo,
   /// Chevrons: collapse (pointing left) and expand (right) the side panel
@@ -423,6 +429,22 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       egui::StrokeKind::Middle,
     )],
     Icon::Circle => vec![Shape::circle_stroke(center, 6.0, stroke(2.0))],
+    // A solid shape, its mirror image in outline, and the dashed axis between
+    Icon::FlipH | Icon::FlipV => {
+      let t = |x: f32, y: f32| if icon == Icon::FlipH { at(x, y) } else { at(y, x) };
+      let mut shapes = Shape::dashed_line(&[t(0.0, -7.0), t(0.0, 7.0)], stroke(1.2), 2.0, 1.5);
+      shapes.push(Shape::convex_polygon(vec![t(-7.0, 5.0), t(-2.0, 5.0), t(-2.0, -5.0)], color, Stroke::NONE));
+      shapes.push(Shape::closed_line(vec![t(7.0, 5.0), t(2.5, 5.0), t(2.5, -4.0)], stroke(1.4)));
+      shapes
+    }
+    // Three quarters of a circle, with an arrowhead on top
+    Icon::RotateCw | Icon::RotateCcw => {
+      let d = if icon == Icon::RotateCw { 1.0 } else { -1.0 };
+      let r = 5.5;
+      // From the right, around the bottom and left, to the top (clockwise on screen)
+      let arc: Vec<Pos2> = (0..=18).map(|i| (i as f32 * 15.0).to_radians()).map(|a| at(d * r * a.cos(), r * a.sin())).collect();
+      vec![Shape::line(arc, stroke(2.0)), poly(&[(d * 0.5, -r - 3.5), (d * 4.0, -r), (d * 0.5, -r + 3.5)])]
+    }
     Icon::Collapse | Icon::Expand => {
       let d = if icon == Icon::Collapse { 1.0 } else { -1.0 };
       [-3.5, 2.0]

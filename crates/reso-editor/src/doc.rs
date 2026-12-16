@@ -369,6 +369,108 @@ pub fn moved_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), dx: i64, dy: i6
   ((nx, ny), (nx + w as i64 - 1, ny + h as i64 - 1))
 }
 
+/// A rectangle by two opposite corners (inclusive)
+pub type Corners = ((i64, i64), (i64, i64));
+
+/// A flip or a quarter turn (Flip and Rotate tools, Board menu)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+  /// Left to right
+  FlipH,
+  /// Top to bottom
+  FlipV,
+  /// A quarter turn clockwise
+  Cw,
+  /// A quarter turn counterclockwise
+  Ccw,
+}
+
+impl Turn {
+  /// The size of a w×h box once turned
+  pub fn size(self, w: i64, h: i64) -> (i64, i64) {
+    match self {
+      Turn::FlipH | Turn::FlipV => (w, h),
+      Turn::Cw | Turn::Ccw => (h, w),
+    }
+  }
+
+  /// Where pixel (u, v) of a w×h box goes, in the turned box
+  pub fn point(self, (u, v): (i64, i64), w: i64, h: i64) -> (i64, i64) {
+    match self {
+      Turn::FlipH => (w - 1 - u, v),
+      Turn::FlipV => (u, h - 1 - v),
+      Turn::Cw => (h - 1 - v, u),
+      Turn::Ccw => (v, w - 1 - u),
+    }
+  }
+
+  /// Where the turned box's top-left corner goes, from the box's, keeping
+  /// its center (rounding toward the box's, so turning back returns it)
+  fn origin(self, (x0, y0): (i64, i64), w: i64, h: i64) -> (i64, i64) {
+    let (tw, th) = self.size(w, h);
+    (x0 + (w - tw) / 2, y0 + (h - th) / 2)
+  }
+}
+
+/// Flip or turn a whole image (turning swaps its width and height).
+pub fn turn_image(img: &RgbaImage, turn: Turn) -> RgbaImage {
+  match turn {
+    Turn::FlipH => image::imageops::flip_horizontal(img),
+    Turn::FlipV => image::imageops::flip_vertical(img),
+    Turn::Cw => image::imageops::rotate90(img),
+    Turn::Ccw => image::imageops::rotate270(img),
+  }
+}
+
+/// Flip or turn the pixels in a rectangle about its center, wrapping around
+/// the torus; the area left uncovered is cleared to `CLEAR`. Returns the new
+/// image and rectangle, or None if the turned rectangle is bigger than the board.
+pub fn turn_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), turn: Turn) -> Option<(RgbaImage, Corners)> {
+  let (x0, y0, w, h) = span(img, a, b);
+  let (w, h) = (w as i64, h as i64);
+  let (tw, th) = turn.size(w, h);
+  if tw > img.width() as i64 || th > img.height() as i64 {
+    return None;
+  }
+  let turned = turn_image(&copy_rect(img, a, b), turn);
+  let (nx, ny) = turn.origin((x0, y0), w, h);
+  let mut out = img.clone();
+  clear_rect(&mut out, a, b);
+  paste_wrapped(&mut out, &turned, nx, ny);
+  let (nx, ny) = wrap_point(img, (nx, ny));
+  Some((out, ((nx, ny), (nx + tw - 1, ny + th - 1))))
+}
+
+/// Flip or turn a set of pixels (e.g. a selected region) about the center of
+/// the box around them, wrapping around the torus. The pixels left behind are
+/// cleared to `CLEAR`. Returns the new image and where each pixel went.
+pub fn turn_pixels(img: &RgbaImage, xys: &[(usize, usize)], turn: Turn) -> (RgbaImage, Vec<(usize, usize)>) {
+  if xys.is_empty() {
+    return (img.clone(), Vec::new());
+  }
+  let x0 = xys.iter().map(|p| p.0).min().unwrap() as i64;
+  let y0 = xys.iter().map(|p| p.1).min().unwrap() as i64;
+  let w = xys.iter().map(|p| p.0).max().unwrap() as i64 - x0 + 1;
+  let h = xys.iter().map(|p| p.1).max().unwrap() as i64 - y0 + 1;
+  let (nx, ny) = turn.origin((x0, y0), w, h);
+  let moved: Vec<(usize, usize)> = xys
+    .iter()
+    .map(|&(x, y)| {
+      let (u, v) = turn.point((x as i64 - x0, y as i64 - y0), w, h);
+      let (x, y) = wrap_point(img, (nx + u, ny + v));
+      (x as usize, y as usize)
+    })
+    .collect();
+  let mut out = img.clone();
+  for &(x, y) in xys {
+    put(&mut out, x as i64, y as i64, CLEAR);
+  }
+  for (&(x, y), &(mx, my)) in xys.iter().zip(&moved) {
+    put(&mut out, mx as i64, my as i64, *img.get_pixel(x as u32, y as u32));
+  }
+  (out, moved)
+}
+
 /// Move a set of pixels (e.g. a selected region) by (dx, dy), wrapping
 /// around the torus. The pixels left behind are cleared to `CLEAR`.
 pub fn move_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> RgbaImage {
@@ -524,6 +626,36 @@ mod tests {
     let mut img = blank(5, 3);
     draw_ellipse(&mut img, (-1, 0), (1, 2), px_of(Resel::Input), true, true);
     assert_eq!(ascii(&img), ["+....", "++..+", "+...."]);
+  }
+
+  #[test]
+  fn turn_board_rect_and_pixels() {
+    let img = from_ascii(&["+=..", "&..."]);
+    assert_eq!(ascii(&turn_image(&img, Turn::FlipH)), ["..=+", "...&"]);
+    assert_eq!(ascii(&turn_image(&img, Turn::FlipV)), ["&...", "+=.."]);
+    assert_eq!(ascii(&turn_image(&img, Turn::Cw)), ["&+", ".=", "..", ".."]);
+    assert_eq!(ascii(&turn_image(&img, Turn::Ccw)), ["..", "..", "=.", "+&"]);
+    // A 3x1 rectangle turns about its middle pixel; four turns bring it back
+    let img = from_ascii(&[".....", ".+=&.", "....."]);
+    let (cw, r) = turn_rect(&img, (1, 1), (3, 1), Turn::Cw).unwrap();
+    assert_eq!(ascii(&cw), ["..+..", ". = .", "..&.."]);
+    assert_eq!(r, ((2, 0), (2, 2)));
+    let (mut back, mut r) = (cw, r);
+    for _ in 0..3 {
+      (back, r) = turn_rect(&back, r.0, r.1, Turn::Cw).unwrap();
+    }
+    assert_eq!(r, ((1, 1), (3, 1)));
+    assert_eq!(ascii(&back), [".. ..", ".+=&.", ".. .."]);
+    let (flipped, r) = turn_rect(&img, (1, 1), (3, 1), Turn::FlipH).unwrap();
+    assert_eq!((ascii(&flipped)[1].as_str(), r), (".&=+.", ((1, 1), (3, 1))));
+    // Too tall once turned
+    assert!(turn_rect(&from_ascii(&["....", "...."]), (0, 0), (3, 0), Turn::Cw).is_none());
+    // A region: only its pixels move; decoration around it stays
+    let img = from_ascii(&["?....", "+++..", "+...."]);
+    let xys = [(0, 1), (1, 1), (2, 1), (0, 2)];
+    let (out, moved) = turn_pixels(&img, &xys, Turn::FlipH);
+    assert_eq!(ascii(&out), ["?....", "+++..", " .+.."]);
+    assert_eq!(moved, [(2, 1), (1, 1), (0, 1), (2, 2)]);
   }
 
   #[test]

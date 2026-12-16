@@ -37,11 +37,14 @@ enum Tool {
   Fill,
   Rect,
   Circle,
+  Flip,
+  Rotate,
 }
 
 impl Tool {
   /// In the order of the tool grid, two per row
-  const ALL: [Tool; 8] = [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect, Tool::Circle];
+  const ALL: [Tool; 10] =
+    [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eyedropper, Tool::Line, Tool::Fill, Tool::Rect, Tool::Circle, Tool::Flip, Tool::Rotate];
 
   fn label(self) -> String {
     tr(match self {
@@ -53,6 +56,8 @@ impl Tool {
       Tool::Fill => "tool-fill",
       Tool::Rect => "tool-rect",
       Tool::Circle => "tool-circle",
+      Tool::Flip => "tool-flip",
+      Tool::Rotate => "tool-rotate",
     })
   }
 
@@ -66,11 +71,14 @@ impl Tool {
       Tool::Fill => Icon::Fill,
       Tool::Rect => Icon::Rect,
       Tool::Circle => Icon::Circle,
+      Tool::Flip => Icon::FlipH,
+      Tool::Rotate => Icon::RotateCw,
     }
   }
 
-  fn key(self) -> Key {
-    match self {
+  /// Its keyboard shortcut, if it has one
+  fn key(self) -> Option<Key> {
+    Some(match self {
       Tool::Cursor => Key::V,
       Tool::Select => Key::M,
       Tool::Pencil => Key::B,
@@ -79,12 +87,21 @@ impl Tool {
       Tool::Fill => Key::F,
       Tool::Rect => Key::R,
       Tool::Circle => Key::E,
-    }
+      Tool::Flip | Tool::Rotate => return None,
+    })
   }
 
   /// Its name and key, for tooltips
   fn tooltip(self) -> String {
-    tr!("tool-tooltip", tool = self.label(), key = key_name(self.key()))
+    match self.key() {
+      Some(key) => tr!("tool-tooltip", tool = self.label(), key = key_name(key)),
+      None => self.label(),
+    }
+  }
+
+  /// Flip and Rotate: a click turns the selection, or the board
+  fn is_turn(self) -> bool {
+    matches!(self, Tool::Flip | Tool::Rotate)
   }
 
   /// Pencil and Line draw with a brush size
@@ -113,6 +130,8 @@ impl Tool {
       Tool::Fill => tr("tool-fill-help"),
       Tool::Rect => tr("tool-rect-help"),
       Tool::Circle => tr("tool-circle-help"),
+      Tool::Flip => tr("tool-flip-help"),
+      Tool::Rotate => tr("tool-rotate-help"),
     }
   }
 }
@@ -163,6 +182,10 @@ pub struct EditorApp {
   custom: Px,
   /// Rect and Circle draw filled shapes
   rect_filled: bool,
+  /// Flip goes top to bottom (else left to right)
+  flip_vertical: bool,
+  /// Rotate goes counterclockwise (else clockwise)
+  rotate_ccw: bool,
   /// Pencil and Line width in pixels, 1..=doc::MAX_BRUSH
   brush: u32,
 
@@ -289,6 +312,39 @@ impl EditorApp {
     self.transform(|img| doc::move_area(img, rect, dx, dy));
   }
 
+  /// Flip or turn the selection (or the whole board) about its center. Recompiles.
+  fn turn(&mut self, turn: doc::Turn) {
+    if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
+      let (img, moved) = doc::turn_pixels(&self.img, &sel.xys, turn);
+      self.region_anchor = sel.xys.iter().position(|&p| p == anchor).map(|i| moved[i]).or(moved.first().copied());
+      self.moved_xys = Some(moved);
+      return self.transform(|_| img);
+    }
+    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+    if let Some((a, b)) = self.sel_rect {
+      let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
+      // All of the board: turn the board, which may change its shape
+      if x1 - x0 + 1 < w || y1 - y0 + 1 < h {
+        match doc::turn_rect(&self.img, a, b, turn) {
+          Some((img, rect)) => {
+            self.sel_rect = Some(rect);
+            self.transform(|_| img);
+          }
+          None => self.message = tr("msg-turn-too-big"),
+        }
+        return;
+      }
+    }
+    self.transform(|img| doc::turn_image(img, turn));
+    if self.sel_rect.is_some() {
+      let (w, h) = self.img.dimensions();
+      self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+    }
+    if (self.img.width() as i64, self.img.height() as i64) != (w, h) {
+      self.fit_pending = true;
+    }
+  }
+
   fn with_storage(storage: Option<&dyn eframe::Storage>) -> Self {
     let mut app = EditorApp {
       img: doc::blank(1, 1),
@@ -301,6 +357,8 @@ impl EditorApp {
       secondary: EMPTY,
       custom: Rgba([0x8a, 0x6f, 0xb0, 0xff]),
       rect_filled: false,
+      flip_vertical: false,
+      rotate_ccw: false,
       brush: 1,
       zoom: 8.0,
       pan: Vec2::ZERO,
@@ -844,7 +902,7 @@ impl EditorApp {
         self.brush = (self.brush + 1).min(doc::MAX_BRUSH);
       }
       for tool in Tool::ALL {
-        if i.consume_key(egui::Modifiers::NONE, tool.key()) {
+        if tool.key().is_some_and(|k| i.consume_key(egui::Modifiers::NONE, k)) {
           self.tool = tool;
           self.pasting = false;
         }
@@ -976,6 +1034,17 @@ impl EditorApp {
         }
         if ui.button(tr("board-tile")).on_hover_text(tr("board-tile-hint")).clicked() {
           self.tile_dialog = Some((2, 2));
+        }
+        ui.separator();
+        for (turn, id) in [
+          (doc::Turn::FlipH, "board-flip-horizontal"),
+          (doc::Turn::FlipV, "board-flip-vertical"),
+          (doc::Turn::Cw, "board-rotate-cw"),
+          (doc::Turn::Ccw, "board-rotate-ccw"),
+        ] {
+          if ui.button(tr(id)).on_hover_text(tr("board-turn-hint")).clicked() {
+            self.turn(turn);
+          }
         }
       });
       ui.menu_button(tr("menu-view"), |ui| {
@@ -1115,11 +1184,13 @@ impl EditorApp {
     let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::button_wide(ui, tool.icon(), &tool.label(), Some(key_name(tool.key())), col_w, self.tool == tool, true)
-          .on_hover_text(format!("{}  ({:?})", tool.help(), tool.key()).trim_start());
+        let r = theme::button_wide(ui, self.tool_icon(tool), &tool.label(), tool.key().map(key_name), col_w, self.tool == tool, true)
+          .on_hover_text(match tool.key() {
+            Some(k) => format!("{}  ({})", tool.help(), key_name(k)),
+            None => tool.help(),
+          });
         if r.clicked() {
-          self.tool = tool;
-          self.pasting = false;
+          self.pick_tool(ui, tool);
         }
         if i % 2 == 1 {
           ui.end_row();
@@ -1132,6 +1203,9 @@ impl EditorApp {
     }
     if self.tool.has_fill() {
       ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+    }
+    if self.tool.is_turn() {
+      self.turn_options(ui, col_w);
     }
     if self.tool.has_brush() {
       ui.add(egui::Slider::new(&mut self.brush, 1..=doc::MAX_BRUSH).text(tr("brush")).suffix(format!(" {}", tr("unit-px"))))
@@ -1205,11 +1279,10 @@ impl EditorApp {
     ui.separator();
     egui::Grid::new("tools-thin").num_columns(2).min_col_width(0.0).spacing([gap, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::icon_button(ui, tool.icon(), &tool.label(), half, self.tool == tool, true)
+        let r = theme::icon_button(ui, self.tool_icon(tool), &tool.label(), half, self.tool == tool, true)
           .on_hover_text(format!("{}\n{}", tool.tooltip(), tool.help()).trim_end());
         if r.clicked() {
-          self.tool = tool;
-          self.pasting = false;
+          self.pick_tool(ui, tool);
         }
         if i % 2 == 1 {
           ui.end_row();
@@ -1258,6 +1331,64 @@ impl EditorApp {
         .on_hover_text(tr("brush-hint"));
     } else if self.tool.has_fill() {
       ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+    } else if self.tool.is_turn() {
+      let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+      self.turn_options(ui, half);
+    }
+  }
+
+  /// Flip and Rotate: their icon shows which way a click turns
+  fn tool_icon(&self, tool: Tool) -> Icon {
+    match tool {
+      Tool::Flip => if self.flip_vertical { Icon::FlipV } else { Icon::FlipH },
+      Tool::Rotate => if self.rotate_ccw { Icon::RotateCcw } else { Icon::RotateCw },
+      t => t.icon(),
+    }
+  }
+
+  /// A click on a tool button. Shift+click on Flip or Rotate switches which way it turns.
+  fn pick_tool(&mut self, ui: &egui::Ui, tool: Tool) {
+    if tool.is_turn() && ui.input(|i| i.modifiers.shift) {
+      match tool {
+        Tool::Flip => self.flip_vertical = !self.flip_vertical,
+        _ => self.rotate_ccw = !self.rotate_ccw,
+      }
+    }
+    self.tool = tool;
+    self.pasting = false;
+  }
+
+  /// Which way Flip or Rotate turns: two buttons, with text in the full side panel.
+  fn turn_options(&mut self, ui: &mut egui::Ui, width: f32) {
+    let (value, choices) = match self.tool {
+      Tool::Flip => (&mut self.flip_vertical, [(Icon::FlipH, "flip-horizontal"), (Icon::FlipV, "flip-vertical")]),
+      _ => (&mut self.rotate_ccw, [(Icon::RotateCw, "rotate-cw"), (Icon::RotateCcw, "rotate-ccw")]),
+    };
+    let thin = self.side_collapsed;
+    ui.horizontal(|ui| {
+      for (i, (icon, id)) in choices.into_iter().enumerate() {
+        let on = *value == (i == 1);
+        let text = tr(id);
+        let hint = tr(&format!("{id}-hint"));
+        let r = if thin {
+          theme::icon_button(ui, icon, &text, width, on, true)
+        } else {
+          theme::button_wide(ui, icon, &text, None, width, on, true)
+        };
+        if r.on_hover_text(format!("{hint}\n{}", tr("turn-shift-hint"))).clicked() {
+          *value = i == 1;
+        }
+      }
+    });
+  }
+
+  /// The turn a click with Flip or Rotate makes; Shift turns the other way.
+  fn tool_turn(&self, shift: bool) -> doc::Turn {
+    match self.tool {
+      Tool::Flip if self.flip_vertical != shift => doc::Turn::FlipV,
+      Tool::Flip => doc::Turn::FlipH,
+      _ if self.rotate_ccw != shift => doc::Turn::Ccw,
+      _ => doc::Turn::Cw,
     }
   }
 
@@ -1786,6 +1917,12 @@ impl EditorApp {
         }
       }
       Tool::Cursor => self.cursor_input(resp, &pointer, p, q, to_px),
+      Tool::Flip | Tool::Rotate => {
+        if resp.clicked() {
+          let shift = ui.input(|i| i.modifiers.shift);
+          self.turn(self.tool_turn(shift));
+        }
+      }
     }
   }
 
@@ -1982,6 +2119,7 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Plain("E"), "help-circle"),
     (Words("help-key-shift-drag"), "help-shift-drag"),
     (Words("help-key-cmd-drag"), "help-cmd-drag"),
+    (Words("help-key-shift-click"), "help-shift-click"),
   ]),
   ("heading-colors", &[
     (Plain("1 … 0"), "help-palette"),
@@ -2441,6 +2579,72 @@ mod tests {
     h.hold(Modifiers::NONE);
     assert_eq!(h.px(4, 4), out);
     assert_eq!(h.px(1, 4), out);
+  }
+
+  #[test]
+  fn flip_and_rotate_tools() {
+    let mut h = Harness::new();
+    let (inp, out) = (doc::px_of(Resel::Input), doc::px_of(Resel::Output));
+    let mut img = doc::blank(6, 4);
+    img.put_pixel(0, 0, inp);
+    img.put_pixel(1, 0, out);
+    h.app.set_image(img);
+    h.frame(vec![]);
+    h.frame(vec![]);
+    // No selection: Flip turns the whole board
+    h.app.tool = Tool::Flip;
+    h.frame(vec![]);
+    h.click(3, 3);
+    assert_eq!((h.px(5, 0), h.px(4, 0)), (inp, out));
+    // Shift+click flips the other way (top to bottom)
+    h.hold(Modifiers::SHIFT);
+    h.click(3, 3);
+    h.hold(Modifiers::NONE);
+    assert_eq!((h.px(5, 3), h.px(4, 3)), (inp, out));
+    // Rotate: the board turns clockwise, and gets taller
+    h.app.tool = Tool::Rotate;
+    h.frame(vec![]);
+    h.click(1, 1);
+    assert_eq!(h.app.img.dimensions(), (4, 6));
+    assert_eq!((h.px(0, 5), h.px(0, 4)), (inp, out));
+    // Shift+click turns it back
+    h.hold(Modifiers::SHIFT);
+    h.click(1, 1);
+    h.hold(Modifiers::NONE);
+    assert_eq!(h.app.img.dimensions(), (6, 4));
+    assert_eq!((h.px(5, 3), h.px(4, 3)), (inp, out));
+    // With a rectangle selected, only it turns, about its center
+    // (wrapping: this one hangs off the bottom, onto the top)
+    h.app.sel_rect = Some(((3, 3), (5, 3)));
+    h.click(0, 0);
+    assert_eq!(h.app.sel_rect, Some(((4, 2), (4, 4))));
+    assert_eq!((h.px(4, 0), h.px(4, 3), h.px(5, 3)), (inp, out, doc::CLEAR));
+    // Board menu, and the undo history
+    h.app.sel_rect = None;
+    h.app.turn(doc::Turn::Ccw);
+    assert_eq!(h.app.img.dimensions(), (4, 6));
+    h.app.undo();
+    assert_eq!(h.app.img.dimensions(), (6, 4));
+  }
+
+  #[test]
+  fn shift_click_on_flip_switches_its_direction() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    h.get_by_label("Flip").click();
+    h.run_steps(2);
+    assert_eq!((h.state().tool, h.state().flip_vertical), (Tool::Flip, false));
+    h.get_by_label("Vertical").click();
+    h.run_steps(2);
+    assert!(h.state().flip_vertical);
+    assert_eq!(h.state().tool_turn(false), doc::Turn::FlipV);
+    assert_eq!(h.state().tool_turn(true), doc::Turn::FlipH);
+    h.get_by_label("Rotate").click_modifiers(Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!((h.state().tool, h.state().rotate_ccw), (Tool::Rotate, true));
   }
 
   #[test]

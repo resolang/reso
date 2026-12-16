@@ -23,6 +23,10 @@ tool-fill = Fill
 tool-rect = Rect
 # Draws a circle or an ellipse.
 tool-circle = Circle
+# Flips the selection, or the whole board, like a mirror image.
+tool-flip = Flip
+# Turns the selection, or the whole board, a quarter turn.
+tool-rotate = Rotate
 
 # Tooltip on a tool in the thin side panel: the tool's name, then its
 # keyboard shortcut in parentheses, e.g. "Pencil  (B)".
@@ -37,10 +41,23 @@ tool-eyedropper-help = Color picker. Left: primary, right: secondary.
 tool-line-help = Line tool, for straight lines.
 tool-fill-help = Bucket / flood fill contiguous areas. (Does not wrap!)
 tool-rect-help = Rectangle draw (outline or filled). Shift: square. Cmd/Ctrl: from the center.
+tool-flip-help = Click to flip the selection, or the whole board if nothing is selected. Shift+click: the other way.
+tool-rotate-help = Click to rotate the selection a quarter turn, or the whole board if nothing is selected. Shift+click: the other way.
 tool-circle-help = Circle or ellipse draw (outline or filled). Shift: circle. Cmd/Ctrl: from the center.
 
 # Checkbox under the tools when the Rect tool is chosen.
 rect-filled = Filled
+# Which way the Flip and Rotate tools turn (buttons under the tools; short).
+flip-horizontal = Horizontal
+flip-horizontal-hint = Flip left to right
+flip-vertical = Vertical
+flip-vertical-hint = Flip top to bottom
+# Short for clockwise and counterclockwise.
+rotate-cw = CW
+rotate-cw-hint = Rotate clockwise
+rotate-ccw = CCW
+rotate-ccw-hint = Rotate counterclockwise
+turn-shift-hint = Shift+click on the board turns the other way.
 # Slider under the tools, for the Pencil and Line. Followed by a number of pixels.
 brush = Brush
 # Unit after the brush size, e.g. "3 px".
@@ -89,6 +106,11 @@ edit-redo-hint = Redo ({ $key })
 # Board menu.
 board-resize = Resize…
 board-tile = Tile…
+board-flip-horizontal = Flip horizontally
+board-flip-vertical = Flip vertically
+board-rotate-cw = Rotate clockwise
+board-rotate-ccw = Rotate counterclockwise
+board-turn-hint = Turns the selection, or the whole board if nothing is selected
 board-tile-hint = Repeat the board in a grid, e.g. to grow one cell into a field of them
 
 # View menu.
@@ -257,6 +279,7 @@ msg-gif-failed = GIF export failed: { $error }
 msg-new-board = New { $w }x{ $h } board
 msg-tiled = Tiled { $nx }x{ $ny }
 msg-moved = Moved by ({ $x }, { $y })
+msg-turn-too-big = The selection does not fit on the board once rotated.
 msg-downloaded = downloaded { $name }
 
 # Errors, shown inside the messages above.
@@ -313,6 +336,7 @@ help-key-middle-drag = Middle drag
 # Holding a modifier key while dragging; $cmd is Cmd on a Mac, Ctrl elsewhere.
 help-key-shift-drag = Shift+drag
 help-key-cmd-drag = { $cmd }+drag
+help-key-shift-click = Shift+click
 # Right column: what they do.
 help-cursor = Cursor: click a region or wire group to select it, drag the selection to move it, drag elsewhere to pan
 help-select = Select a rectangle
@@ -324,6 +348,7 @@ help-rect = Rectangle
 help-circle = Circle, ellipse
 help-shift-drag = Rect, Circle: square, circle
 help-cmd-drag = Rect, Circle: draw from the center
+help-shift-click = Flip, Rotate: turn the other way
 help-palette = Palette colors
 help-swap = Swap primary and secondary
 help-secondary = Draw with the secondary color

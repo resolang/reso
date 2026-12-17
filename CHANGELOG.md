@@ -8,6 +8,7 @@
 - Editor: a Circle tool (E), right of Rect, for circles and ellipses, outlined or filled. While dragging a Rect or Circle, Shift makes it square (a circle) and Cmd/Ctrl draws it from the center, as in Affinity.
 - Editor: Flip and Rotate tools. A click flips (left to right) or rotates (clockwise) the selection, a rectangle or a region, or the whole board when nothing is selected; Shift+click goes the other way, and so do the direction buttons under the tools. The same four turns are in the Board menu.
 - Editor: a round brush for Pencil and Line (the shape button beside the brush size), and brushes up to 60 px (the slider goes to 24; type in more).
+- Editor: it can be added to the home screen on iOS (Share → Add to Home Screen) and installed on Android, and then opens full screen like an app, with its own icon (the logo's three diamonds). Pulling down no longer reloads the page or bounces it while drawing.
 
 ### Changed
 

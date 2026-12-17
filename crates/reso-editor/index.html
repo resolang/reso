@@ -6,11 +6,23 @@
   <title>Reso editor</title>
   <link data-trunk rel="rust" data-bin="reso-editor" data-bindgen-target="no-modules" data-wasm-opt="2" />
   <link data-trunk rel="copy-dir" href="assets/fonts" data-target-path="fonts" />
+  <!-- Home screen app (iOS, Android): manifest and icons (gen_icons.py). -->
+  <link data-trunk rel="copy-file" href="manifest.webmanifest" />
+  <link data-trunk rel="copy-dir" href="assets/icons" data-target-path="icons" />
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Reso">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#3a414b" media="(prefers-color-scheme: dark)">
   <style>
     /* Fonts are hosted locally (copied by trunk); nothing loads from other sites. */
     @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; }
     @font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.ttf") format("truetype"); font-weight: 800; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+                 overscroll-behavior: none; /* no pull-to-refresh or bounce while drawing */
                  background: linear-gradient(to bottom, #f8fafc, #e4e9ef); }
     #reso_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
     #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;

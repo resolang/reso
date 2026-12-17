@@ -110,6 +110,10 @@ The editor and player interface in other languages, especially Chinese. Interfac
 2. **A warning that translations are 100% LLM-translated**, shown in the interface whenever a language other than English is chosen.
 3. **Translations for major languages, especially Chinese.** Needs a bundled font with CJK glyphs (egui's fonts and Nunito have none; several MB, so maybe loaded only when the language is chosen) and a change to the ASCII-only glyph test in `app.rs`, which today also checks `en-US/editor.ftl`.
 
+## Offline editor (home-screen app)
+
+The editor installs as a home-screen app (`manifest.webmanifest`), but still needs the network to start. Next: a service worker that caches the page, JS, wasm and fonts (not the base64 `_bg.wasm.js`, which only `file://` uses), with a cache versioned per build (e.g. stamped by `website/build.sh`) so a deploy reaches installed apps on their next start instead of serving the old version forever.
+
 ## v3
 
 v3 will extend Reso to 3D, with a voxel editor, with intricate 'Minecraft' scale editing as well as largescale voxel editing. Still to be planned.

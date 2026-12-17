@@ -1,0 +1,52 @@
+;paint.net Palette File
+;Palette Name: RESO-48
+;Description: The 48 colors reserved by Reso for current and future features: twelve hues, each saturated, dark, light and unsaturated. More at https://resolang.dev/
+;Colors: 48
+FFff0000
+FF800000
+FFff8080
+FF804040
+FFffff00
+FF808000
+FFffff80
+FF808040
+FF00ff00
+FF008000
+FF80ff80
+FF408040
+FF00ffff
+FF008080
+FF80ffff
+FF408080
+FF0000ff
+FF000080
+FF8080ff
+FF404080
+FFff00ff
+FF800080
+FFff80ff
+FF804080
+FFff8000
+FF804000
+FFffc080
+FF806040
+FF80ff00
+FF408000
+FFc0ff80
+FF608040
+FF00ff80
+FF008040
+FF80ffc0
+FF408060
+FF0080ff
+FF004080
+FF80c0ff
+FF406080
+FF8000ff
+FF400080
+FFc080ff
+FF604080
+FFff0080
+FF800040
+FFff80c0
+FF804060

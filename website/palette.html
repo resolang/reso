@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!--
+  The palette page: RESO-12, with downloads. Text from book/src/palette.md.
+  The files in palettes/ are made by website/gen_palettes.py; build.sh copies them.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Palette -- Reso</title>
+  <meta name="description" content="RESO-12, the twelve-color palette of the Reso circuit language, with downloads for drawing programs.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="inner">
+    <a class="wordmark" href="index.html">Reso</a>
+    <nav>
+      <a href="editor/index.html">Launch editor</a>
+      <a href="palette.html" aria-current="page">Palette</a>
+      <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
+      <a href="https://github.com/resolang/reso">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section>
+  <h2>Twelve-color palette</h2>
+  <p>There are ten semantically relevant colors which get compiled, the other 16777206 colors are ignored. Black and white are reserved to <em>never</em> have semantic meaning. Pixels with these colors define regions in the logic graph.</p>
+  <img class="pixels strip" src="palettes/reso-12-32x.png" width="384" height="32" alt="The twelve RESO-12 colors in a row">
+  <table class="palette">
+    <tr><th>Color</th><th>Meaning</th><th>Hex code</th><th>RGB</th></tr>
+    <tr><td><span class="swatch" style="background:#804000"></span>Dark orange</td><td>Orange wire (off)</td><td><code>#804000</code></td><td><code>(128, 64, 0)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#ff8000"></span>Bright orange</td><td>Orange wire (on)</td><td><code>#ff8000</code></td><td><code>(255, 128, 0)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#004080"></span>Dark sapphire</td><td>Sapphire wire (off)</td><td><code>#004080</code></td><td><code>(0, 64, 128)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#0080ff"></span>Bright sapphire</td><td>Sapphire wire (on)</td><td><code>#0080ff</code></td><td><code>(0, 128, 255)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#408000"></span>Dark lime</td><td>Lime wire (off)</td><td><code>#408000</code></td><td><code>(64, 128, 0)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#80ff00"></span>Bright lime</td><td>Lime wire (on)</td><td><code>#80ff00</code></td><td><code>(128, 255, 0)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#008040"></span>Dark teal</td><td>AND logic node</td><td><code>#008040</code></td><td><code>(0, 128, 64)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#00ff80"></span>Bright teal</td><td>XOR logic node</td><td><code>#00ff80</code></td><td><code>(0, 255, 128)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#400080"></span>Dark purple</td><td>Input (wire to node)</td><td><code>#400080</code></td><td><code>(64, 0, 128)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#8000ff"></span>Bright purple</td><td>Output (node to wire)</td><td><code>#8000ff</code></td><td><code>(128, 0, 255)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#ffffff"></span>White</td><td>Comment/whitespace</td><td><code>#ffffff</code></td><td><code>(255, 255, 255)</code></td></tr>
+    <tr><td><span class="swatch" style="background:#000000"></span>Black</td><td>Comment/whitespace</td><td><code>#000000</code></td><td><code>(0, 0, 0)</code></td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Palette downloads</h2>
+  <p>Grab the palette in a convenient format! Downloads mirrored from <a href="https://lospec.com/palette-list/reso-12">RESO-12 at lospec.com</a>.</p>
+  <div class="buttons downloads">
+    <a class="button" href="palettes/reso-12-1x.png" download>PNG image (1x)</a>
+    <a class="button" href="palettes/reso-12-8x.png" download>PNG image (8x)</a>
+    <a class="button" href="palettes/reso-12-32x.png" download>PNG image (32x)</a>
+    <a class="button" href="palettes/reso-12.pal" download>PAL file (JASC)</a>
+    <a class="button" href="palettes/reso-12.ase" download>Photoshop ASE</a>
+    <a class="button" href="palettes/reso-12.txt" download>Paint.net TXT</a>
+    <a class="button" href="palettes/reso-12.gpl" download>GIMP GPL</a>
+    <a class="button" href="palettes/reso-12.hex" download>HEX file</a>
+  </div>
+  <p>Also available in raw hex, if copy-and-paste is more your thing:</p>
+  <pre class="hex"><code>804000,ff8000,004080,0080ff,408000,80ff00,008040,00ff80,400080,8000ff,ffffff,000000</code></pre>
+</section>
+
+<section>
+  <h2>Reserved colors</h2>
+  <p>For backwards compatibility with new functionality, we reserve a total of 48 colors. (This is by convention and is not enforced by the Reso simulator.)</p>
+  <p>See them, and download them as a palette, on the <a href="palette-reserved.html">reserved 48-color palette</a> page. <!-- Claude-written --></p>
+</section>
+
+</main>
+
+<footer>
+  Copyright 2018-2027 <a href="https://lynndotpy.dev/about">Lynn Pepin</a>. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
+</footer>
+</body>
+</html>

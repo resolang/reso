@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the website into a folder (default: site/ at the repository root):
-#   the pages from website/, the editor in editor/, the player in player/,
+#   the pages from website/, the palette files in palettes/, the editor in editor/, the player in player/,
 #   and the fonts, GIFs, images and circuits they use.
 # Needs trunk, mdbook and the wasm32-unknown-unknown target.
 # Try it: website/build.sh, then open site/index.html, or serve it: python3 -m http.server -d site
@@ -21,11 +21,13 @@ if [ -e "$out" ] || [ -L "$out" ]; then
   fi
   rm -rf "$out"
 fi
-mkdir -p "$out/fonts" "$out/images" "$out/circuits"
+mkdir -p "$out/fonts" "$out/images" "$out/circuits" "$out/palettes"
 echo "Made by website/build.sh, which deletes this folder on the next build." > "$out/$marker"
 
-cp "$root/website/index.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
+cp "$root/website/index.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
+# The palette downloads (made by website/gen_palettes.py), for palette.html and palette-reserved.html
+cp "$root"/book/src/palettes/* "$out/palettes/"
 
 cp "$root/reso_logo.gif" "$root/book/src/images/demo.gif" "$root/examples/seven_segment/seven_segment.gif" \
    "$root"/book/src/images/crossing_plus_16x.png "$root"/book/src/images/crossing_recolor_16x.png \

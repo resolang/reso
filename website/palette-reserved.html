@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!--
+  The reserved (extended) palette page: RESO-48, with downloads. Text from book/src/palette.md.
+  The files in palettes/ are made by website/gen_palettes.py; build.sh copies them.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Reserved palette -- Reso</title>
+  <meta name="description" content="RESO-48, the 48 colors reserved by the Reso circuit language, with downloads for drawing programs.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="inner">
+    <a class="wordmark" href="index.html">Reso</a>
+    <nav>
+      <a href="editor/index.html">Launch editor</a>
+      <a href="palette.html" aria-current="page">Palette</a>
+      <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
+      <a href="https://github.com/resolang/reso">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section>
+  <h2>Reserved 48-color palette</h2>
+  <p>The ten colors of the <a href="palette.html">twelve-color palette</a> (other than black and white) are semantically relevant, which means all the other valid three-byte RGB values are not. <!-- Claude-written: the book's sentence, with a link --></p>
+  <p>New features will use new colors. No promises, but we'll try to stick within these 48 values for any new features. (This is by convention and is not enforced by the Reso simulator.) <!-- Claude-written: the book's sentences, without "Reso is at 0.0.x" --></p>
+  <img class="pixels strip" src="palettes/reso-48-32x.png" width="1536" height="32" alt="The 48 reserved colors in a row, four per hue">
+  <div class="table-scroll">
+  <table class="palette">
+    <tr><th>Hue</th><th>Saturated (1)</th><th>Dark (2)</th><th>Light (3)</th><th>Unsaturated (4)</th></tr>
+    <tr><th scope="row">Red (R)</th><td><span class="swatch" style="background:#ff0000"></span><code>#ff0000</code></td><td><span class="swatch" style="background:#800000"></span><code>#800000</code></td><td><span class="swatch" style="background:#ff8080"></span><code>#ff8080</code></td><td><span class="swatch" style="background:#804040"></span><code>#804040</code></td></tr>
+    <tr><th scope="row">Yellow (Y)</th><td><span class="swatch" style="background:#ffff00"></span><code>#ffff00</code></td><td><span class="swatch" style="background:#808000"></span><code>#808000</code></td><td><span class="swatch" style="background:#ffff80"></span><code>#ffff80</code></td><td><span class="swatch" style="background:#808040"></span><code>#808040</code></td></tr>
+    <tr><th scope="row">Green (G)</th><td><span class="swatch" style="background:#00ff00"></span><code>#00ff00</code></td><td><span class="swatch" style="background:#008000"></span><code>#008000</code></td><td><span class="swatch" style="background:#80ff80"></span><code>#80ff80</code></td><td><span class="swatch" style="background:#408040"></span><code>#408040</code></td></tr>
+    <tr><th scope="row">Cyan (C)</th><td><span class="swatch" style="background:#00ffff"></span><code>#00ffff</code></td><td><span class="swatch" style="background:#008080"></span><code>#008080</code></td><td><span class="swatch" style="background:#80ffff"></span><code>#80ffff</code></td><td><span class="swatch" style="background:#408080"></span><code>#408080</code></td></tr>
+    <tr><th scope="row">Blue (B)</th><td><span class="swatch" style="background:#0000ff"></span><code>#0000ff</code></td><td><span class="swatch" style="background:#000080"></span><code>#000080</code></td><td><span class="swatch" style="background:#8080ff"></span><code>#8080ff</code></td><td><span class="swatch" style="background:#404080"></span><code>#404080</code></td></tr>
+    <tr><th scope="row">Magenta (M)</th><td><span class="swatch" style="background:#ff00ff"></span><code>#ff00ff</code></td><td><span class="swatch" style="background:#800080"></span><code>#800080</code></td><td><span class="swatch" style="background:#ff80ff"></span><code>#ff80ff</code></td><td><span class="swatch" style="background:#804080"></span><code>#804080</code></td></tr>
+    <tr><th scope="row">Orange (O)</th><td><span class="swatch" style="background:#ff8000"></span><code>#ff8000</code></td><td><span class="swatch" style="background:#804000"></span><code>#804000</code></td><td><span class="swatch" style="background:#ffc080"></span><code>#ffc080</code></td><td><span class="swatch" style="background:#806040"></span><code>#806040</code></td></tr>
+    <tr><th scope="row">Lime (L)</th><td><span class="swatch" style="background:#80ff00"></span><code>#80ff00</code></td><td><span class="swatch" style="background:#408000"></span><code>#408000</code></td><td><span class="swatch" style="background:#c0ff80"></span><code>#c0ff80</code></td><td><span class="swatch" style="background:#608040"></span><code>#608040</code></td></tr>
+    <tr><th scope="row">Teal (T)</th><td><span class="swatch" style="background:#00ff80"></span><code>#00ff80</code></td><td><span class="swatch" style="background:#008040"></span><code>#008040</code></td><td><span class="swatch" style="background:#80ffc0"></span><code>#80ffc0</code></td><td><span class="swatch" style="background:#408060"></span><code>#408060</code></td></tr>
+    <tr><th scope="row">Sapphire (S)</th><td><span class="swatch" style="background:#0080ff"></span><code>#0080ff</code></td><td><span class="swatch" style="background:#004080"></span><code>#004080</code></td><td><span class="swatch" style="background:#80c0ff"></span><code>#80c0ff</code></td><td><span class="swatch" style="background:#406080"></span><code>#406080</code></td></tr>
+    <tr><th scope="row">Purple (P)</th><td><span class="swatch" style="background:#8000ff"></span><code>#8000ff</code></td><td><span class="swatch" style="background:#400080"></span><code>#400080</code></td><td><span class="swatch" style="background:#c080ff"></span><code>#c080ff</code></td><td><span class="swatch" style="background:#604080"></span><code>#604080</code></td></tr>
+    <tr><th scope="row">Violet (V)</th><td><span class="swatch" style="background:#ff0080"></span><code>#ff0080</code></td><td><span class="swatch" style="background:#800040"></span><code>#800040</code></td><td><span class="swatch" style="background:#ff80c0"></span><code>#ff80c0</code></td><td><span class="swatch" style="background:#804060"></span><code>#804060</code></td></tr>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>Palette downloads</h2>
+  <p>Grab the palette in a convenient format! The colors go by hue, four per hue, in the order of the table. <!-- Claude-written: the second sentence --></p>
+  <div class="buttons downloads">
+    <a class="button" href="palettes/reso-48-1x.png" download>PNG image (1x)</a>
+    <a class="button" href="palettes/reso-48-8x.png" download>PNG image (8x)</a>
+    <a class="button" href="palettes/reso-48-32x.png" download>PNG image (32x)</a>
+    <a class="button" href="palettes/reso-48.pal" download>PAL file (JASC)</a>
+    <a class="button" href="palettes/reso-48.ase" download>Photoshop ASE</a>
+    <a class="button" href="palettes/reso-48.txt" download>Paint.net TXT</a>
+    <a class="button" href="palettes/reso-48.gpl" download>GIMP GPL</a>
+    <a class="button" href="palettes/reso-48.hex" download>HEX file</a>
+  </div>
+  <p>Also available in raw hex, if copy-and-paste is more your thing:</p>
+  <pre class="hex"><code>ff0000,800000,ff8080,804040,ffff00,808000,ffff80,808040,00ff00,008000,80ff80,408040,00ffff,008080,80ffff,408080,0000ff,000080,8080ff,404080,ff00ff,800080,ff80ff,804080,ff8000,804000,ffc080,806040,80ff00,408000,c0ff80,608040,00ff80,008040,80ffc0,408060,0080ff,004080,80c0ff,406080,8000ff,400080,c080ff,604080,ff0080,800040,ff80c0,804060</code></pre>
+</section>
+
+</main>
+
+<footer>
+  Copyright 2018-2027 <a href="https://lynndotpy.dev/about">Lynn Pepin</a>. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
+</footer>
+</body>
+</html>

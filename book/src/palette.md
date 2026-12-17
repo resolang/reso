@@ -62,6 +62,7 @@ Downloads mirrored from [RESO-12 at lospec.com](https://lospec.com/palette-list/
 - [.png (1x pixels),](./palettes/reso-12-1x.png)
 - [.png (8x pixels),](./palettes/reso-12-8x.png)
 - [.png (32x pixels),](./palettes/reso-12-32x.png)
+- [.pal (JASC)](./palettes/reso-12.pal)
 - [.ase (Photoshop)](./palettes/reso-12.ase)
 - [.gpl (GIMP)](./palettes/reso-12.gpl)
 - [.txt (Paint.NET)](./palettes/reso-12.txt)

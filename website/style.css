@@ -202,3 +202,12 @@ footer { max-width: 1000px; margin: 0 auto; padding: 4px 20px 28px; color: var(-
 .popup::backdrop { background: rgba(20, 24, 30, 0.45); }
 .popup .close { float: right; margin: -4px -8px 0 12px; }
 
+
+/* The palette pages */
+.bar nav a[aria-current] { color: var(--link); }
+img.strip { display: block; width: 100%; max-width: max-content; height: auto; margin: 4px 0 14px; border: 1px solid var(--border); }
+.table-scroll { overflow-x: auto; }
+.palette th[scope="row"] { color: var(--text); font-size: 15px; white-space: nowrap; }
+.table-scroll .palette td { white-space: nowrap; }
+pre.hex { white-space: pre-wrap; overflow-wrap: anywhere; }
+.downloads { margin: 0 0 14px; }

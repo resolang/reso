@@ -810,7 +810,8 @@ pub fn vignette(painter: &egui::Painter, rect: Rect, alpha: u8) {
   painter.add(Shape::mesh(mesh));
 }
 
-/// A small LCD readout showing `text` (not editable), at least `min_width` wide.
+/// A small LCD readout showing `text` (not editable), at least `min_width`
+/// wide. The text is right-aligned, so a growing number stays in place.
 pub fn lcd_label(ui: &mut egui::Ui, text: &str, min_width: f32) -> Response {
   let font = FontId::new(13.5, FontFamily::Name(BOLD.into()));
   let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), c().LCD_TEXT);
@@ -821,7 +822,7 @@ pub fn lcd_label(ui: &mut egui::Ui, text: &str, min_width: f32) -> Response {
     let band = Rect::from_min_max(rect.min + Vec2::new(1.0, 1.0), Pos2::new(rect.max.x - 1.0, rect.min.y + 5.0));
     painter.add(vgradient(band, 3.0, (Color32::from_black_alpha(60), Color32::from_black_alpha(0))));
     painter.rect_stroke(rect, 4.0, Stroke::new(1.0, c().BORDER), egui::StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, font, c().LCD_TEXT);
+    painter.text(rect.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, text, font, c().LCD_TEXT);
   }
   resp
 }

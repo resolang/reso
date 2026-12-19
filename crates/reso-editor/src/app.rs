@@ -1241,20 +1241,19 @@ impl EditorApp {
         self.compile();
       }
       ui.separator();
-      if self.run_start.is_some() {
-        // The measured rate (it can fall short of the set speed on big boards), above the step count
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 28.0), Sense::hover());
-        let small = egui::FontId::new(11.0, egui::FontFamily::Name(theme::BOLD.into()));
-        let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
-        let rate = match self.measured_rate() {
-          Some(r) if r >= 10.0 => tr!("run-rate", rate = format!("{r:.0}")),
-          Some(r) => tr!("run-rate", rate = format!("{r:.1}")),
-          None => tr("run-paused"),
-        };
-        let p = ui.painter();
-        theme::engraved(p, rect.left_top(), egui::Align2::LEFT_TOP, &rate, small, theme::c().TEXT_WEAK);
-        theme::engraved(p, rect.left_bottom(), egui::Align2::LEFT_BOTTOM, &tr!("run-step-count", steps = self.steps), font, theme::c().TEXT_WEAK);
-      }
+      // The run state: a light (lit while running) and a word (the measured
+      // rate, which can fall short of the set speed on big boards, or
+      // "paused"), then the step count in an LCD
+      let rate = match self.measured_rate() {
+        Some(r) if r >= 10.0 => tr!("run-rate", rate = format!("{r:.0}")),
+        Some(r) => tr!("run-rate", rate = format!("{r:.1}")),
+        None => tr("run-paused"),
+      };
+      theme::led(ui, theme::LED_GREEN, if self.running { 1.0 } else { 0.0 });
+      let small = egui::FontId::new(12.0, egui::FontFamily::Name(theme::BOLD.into()));
+      let (rect, _) = ui.allocate_exact_size(Vec2::new(78.0, 22.0), Sense::hover());
+      theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, &rate, small, theme::c().TEXT_WEAK);
+      theme::lcd_label(ui, &tr!("run-step-count", steps = self.steps), 96.0);
     });
   }
 

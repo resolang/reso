@@ -160,7 +160,7 @@ Toggle in View ("Glow"), default on; off in the player if it costs frames on lar
 Play / Back / Step / Reset are the most-pressed controls and currently look like every other button. Give them their own material: a slightly taller, darker "piano key" row grouped in one segmented pill (shared border, inner dividers), Play becoming a lit key when running (green-ish LED dot in its top-left, or the accent with an inner glow). Pressing shifts the key 1px down and swaps gloss for an inner shadow (already half there via `BUTTON_DOWN`).
 Speed: replace the bare slider + "8.0 steps/s" box with a small **knurled slider thumb** (vertical grip lines) on an inset track, and the readout in an inset "LCD" chip (A4).
 
-### A4. LCD readouts for numbers that change (medium)
+### A4. LCD readouts for numbers that change (medium; done 2026-12-19)
 
 "paused / step 6", the speed, and the status counters are live values. Put the step counter and speed in small inset chips with a dark (or pale green-gray, light theme) background and tabular digits; the label ("step") engraved above or beside. Keep Nunito (or add a bundled monospace for digits only); avoid a fake 7-segment font: it hurts readability and translation. Paused/running becomes a small LED (gray / green, with a 1px highlight) next to the counter, plus the word, so it does not rely on color.
 

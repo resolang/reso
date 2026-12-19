@@ -122,6 +122,9 @@ view-fit = Fit to window
 view-actual-pixels = Actual pixels ×1
 view-grid = Pixel grid
 view-wrap = Show wrap-around (torus)
+# Checkbox: draws + & ^ = on input, AND, XOR and output pixels when zoomed in.
+view-glyphs = Node symbols (+ & ^ =)
+view-glyphs-hint = When zoomed in, mark input, AND, XOR and output pixels with their symbols
 view-thin-panel = Thin side panel (icons only)
 # Only on touch screens.
 view-finger-taps = Two-finger tap: undo, three: redo

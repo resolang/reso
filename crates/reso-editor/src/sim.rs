@@ -104,6 +104,35 @@ impl Selection {
   }
 }
 
+/// What a click selects: (true, group) for a wire group, (false, region) for any other region
+pub type SelId = (bool, usize);
+
+/// What a click at (x, y) would select, cheaply (to outline it under the
+/// pointer). None for Empty (and decoration).
+pub fn selectable_id(rc: &ResoCircuit, x: usize, y: usize) -> Option<SelId> {
+  if x >= rc.rm.width || y >= rc.rm.height {
+    return None;
+  }
+  let region = rc.rm.xy_to_region[x][y];
+  let resel = rc.rm.region_to_resel[region];
+  if region == 0 || resel == Resel::Empty {
+    None
+  } else if resel.is_wire() {
+    Some((true, rc.wg.wire_to_group[rc.rm.reverse_dense[region]]))
+  } else {
+    Some((false, region))
+  }
+}
+
+/// The pixels of a wire group or region, by `selectable_id`
+pub fn selectable_xys(rc: &ResoCircuit, (group, i): SelId) -> Vec<(usize, usize)> {
+  if group {
+    rc.wg.group_to_wires[i].iter().flat_map(|w| rc.rm.region_to_xys[rc.rm.wire_regions[*w]].iter().copied()).collect()
+  } else {
+    rc.rm.region_to_xys[i].clone()
+  }
+}
+
 /// Select the region at (x, y), or the whole wire group if it's a wire.
 /// Returns None for Empty (and decoration) pixels.
 pub fn select_at(rc: &ResoCircuit, x: usize, y: usize) -> Option<Selection> {
@@ -157,6 +186,19 @@ mod tests {
       }
     }
     img
+  }
+
+  #[test]
+  fn selectable_ids_and_pixels() {
+    // Two orange wires joined through a crossing are one group
+    let rc = compile(&img(&[".......", ".O+O=..", "......."]));
+    let id = selectable_id(&rc, 1, 1).unwrap();
+    assert!(id.0);
+    assert_eq!(selectable_id(&rc, 3, 1), Some(id));
+    assert_eq!(selectable_xys(&rc, id).len(), 2);
+    let out = selectable_id(&rc, 4, 1).unwrap();
+    assert_eq!((out.0, selectable_xys(&rc, out)), (false, vec![(4, 1)]));
+    assert_eq!(selectable_id(&rc, 0, 0), None);
   }
 
   #[test]

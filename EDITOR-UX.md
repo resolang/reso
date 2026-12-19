@@ -49,11 +49,15 @@ Options, cheapest first:
 
 ### 6. Glyphs on node pixels
 
+**Done (2026-12-19):** per pixel in view, at zoom ≥ 14, as cached text galleys (`paint_glyphs`); View > Node symbols.
+
 Performance: draw glyphs only at zoom ≥ ~12 and only for visible pixels, so the count is bounded by the screen, not the board: 1920×1080 / 12² ≈ 14k glyphs at most, even for a board that is all one-pixel node regions (a checkerboard). As vector shapes that is ~40k segments to tessellate per frame (several ms); instead, draw each class's glyph from a small pre-rendered atlas texture as one textured quad per pixel (one mesh, ~56k vertices, well under 1 ms). Node classes don't change while running, so the mesh can be kept until the view, the zoom or the compile changes.
 
 Input (dark purple) and Output (bright purple) differ only in brightness, exactly as off/on wires do, and AND/XOR are two greens. At zoom ≥ ~12 px, draw the help's symbols (`+ & ^ =`) faintly over node pixels (one per region at its center, or per pixel on a sparse pattern). It also helps color-blind users, for whom orange/lime and the purples are the hardest pairs. View menu toggle, on by default. Drawn only in the editor, never written to the image.
 
 ### 7. Selection dimming looks like "off"
+
+**Done (2026-12-19):** `outline.rs`, as planned below (edges capped at 400k kept, 20k drawn; texture fallback).
 
 Performance: the worst case is a wire checkerboard. Wires are 8-connected, so it is a single region with half the board's pixels, each with 4 exposed edges: 2·W·H edges, 2M at 1024². Drawing those as egui line segments every frame is too slow. Plan:
 - Compute the boundary once per selection change, O(region size), as the dimming mask is built today (also O(board) once).
@@ -63,6 +67,8 @@ Performance: the worst case is a wire checkerboard. Wires are 8-connected, so it
 A selected region is shown by darkening everything else (`Rgba(0,0,0,150)` mask). In Reso, darker means off, so while a region is selected every on wire elsewhere looks off, and a running circuit looks frozen. Proposal: an outline around the selected region (marching ants or a 1–2 px contrasting stroke along its boundary) and keep the rest at full color, or dim with a gray wash that desaturates rather than darkens.
 
 ### 8. Hover shows the region, not just the pixel
+
+**Done (2026-12-19):** Cursor only, zoom ≥ 6, cached by (compile, region or group); no texture fallback.
 
 Performance: the lookup is O(1) (the region map is compiled). The outline costs the same as in 7, but it changes as the pointer moves. Cache it by region id, so it is rebuilt only when the pointer crosses into another region, and draw it only at zoom ≥ ~6 with view culling. At low zoom, a full-board mask texture re-uploaded on every region change is too costly for big boards (16 MB at 2048²), so skip the hover outline there: the status bar already names the pixel.
 

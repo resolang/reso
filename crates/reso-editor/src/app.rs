@@ -11,6 +11,7 @@ use crate::history::History;
 use crate::i18n::tr;
 use crate::tr;
 use crate::io::{self, Inbox};
+use crate::outline::{self, Outline};
 use crate::sim::{self, Selection, Stats};
 use crate::theme::{self, Backdrop, Edge, Icon};
 
@@ -206,7 +207,13 @@ pub struct EditorApp {
   taps: gesture::Taps,
   texture: Option<TextureHandle>,
   tex_gen: u64,
-  sel_texture: Option<TextureHandle>,
+  /// The selected region's outline, made when first drawn
+  sel_outline: Option<Outline>,
+  /// The outline of what a Cursor click would select, keyed by compile and
+  /// region (or wire group), so it is made again only when either changes
+  hover_outline: Option<HoverOutline>,
+  /// Symbols on node pixels (+ & ^ =) when zoomed in
+  show_glyphs: bool,
   hover: Option<(i64, i64)>,
   /// Where the board was drawn last frame (screen coordinates)
   last_img_rect: Rect,
@@ -228,6 +235,8 @@ pub struct EditorApp {
 
   // Circuit and simulation
   rc: Option<ResoCircuit>,
+  /// Counts compiles, so caches of the compiled regions know when to go
+  compile_gen: u64,
   compiled_edit_gen: u64,
   stats: Stats,
   live: bool,
@@ -383,7 +392,9 @@ impl EditorApp {
       taps: gesture::Taps::default(),
       texture: None,
       tex_gen: 0,
-      sel_texture: None,
+      sel_outline: None,
+      hover_outline: None,
+      show_glyphs: true,
       hover: None,
       last_img_rect: Rect::NOTHING,
       drag: None,
@@ -397,6 +408,7 @@ impl EditorApp {
       moved_xys: None,
       region_sel: None,
       rc: None,
+      compile_gen: 0,
       compiled_edit_gen: 0,
       stats: Stats::default(),
       live: true,
@@ -489,6 +501,7 @@ impl EditorApp {
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         Some(("round", v)) => self.brush_round = v == "1",
+        Some(("glyphs", v)) => self.show_glyphs = v == "1",
         _ => {}
       }
     }
@@ -496,7 +509,7 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
@@ -505,7 +518,8 @@ impl EditorApp {
       self.brush,
       self.brush_round as u8,
       if self.side_collapsed { "thin" } else { "full" },
-      self.finger_taps as u8
+      self.finger_taps as u8,
+      self.show_glyphs as u8
     )
   }
 
@@ -618,6 +632,7 @@ impl EditorApp {
     let rc = sim::compile(&self.img);
     self.stats = sim::stats(&rc);
     self.rc = Some(rc);
+    self.compile_gen += 1;
     self.compiled_edit_gen = self.edit_gen;
     self.refresh_region_selection();
   }
@@ -634,7 +649,7 @@ impl EditorApp {
     if let (Some(sel), Some(xys)) = (self.region_sel.as_mut(), &self.moved_xys) {
       sel.xys = xys.clone();
     }
-    self.sel_texture = None;
+    self.sel_outline = None;
   }
 
   fn begin_run_if_needed(&mut self) {
@@ -1131,6 +1146,7 @@ impl EditorApp {
         }
         ui.checkbox(&mut self.show_grid, tr("view-grid"));
         ui.checkbox(&mut self.show_wrap, tr("view-wrap"));
+        ui.checkbox(&mut self.show_glyphs, tr("view-glyphs")).on_hover_text(tr("view-glyphs-hint"));
         ui.checkbox(&mut self.side_collapsed, tr("view-thin-panel"));
         if theme::touch(ui.ctx()) {
           ui.checkbox(&mut self.finger_taps, tr("view-finger-taps"));
@@ -1597,6 +1613,33 @@ impl EditorApp {
     r
   }
 
+  /// The symbol of each node pixel in view (+ input, & AND, ^ XOR, = output),
+  /// dark on bright colors and light on dark ones. At most one per pixel on
+  /// screen, so the cost depends on the window, not the board.
+  fn paint_glyphs(&self, painter: &egui::Painter, vis: Rect, to_px: &impl Fn(Pos2) -> (i64, i64), px_rect: &impl Fn(i64, i64) -> Rect) {
+    if !vis.is_positive() {
+      return;
+    }
+    let font = egui::FontId::new((self.zoom * 0.62).min(28.0), egui::FontFamily::Name(theme::BOLD.into()));
+    let galleys = [(Resel::Input, "+"), (Resel::AND, "&"), (Resel::XOR, "^"), (Resel::Output, "=")].map(|(resel, text)| {
+      let [r, g, b, _] = doc::px_of(resel).0;
+      let luma = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
+      let color = if luma > 110.0 { Color32::from_black_alpha(150) } else { Color32::from_white_alpha(130) };
+      (resel, painter.layout_no_wrap(text.to_owned(), font.clone(), color))
+    });
+    let (x0, y0) = to_px(vis.min);
+    let (x1, y1) = to_px(vis.max);
+    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+    for y in y0.max(0)..=y1.min(h - 1) {
+      for x in x0.max(0)..=x1.min(w - 1) {
+        let resel = doc::resel_of(*self.img.get_pixel(x as u32, y as u32));
+        if let Some((_, g)) = galleys.iter().find(|(r, _)| *r == resel) {
+          painter.galley(px_rect(x, y).center() - g.size() / 2.0, g.clone(), Color32::WHITE);
+        }
+      }
+    }
+  }
+
   fn status_bar(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
       let s = self.stats;
@@ -1835,16 +1878,28 @@ impl EditorApp {
       }
       self.tex_gen = self.img_gen;
     }
-    if self.sel_texture.is_none() {
+    if self.sel_outline.is_none() {
       if let Some(sel) = &self.region_sel {
-        let mut mask = RgbaImage::from_pixel(self.img.width(), self.img.height(), Rgba([0, 0, 0, 150]));
-        for &(x, y) in &sel.xys {
-          if x < mask.width() as usize && y < mask.height() as usize {
-            mask.put_pixel(x as u32, y as u32, Rgba([0, 0, 0, 0]));
-          }
-        }
-        self.sel_texture = Some(ui.ctx().load_texture("selection", color_image(&mask), TextureOptions::NEAREST));
+        self.sel_outline = Some(Outline::new(self.img.width(), self.img.height(), &sel.xys));
       }
+    }
+    // What a Cursor click would select, outlined when zoomed in
+    let hover_key = match (&self.rc, self.hover) {
+      (Some(rc), Some((x, y)))
+        if self.tool == Tool::Cursor && !self.pasting && self.move_drag.is_none() && !pan_drag && self.zoom >= outline::MIN_EDGE_ZOOM =>
+      {
+        let selected = self.region_sel.as_ref().map(|s| s.group.map_or((false, s.region), |g| (true, g.0)));
+        sim::selectable_id(rc, x as usize, y as usize).filter(|id| Some(*id) != selected).map(|id| (self.compile_gen, id))
+      }
+      _ => None,
+    };
+    match (hover_key, &self.rc) {
+      (Some(key), Some(rc)) if self.hover_outline.as_ref().is_none_or(|h| h.key != key) => {
+        let outline = Outline::new(self.img.width(), self.img.height(), &sim::selectable_xys(rc, key.1));
+        self.hover_outline = Some(HoverOutline { key, outline });
+      }
+      (Some(_), _) => {}
+      (None, _) => self.hover_outline = None,
     }
 
     // Draw
@@ -1868,10 +1923,8 @@ impl EditorApp {
     } else {
       vec![Vec2::ZERO]
     };
-    if let Some(t) = &self.sel_texture {
-      for &off in &tiles {
-        painter.image(t.id(), img_rect.translate(off), uv, Color32::WHITE);
-      }
+    if self.show_glyphs && self.zoom >= GLYPH_ZOOM {
+      self.paint_glyphs(&painter, img_rect.intersect(area), &to_px, &px_rect);
     }
     if self.show_grid && self.zoom >= 8.0 {
       let stroke = Stroke::new(1.0, Color32::from_white_alpha(18));
@@ -1888,6 +1941,12 @@ impl EditorApp {
       }
     }
     painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+    if let Some(HoverOutline { outline: o, .. }) = &mut self.hover_outline {
+      o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::HOVERED);
+    }
+    if let Some(o) = &mut self.sel_outline {
+      o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::SELECTED);
+    }
 
     // Previews
     if let Some(d) = &self.drag {
@@ -2154,7 +2213,7 @@ impl EditorApp {
             if let Some(sel) = self.region_sel.as_mut() {
               sel.xys = self.moved_xys.clone().unwrap();
             }
-            self.sel_texture = None;
+            self.sel_outline = None;
           }
         }
         self.after_edit();
@@ -2352,6 +2411,15 @@ const BRUSH_SHAPE_W: f32 = 16.0;
 
 /// Width of the collapsed side panel.
 const SIDE_THIN: f32 = 88.0;
+/// The outline of what a Cursor click would select, with what it was made for:
+/// (compile count, region or wire group)
+struct HoverOutline {
+  key: (u64, sim::SelId),
+  outline: Outline,
+}
+
+/// Node symbols show when a board pixel is at least this many points wide
+const GLYPH_ZOOM: f32 = 14.0;
 
 /// The number key that picks a palette color, if any.
 fn palette_key(resel: Resel) -> Option<String> {
@@ -3259,6 +3327,7 @@ mod tests {
     h.app.theme_pref = egui::ThemePreference::Dark;
     h.app.brush = 5;
     h.app.brush_round = true;
+    h.app.show_glyphs = false;
     let s = h.app.settings_string();
     let mut other = EditorApp::with_storage(None);
     other.load_settings(&s);
@@ -3267,6 +3336,7 @@ mod tests {
     assert_eq!(other.theme_pref, egui::ThemePreference::Dark);
     assert_eq!(other.brush, 5);
     assert!(other.brush_round);
+    assert!(!other.show_glyphs);
     other.load_settings("brush=200");
     assert_eq!(other.brush, doc::MAX_BRUSH);
   }
@@ -3377,6 +3447,34 @@ mod tests {
       assert_eq!(h.app.name, *name);
       h.frame(vec![]);
     }
+  }
+
+  #[test]
+  fn cursor_outlines_what_a_click_would_select() {
+    let mut h = Harness::new();
+    h.key(Key::V, Modifiers::NONE);
+    assert!(h.app.zoom >= outline::MIN_EDGE_ZOOM, "the demo is fitted large");
+    // Over the orange wire in the demo's top left: its whole group
+    let pos = h.at(1, 1);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    h.frame(vec![]);
+    let hovered = h.app.hover_outline.as_ref().map(|o| o.key.1).expect("outlined under the pointer");
+    assert!(hovered.0, "a wire group");
+    assert!(h.app.hover_outline.as_ref().unwrap().outline.edges().is_some_and(|e| !e.is_empty()));
+    // Once selected, it has the selection's outline and no hover outline
+    h.click(1, 1);
+    h.frame(vec![]);
+    assert!(h.app.sel_outline.is_some());
+    assert!(h.app.hover_outline.is_none());
+    // Over empty board: nothing
+    let pos = h.at(0, 0);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    assert!(h.app.hover_outline.is_none());
+    // Other tools don't outline
+    h.key(Key::B, Modifiers::NONE);
+    let pos = h.at(1, 1);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    assert!(h.app.hover_outline.is_none());
   }
 
   #[test]

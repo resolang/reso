@@ -33,7 +33,7 @@
 - Editor and player, dark theme: cooler graphite panels, keys of darker "smoked glass" with a crisp highlight along their top edge, and a darker canvas.
 - Editor: the board sits in a dark bezel like a screen set into the desk, and the canvas darkens toward its corners (with wrap-around shown, the plain outline stays).
 - Editor: the step count is an LCD readout, shown from the start; the measured rate (or "Paused") is in the speed field's tooltip.
-- Editor and player: every button and key presses the same way (1px down, no gloss, a shadow inside its top edge), hovering only brightens its gloss (no more blue edge or tint), and keyboard focus (Tab) shows a white gap and a blue ring around it.
+- Editor and player: every button and key presses the same way (1px down, no gloss, a shadow inside its top edge), and keyboard focus (Tab) shows a white gap and a blue ring around it.
 - Editor: Fill spreads across the board's edges, like everything else on the torus.
 - Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
 - Editor: the side panel drops its headings (Tools, Colors, Wires, Nodes, Selection), so the selection details fit on smaller screens, and no longer names the primary color under the color chips. The panel collapses and expands with a small tab on its edge, over the canvas's top left, instead of a button inside it.

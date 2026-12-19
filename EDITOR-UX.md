@@ -194,7 +194,7 @@ The help window is a light floating card; the 00s idiom is the **sheet** (slides
 
 "Reso" at top-left is plain bold text. Make it a tiny embossed nameplate: the logo (from `reso_logo.png`, pixel-scaled 2x) plus the wordmark in the heavy weight, engraved. The menu bar gets the same gradient as the toolbar so they read as one machined top plate, divided by a 1px highlight line.
 
-### A12. Micro-interactions (small, everywhere; press, hover and focus done 2026-12-19)
+### A12. Micro-interactions (small, everywhere; press and focus done 2026-12-19; hover tried and reverted: the blue tint and edge are easier to see)
 
 - Press: 1px translate + gloss off + inner shadow (one shared helper for every button and key).
 - Hover: gloss up a notch, not a color change.

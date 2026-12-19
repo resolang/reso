@@ -1095,48 +1095,49 @@ fn swap_arrow_shapes(rect: Rect, color: Color32) -> Vec<Shape> {
   ]
 }
 
-/// A palette button for a color of your choice: just a circle, no button
-/// around it (so it stands apart from the palette's squares), split along the
+/// A palette button for a color of your choice, with no button around it (so
+/// it stands apart from the palette's keys): a circle, or with `pill` a
+/// rounded bar the size of a palette key with round ends. It is split along a
 /// diagonal, the top-left half at full opacity and the bottom-right half as
 /// the color really is, over a checkerboard.
-pub fn split_swatch_button(ui: &mut egui::Ui, rgba: [u8; 4], label: &str, width: f32, selected: bool) -> Response {
+pub fn split_swatch_button(ui: &mut egui::Ui, rgba: [u8; 4], label: &str, width: f32, selected: bool, pill: bool) -> Response {
   let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::click());
   resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
   if ui.is_rect_visible(rect) {
     let painter = ui.painter();
-    let r = rect.height() / 2.0 - 1.5;
+    let shape = if pill { rect } else { Rect::from_center_size(rect.center(), Vec2::splat(rect.height() - 3.0)) };
     let down = resp.is_pointer_button_down_on();
-    let center = rect.center() + Vec2::new(0.0, if down { 1.0 } else { 0.0 });
-    painter.circle_filled(rect.center() + Vec2::new(0.0, 1.0), r, Color32::from_black_alpha(c().SHADOW));
-    paint_split_circle(painter, center, r, rgba);
+    let body = shape.translate(Vec2::new(0.0, if down { 1.0 } else { 0.0 }));
+    let radius = shape.height() / 2.0;
+    painter.rect_filled(shape.translate(Vec2::new(0.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW));
+    paint_split(painter, body, rgba);
     if selected {
-      // as on the square swatches: an accent ring with a white ring inside it
-      painter.circle_stroke(center, r - 1.5, Stroke::new(3.0, c().ACCENT.1));
-      painter.circle_stroke(center, r - 3.75, Stroke::new(1.5, Color32::WHITE));
+      // as on the keys: an accent ring with a white ring inside it
+      painter.rect_stroke(body, radius, Stroke::new(3.0, c().ACCENT.1), egui::StrokeKind::Inside);
+      painter.rect_stroke(body.shrink(3.0), radius - 3.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
     } else if resp.hovered() {
-      painter.circle_stroke(center, r - 0.5, Stroke::new(1.0, c().ACCENT.1));
+      painter.rect_stroke(body, radius, Stroke::new(1.0, c().ACCENT.1), egui::StrokeKind::Inside);
     }
   }
   resp
 }
 
-/// Paint a circle split along the diagonal (top right to bottom left): the
-/// top-left half opaque, the bottom-right half the color as it is, over a checkerboard.
-/// `rgba` is unmultiplied, so a fully see-through color still shows its hue.
-pub fn paint_split_circle(painter: &egui::Painter, center: Pos2, radius: f32, rgba: [u8; 4]) {
+/// Paint a shape with round ends filling `rect` (a circle if it is square)
+/// split along a 45 degree line through its center: the top-left half opaque,
+/// the bottom-right half the color as it is, over a checkerboard. `rgba` is
+/// unmultiplied, so a fully see-through color still shows its hue.
+pub fn paint_split(painter: &egui::Painter, rect: Rect, rgba: [u8; 4]) {
   let (opaque, color) = split_colors(rgba);
-  // Half discs, as convex polygons: angles (screen y down) from -45 degrees (top right)
-  let half = |from: f32| -> Vec<Pos2> {
-    (0..=24).map(|i| (from + 180.0 * i as f32 / 24.0).to_radians()).map(|a| center + radius * Vec2::new(a.cos(), a.sin())).collect()
-  };
-  let (top_left, bottom_right) = (half(135.0), half(-45.0));
+  let radius = rect.height().min(rect.width()) / 2.0;
+  let center = rect.center();
+  let (top_left, bottom_right) = split_halves(rect);
   painter.add(Shape::convex_polygon(top_left, opaque, Stroke::NONE));
-  // The checkerboard, each cell cut to the half disc
+  // The checkerboard, each cell cut to the bottom-right half
   painter.add(Shape::convex_polygon(bottom_right.clone(), Color32::from_gray(200), Stroke::NONE));
   let cell = (radius / 2.5).max(2.0);
-  let n = (radius / cell).ceil() as i32 + 1;
-  for i in -n..n {
-    for j in -n..n {
+  let (nx, ny) = ((rect.width() / 2.0 / cell).ceil() as i32 + 1, (rect.height() / 2.0 / cell).ceil() as i32 + 1);
+  for i in -nx..nx {
+    for j in -ny..ny {
       if (i + j).rem_euclid(2) == 0 {
         let min = center + Vec2::new(i as f32, j as f32) * cell;
         let square = vec![min, min + Vec2::new(cell, 0.0), min + Vec2::splat(cell), min + Vec2::new(0.0, cell)];
@@ -1148,7 +1149,21 @@ pub fn paint_split_circle(painter: &egui::Painter, center: Pos2, radius: f32, rg
     }
   }
   painter.add(Shape::convex_polygon(bottom_right, color, Stroke::NONE));
-  painter.circle_stroke(center, radius - 0.5, Stroke::new(1.0, Color32::from_black_alpha(90)));
+  painter.rect_stroke(rect, radius, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
+}
+
+/// The outline of a shape with round ends filling `rect`, cut in two along a
+/// 45 degree line through its center: (top-left half, bottom-right half).
+fn split_halves(rect: Rect) -> (Vec<Pos2>, Vec<Pos2>) {
+  let radius = rect.height().min(rect.width()) / 2.0;
+  let mut outline = Vec::new();
+  path::rounded_rectangle(&mut outline, RoundedRect::new(rect, radius));
+  // The two half planes either side of the line, as large quads
+  let (center, far) = (rect.center(), rect.size().max_elem() * 2.0);
+  let along = Vec2::new(1.0, -1.0).normalized() * far;
+  let toward_top_left = Vec2::new(-1.0, -1.0).normalized() * far;
+  let half_plane = |n: Vec2| vec![center - along, center + along, center + along + n, center - along + n];
+  (clip_convex(&outline, &half_plane(toward_top_left)), clip_convex(&outline, &half_plane(-toward_top_left)))
 }
 
 /// The two halves of a split circle: the color at full opacity, and as it is.
@@ -1445,6 +1460,32 @@ mod tests {
     let (opaque, as_is) = split_colors([0xff, 0, 0, 0]);
     assert_eq!(opaque, Color32::from_rgb(0xff, 0, 0));
     assert_eq!(as_is.a(), 0);
+  }
+
+  #[test]
+  fn a_pill_splits_into_equal_halves() {
+    for size in [Vec2::new(96.0, 26.0), Vec2::splat(23.0)] {
+      let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), size);
+      let (top_left, bottom_right) = split_halves(rect);
+      let r = size.min_elem() / 2.0;
+      let whole = size.x * size.y - (4.0 - std::f32::consts::PI) * r * r;
+      let (a, b) = (area(&top_left), area(&bottom_right));
+      assert!((a - b).abs() < whole * 0.01, "{size:?}: {a} vs {b}");
+      assert!((a + b - whole).abs() < whole * 0.02, "{size:?}: {} vs {whole}", a + b);
+      // The top-left half is the one nearer the top-left corner
+      let centroid = |p: &[Pos2]| {
+        let (mut c, mut a2) = (Vec2::ZERO, 0.0);
+        for (k, q) in p.iter().enumerate() {
+          let n = p[(k + 1) % p.len()];
+          let cross = q.x * n.y - n.x * q.y;
+          a2 += cross;
+          c += (q.to_vec2() + n.to_vec2()) * cross;
+        }
+        c / (3.0 * a2)
+      };
+      let (tl, br) = (centroid(&top_left), centroid(&bottom_right));
+      assert!(tl.x < br.x && tl.y < br.y, "{tl:?} {br:?}");
+    }
   }
 
   #[test]

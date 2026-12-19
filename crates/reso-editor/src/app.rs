@@ -1631,7 +1631,7 @@ impl EditorApp {
     let name = if split { format!("{text} – {}", px_name(px)) } else { px_name(px) };
     let lit = doc::resel_of(px).wire_state() == Some(true);
     let r = if split {
-      theme::split_swatch_button(ui, px.0, &px_name(px), width, selected)
+      theme::split_swatch_button(ui, px.0, &px_name(px), width, selected, !self.side_collapsed)
     } else if self.side_collapsed {
       theme::swatch_only(ui, color32(px), &px_name(px), width, selected, lit)
     } else {

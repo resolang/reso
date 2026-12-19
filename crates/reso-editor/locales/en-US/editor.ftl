@@ -39,7 +39,7 @@ tool-select-help = Rectangle selection. Move with the Cursor.
 tool-pencil-help = Pencil: Draw resels
 tool-eyedropper-help = Color picker
 tool-line-help = Line tool, draws straight
-tool-fill-help = Bucket / flood fill contiguous areas. (Does not wrap!)
+tool-fill-help = Bucket / flood fill contiguous areas.
 tool-rect-help = Rectangle draw. Shift: 1:1. Cmd/Ctrl: From center.
 tool-flip-help = Click to flip.
 tool-rotate-help = Click to rotate 90 degrees.
@@ -143,11 +143,11 @@ run-speed = Speed
 unit-steps-per-s = steps/s
 # Shorter unit, after the player's speed slider, e.g. "16/s".
 unit-per-s = /s
+# A toggle button: on (highlighted) or off.
 run-live = Live compile
-run-live-hint = Recompile after every edit. When off, edits wait for Compile or Reset.
-run-compile = Compile
-# The Compile button when the image changed since the last compile.
-run-compile-stale = Compile*
+run-live-hint = Recompile after every edit. When off, edits wait for Compile once or Reset.
+# An icon button (a "1" in a circular arrow) beside Live compile; this is its tooltip.
+run-compile = Compile once
 run-compile-hint = Recompile the circuit from the image
 # Above the step count while running or paused, e.g. "12 steps/s".
 run-rate = { $rate } steps/s
@@ -157,11 +157,11 @@ run-step-count = step { $steps }
 
 ## Side panel
 
+# Headings in the help window's list of shortcuts.
 heading-tools = Tools
 heading-colors = Colors
-heading-selection = Selection
+# Heading above the wire colors in the palette.
 heading-wires = Wires
-heading-nodes = Nodes
 panel-collapse = Thin side panel
 panel-collapse-hint = Collapse to icons only
 panel-expand = Full side panel
@@ -319,7 +319,7 @@ dialog-url-open = Open
 # Asks before a PNG dropped on the window replaces the board.
 dialog-drop = Open dropped image?
 # Body of that dialog: file name and its size in pixels.
-dialog-drop-note = Open { $name } ({ $w }x{ $h })? It replaces the current board and clears undo.
+dialog-drop-note = Open { $name } ({ $w }x{ $h })? It replaces the current board (Undo brings it back).
 # Buttons of that dialog.
 dialog-drop-open = Open
 dialog-drop-cancel = Cancel

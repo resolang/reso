@@ -8,6 +8,8 @@
 - Editor: a Circle tool (E), right of Rect, for circles and ellipses, outlined or filled. While dragging a Rect or Circle, Shift makes it square (a circle) and Cmd/Ctrl draws it from the center, as in Affinity.
 - Editor: Flip and Rotate tools. A click flips (left to right) or rotates (clockwise) the selection, a rectangle or a region, or the whole board when nothing is selected; Shift+click goes the other way, and so do the direction buttons under the tools. The same four turns are in the Board menu.
 - Editor: a round brush for Pencil and Line (the shape button beside the brush size), and brushes up to 60 px (the slider goes to 24; type in more).
+- Editor: opening a board (New, Open, Open URL, Examples, a dropped PNG) can be undone: Undo brings back the board before it, with its name. Before, opening cleared undo, so a stray click in Examples lost the board.
+- Editor: a `*` after the board's name, in the status bar and the window (or tab) title, while it has changes not saved to a PNG.
 - Editor: it can be added to the home screen on iOS (Share → Add to Home Screen) and installed on Android, and then opens full screen like an app, with its own icon (the logo's three diamonds). Pulling down no longer reloads the page or bounces it while drawing.
 - Website: a Palette page (in the top bar) lists the twelve colors with their hex codes and offers them for download in Lospec's formats (PNG at 1x, 8x and 32x, JASC PAL, Photoshop ASE, Paint.net TXT, GIMP GPL, HEX). A second page does the same for the 48 reserved colors (RESO-48). The files are made by `website/gen_palettes.py`; the book's RESO-12 downloads gain the PAL file.
 
@@ -16,6 +18,9 @@
 - Editor: dropping a PNG on the window asks before it replaces the board ("Open dropped image?", with its name and size). Before, it opened right away, clearing undo. A file that isn't a PNG still just shows an error.
 - Editor: the thin side panel shows tools and palette colors two per row, with the current tool's options (brush size and shape, Filled, Flip and Rotate direction) in one row under the tools, and the primary and secondary colors side by side.
 - Editor: the tools are reordered (Pencil beside Line, Fill beside Pick), and their descriptions are shorter. The tool description and options keep the same space for every tool, so the side panel no longer shifts when you switch tools. They sit in a lighter, inset section that divides the tools from the colors, in place of the separator lines.
+- Editor: Fill spreads across the board's edges, like everything else on the torus.
+- Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
+- Editor: the side panel drops its Tools, Colors, Nodes and Selection headings, so the selection details fit on smaller screens; the button that collapses the panel moves beside Undo and Redo.
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.
 - Compiling is much faster on big boards where one wire touches many nodes (a 1024×1024 test board: 566 ms → 36 ms).
 

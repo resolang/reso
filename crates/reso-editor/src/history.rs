@@ -8,35 +8,55 @@ use image::RgbaImage;
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_STEPS: usize = 200;
 
+/// A snapshot: the image, and the board's name if this step changed it
+/// (opening another board), so undoing an open brings the old name back too.
+struct Entry {
+  img: RgbaImage,
+  name: Option<String>,
+}
+
 #[derive(Default)]
 pub struct History {
-  undo: Vec<RgbaImage>,
-  redo: Vec<RgbaImage>,
+  undo: Vec<Entry>,
+  redo: Vec<Entry>,
 }
 
 impl History {
   /// Record the image as it was before an edit. Clears redo.
   pub fn push(&mut self, before: RgbaImage) {
-    self.undo.push(before);
+    self.push_entry(Entry { img: before, name: None });
+  }
+
+  /// Record the board as it was before another one replaced it (new, open,
+  /// example): its image and its name. Clears redo.
+  pub fn push_doc(&mut self, before: RgbaImage, name: String) {
+    self.push_entry(Entry { img: before, name: Some(name) });
+  }
+
+  fn push_entry(&mut self, entry: Entry) {
+    self.undo.push(entry);
     self.redo.clear();
     self.trim();
   }
 
-  /// Swap `current` for the last undo snapshot. Returns whether anything changed.
-  pub fn undo(&mut self, current: &mut RgbaImage) -> bool {
+  /// Swap the current image (and name, if the step changed it) for the last
+  /// undo snapshot. Returns whether anything changed.
+  pub fn undo(&mut self, img: &mut RgbaImage, name: &mut String) -> bool {
     match self.undo.pop() {
       Some(prev) => {
-        self.redo.push(std::mem::replace(current, prev));
+        let next = swap(prev, img, name);
+        self.redo.push(next);
         true
       }
       None => false,
     }
   }
 
-  pub fn redo(&mut self, current: &mut RgbaImage) -> bool {
+  pub fn redo(&mut self, img: &mut RgbaImage, name: &mut String) -> bool {
     match self.redo.pop() {
       Some(next) => {
-        self.undo.push(std::mem::replace(current, next));
+        let prev = swap(next, img, name);
+        self.undo.push(prev);
         true
       }
       None => false,
@@ -57,11 +77,19 @@ impl History {
   }
 
   fn trim(&mut self) {
-    let mut bytes: usize = self.undo.iter().map(|i| i.as_raw().len()).sum();
+    let mut bytes: usize = self.undo.iter().map(|e| e.img.as_raw().len()).sum();
     while self.undo.len() > 1 && (self.undo.len() > MAX_STEPS || bytes > MAX_BYTES) {
-      bytes -= self.undo.remove(0).as_raw().len();
+      bytes -= self.undo.remove(0).img.as_raw().len();
     }
   }
+}
+
+/// Put `entry` in place of the current image (and name), returning the
+/// current state as an entry for the other stack.
+fn swap(entry: Entry, img: &mut RgbaImage, name: &mut String) -> Entry {
+  let old_img = std::mem::replace(img, entry.img);
+  let old_name = entry.name.map(|n| std::mem::replace(name, n));
+  Entry { img: old_img, name: old_name }
 }
 
 #[cfg(test)]
@@ -77,19 +105,36 @@ mod tests {
   fn undo_redo_roundtrip() {
     let mut h = History::default();
     let mut cur = img(0);
+    let mut name = String::new();
     h.push(cur.clone());
     cur = img(1);
     h.push(cur.clone());
     cur = img(2);
-    assert!(h.undo(&mut cur));
+    assert!(h.undo(&mut cur, &mut name));
     assert_eq!(cur, img(1));
-    assert!(h.undo(&mut cur));
+    assert!(h.undo(&mut cur, &mut name));
     assert_eq!(cur, img(0));
-    assert!(!h.undo(&mut cur));
-    assert!(h.redo(&mut cur));
-    assert!(h.redo(&mut cur));
+    assert!(!h.undo(&mut cur, &mut name));
+    assert!(h.redo(&mut cur, &mut name));
+    assert!(h.redo(&mut cur, &mut name));
     assert_eq!(cur, img(2));
-    assert!(!h.redo(&mut cur));
+    assert!(!h.redo(&mut cur, &mut name));
+  }
+
+  #[test]
+  fn undoing_an_open_restores_the_name() {
+    let mut h = History::default();
+    let (mut cur, mut name) = (img(0), "first".to_string());
+    h.push_doc(cur.clone(), name.clone());
+    (cur, name) = (img(1), "second".to_string());
+    h.push(cur.clone());
+    cur = img(2);
+    assert!(h.undo(&mut cur, &mut name));
+    assert_eq!((&cur, name.as_str()), (&img(1), "second"), "a plain edit keeps the name");
+    assert!(h.undo(&mut cur, &mut name));
+    assert_eq!((&cur, name.as_str()), (&img(0), "first"));
+    assert!(h.redo(&mut cur, &mut name));
+    assert_eq!((&cur, name.as_str()), (&img(1), "second"));
   }
 
   #[test]
@@ -97,7 +142,7 @@ mod tests {
     let mut h = History::default();
     let mut cur = img(0);
     h.push(cur.clone());
-    h.undo(&mut cur);
+    h.undo(&mut cur, &mut String::new());
     h.push(cur.clone());
     assert!(!h.can_redo());
     for i in 0..(MAX_STEPS + 10) {

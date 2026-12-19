@@ -17,6 +17,8 @@ use crate::theme::{self, Backdrop, Edge, Icon};
 const KEY_DOC: &str = "reso-editor/doc";
 const KEY_NAME: &str = "reso-editor/name";
 const KEY_SETTINGS: &str = "reso-editor/settings";
+/// "1" when the autosaved board has changes not saved to a file
+const KEY_UNSAVED: &str = "reso-editor/unsaved";
 
 /// Example circuits bundled with the editor: (name, PNG bytes)
 pub const EXAMPLES: &[(&str, &[u8])] = &[
@@ -259,6 +261,10 @@ pub struct EditorApp {
   drop_inbox: Inbox,
   message: String,
   saved_gen: u64,
+  /// `edit_gen` when the board was last opened or saved to a file: unsaved changes when it differs
+  file_gen: u64,
+  /// The window title last set, to set it only when it changes
+  title: String,
   themed: bool,
 }
 
@@ -415,6 +421,8 @@ impl EditorApp {
       drop_inbox: Inbox::default(),
       message: String::new(),
       saved_gen: 0,
+      file_gen: 0,
+      title: String::new(),
       themed: false,
     };
 
@@ -426,21 +434,47 @@ impl EditorApp {
       if let Some(settings) = s.get_string(KEY_SETTINGS) {
         app.load_settings(&settings);
       }
-      Some(img)
+      Some((img, s.get_string(KEY_UNSAVED).is_some_and(|v| v == "1")))
     });
     match restored {
-      Some(img) => {
+      Some((img, unsaved)) => {
         app.set_image(img);
         app.message = tr!("msg-restored", name = app.display_name());
+        if unsaved {
+          app.file_gen = 0;
+        }
       }
       None => app.load_example(0),
     }
+    // Nothing to undo at startup
+    app.history.clear();
     app.saved_gen = app.img_gen;
     app
   }
 
   fn display_name(&self) -> String {
     if self.name.is_empty() { tr("file-untitled") } else { self.name.clone() }
+  }
+
+  /// The name with a * after it while there are unsaved changes (status bar, window title)
+  fn shown_name(&self) -> String {
+    format!("{}{}", self.display_name(), if self.unsaved() { "*" } else { "" })
+  }
+
+  /// Name the window (the browser tab on the web) after the board.
+  fn update_title(&mut self, ctx: &egui::Context) {
+    let title = format!("{} – Reso editor", self.shown_name());
+    if title == self.title {
+      return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(d) = web_sys::window().and_then(|w| w.document()) {
+      d.set_title(&title);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+    let _ = ctx;
+    self.title = title;
   }
 
   fn load_settings(&mut self, s: &str) {
@@ -477,10 +511,28 @@ impl EditorApp {
 
   // ---------------------------------------------------------------- document
 
-  /// Replace the whole document (new, open, example): clears undo and the run.
+  /// Changes since the board was last opened or saved to a file
+  fn unsaved(&self) -> bool {
+    self.edit_gen != self.file_gen
+  }
+
+  /// Replace the whole document, clearing undo, and stop the run.
   fn set_image(&mut self, img: RgbaImage) {
-    self.img = img;
     self.history.clear();
+    self.load_image(img);
+  }
+
+  /// Open another board (new, open, example) as one undoable step: undo
+  /// brings back the board before it, with its name.
+  fn replace_doc(&mut self, name: String, img: RgbaImage) {
+    let before = std::mem::replace(&mut self.img, doc::blank(1, 1));
+    self.history.push_doc(before, std::mem::replace(&mut self.name, name));
+    self.load_image(img);
+  }
+
+  /// Show a new image: stop the run, clear selections and watches, recompile.
+  fn load_image(&mut self, img: RgbaImage) {
+    self.img = img;
     self.stop_run();
     self.sel_rect = None;
     self.pasting = false;
@@ -490,6 +542,7 @@ impl EditorApp {
     self.fit_pending = true;
     self.edit_gen += 1;
     self.img_gen += 1;
+    self.file_gen = self.edit_gen;
     self.compile();
   }
 
@@ -497,8 +550,7 @@ impl EditorApp {
     let (name, bytes) = EXAMPLES[i];
     match doc::decode_png(bytes) {
       Ok(img) => {
-        self.name = name.to_string();
-        self.set_image(img);
+        self.replace_doc(name.to_string(), img);
         self.message = tr!("msg-opened-example", name = name);
       }
       Err(e) => self.message = tr!("msg-example-failed", name = name, error = e),
@@ -513,8 +565,7 @@ impl EditorApp {
   }
 
   fn open_image(&mut self, name: String, img: RgbaImage) {
-    self.name = name.trim_end_matches(".png").to_string();
-    self.set_image(img);
+    self.replace_doc(name.trim_end_matches(".png").to_string(), img);
     self.message = tr!("msg-opened", name = name.as_str());
   }
 
@@ -544,14 +595,14 @@ impl EditorApp {
   }
 
   fn undo(&mut self) {
-    if self.history.undo(&mut self.img) {
+    if self.history.undo(&mut self.img, &mut self.name) {
       self.after_edit();
       if self.size_changed() { self.compile() }
     }
   }
 
   fn redo(&mut self) {
-    if self.history.redo(&mut self.img) {
+    if self.history.redo(&mut self.img, &mut self.name) {
       self.after_edit();
       if self.size_changed() { self.compile() }
     }
@@ -793,7 +844,10 @@ impl EditorApp {
   fn save_png(&mut self) {
     let name = format!("{}.png", self.display_name());
     self.message = match doc::encode_png(&self.img).and_then(|b| io::save_bytes(&name, &b, "png", "image/png")) {
-      Ok(where_) => tr!("msg-saved", place = where_),
+      Ok(where_) => {
+        self.file_gen = self.edit_gen;
+        tr!("msg-saved", place = where_)
+      }
       Err(e) => tr!("msg-not-saved", error = e),
     };
   }
@@ -1123,11 +1177,17 @@ impl EditorApp {
       ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(format!(" {}", tr("unit-steps-per-s"))))
         .labelled_by(label.id);
       ui.separator();
-      ui.checkbox(&mut self.live, tr("run-live"))
-        .on_hover_text(tr("run-live-hint"));
-      let stale = self.stale();
-      if theme::button(ui, Icon::None, &tr(if stale { "run-compile-stale" } else { "run-compile" }), false, stale)
-        .on_hover_text(tr("run-compile-hint"))
+      // Live compile: a toggle (accent while on); beside it, compile once
+      if theme::button(ui, Icon::None, &tr("run-live"), self.live, true)
+        .on_hover_text(tr("run-live-hint"))
+        .clicked()
+      {
+        self.live = !self.live;
+      }
+      let w = theme::row_h(ui) + 6.0;
+      if theme::icon_button(ui, Icon::CompileOnce, &tr("run-compile"), w, false, self.stale())
+        .on_hover_text(format!("{}\n{}", tr("run-compile"), tr("run-compile-hint")))
+        .on_disabled_hover_text(format!("{}\n{}", tr("run-compile"), tr("run-compile-hint")))
         .clicked()
       {
         self.compile();
@@ -1171,6 +1231,9 @@ impl EditorApp {
       });
       return;
     }
+    // Undo, redo, and the button that collapses the panel
+    let collapse_w = 30.0;
+    let w = (ui.available_width() - collapse_w - 2.0 * ui.spacing().item_spacing.x) / 2.0;
     ui.horizontal(|ui| {
       if theme::button_wide(ui, Icon::Undo, &tr("edit-undo"), None, w, false, self.history.can_undo())
         .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
@@ -1184,6 +1247,12 @@ impl EditorApp {
       {
         self.redo();
       }
+      if theme::icon_button(ui, Icon::Collapse, &tr("panel-collapse"), collapse_w, false, true)
+        .on_hover_text(tr("panel-collapse-hint"))
+        .clicked()
+      {
+        self.side_collapsed = true;
+      }
     });
   }
 
@@ -1191,17 +1260,6 @@ impl EditorApp {
     if self.side_collapsed {
       return self.side_panel_thin(ui);
     }
-    ui.horizontal(|ui| {
-      theme::heading_compact(ui, &tr("heading-tools"));
-      ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
-        if theme::icon_button(ui, Icon::Collapse, &tr("panel-collapse"), 30.0, false, true)
-          .on_hover_text(tr("panel-collapse-hint"))
-          .clicked()
-        {
-          self.side_collapsed = true;
-        }
-      });
-    });
     let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
@@ -1261,7 +1319,7 @@ impl EditorApp {
 
   /// The side panel below the tools (full side panel).
   fn side_panel_colors(&mut self, ui: &mut egui::Ui) {
-    theme::heading(ui, &tr("heading-colors"));
+    ui.add_space(6.0);
     ui.horizontal(|ui| {
       color_chip(ui, self.primary, 28.0).on_hover_text(tr("color-primary-hint"));
       color_chip(ui, self.secondary, 20.0).on_hover_text(tr("color-secondary-hint"));
@@ -1273,7 +1331,6 @@ impl EditorApp {
     self.palette(ui);
 
     ui.separator();
-    theme::heading(ui, &tr("heading-selection"));
     if let Some(sel) = self.region_sel.clone() {
       ui.label(sel.describe());
       ui.small(tr!("sel-adjacent", count = sel.adjacent));
@@ -1506,7 +1563,7 @@ impl EditorApp {
         ui.end_row();
       }
     });
-    theme::heading_compact(ui, &tr("heading-nodes"));
+    ui.add_space(6.0);
     egui::Grid::new("palette-nodes").num_columns(2).spacing([gap, 6.0]).show(ui, |ui| {
       for row in [[(Resel::AND, "palette-and"), (Resel::XOR, "palette-xor")], [(Resel::Input, "palette-input"), (Resel::Output, "palette-output")]] {
         for (resel, text) in row {
@@ -1545,7 +1602,7 @@ impl EditorApp {
       let s = self.stats;
       ui.label(tr!(
         "status-board",
-        name = self.display_name(),
+        name = self.shown_name(),
         w = self.img.width(),
         h = self.img.height(),
         wires = s.wires,
@@ -1586,8 +1643,7 @@ impl EditorApp {
       });
       self.new_dialog = if create || !open { None } else { Some((w, h)) };
       if create {
-        self.name.clear();
-        self.set_image(doc::blank(w, h));
+        self.replace_doc(String::new(), doc::blank(w, h));
         self.message = tr!("msg-new-board", w = w, h = h);
       }
     }
@@ -2131,6 +2187,7 @@ impl eframe::App for EditorApp {
         self.saved_gen = self.img_gen;
       }
     }
+    storage.set_string(KEY_UNSAVED, if self.unsaved() { "1" } else { "0" }.into());
     storage.set_string(KEY_SETTINGS, self.settings_string());
   }
 
@@ -2191,6 +2248,7 @@ impl EditorApp {
     if self.running {
       ctx.request_repaint();
     }
+    self.update_title(&ctx);
   }
 }
 
@@ -3319,5 +3377,25 @@ mod tests {
       assert_eq!(h.app.name, *name);
       h.frame(vec![]);
     }
+  }
+
+  #[test]
+  fn opening_a_board_is_undoable_and_edits_mark_it_unsaved() {
+    let mut h = Harness::new();
+    assert!(!h.app.history.can_undo(), "nothing to undo at startup");
+    assert!(!h.app.unsaved());
+    h.app.set_image(doc::blank(16, 12));
+    h.app.name = "mine".into();
+    h.key(Key::B, Modifiers::NONE);
+    h.click(2, 2);
+    assert!(h.app.unsaved());
+    assert!(h.app.shown_name().ends_with('*'));
+    let mine = h.app.img.clone();
+    h.app.load_example(1);
+    assert!(!h.app.unsaved(), "a freshly opened board has no unsaved changes");
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!((&h.app.img, h.app.name.as_str()), (&mine, "mine"), "undo brings back the board and its name");
+    h.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.name, EXAMPLES[1].0);
   }
 }

@@ -344,6 +344,8 @@ pub enum Icon {
   RotateCcw,
   Undo,
   Redo,
+  /// A "1" in a circular arrow: compile once
+  CompileOnce,
   /// Chevrons: collapse (pointing left) and expand (right) the side panel
   Collapse,
   Expand,
@@ -470,6 +472,20 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
         .iter()
         .map(|&x| Shape::line(vec![at(d * (x + 3.0), -5.0), at(d * x, 0.0), at(d * (x + 3.0), 5.0)], stroke(2.0)))
         .collect()
+    }
+    // Most of a circle, clockwise from the top, with an arrowhead closing the gap; a "1" inside
+    Icon::CompileOnce => {
+      let r = 6.5;
+      // From the upper right, clockwise around to just left of the top
+      let arc: Vec<Pos2> = (0..=16)
+        .map(|i| (-45.0 + 290.0 * i as f32 / 16.0f32).to_radians())
+        .map(|a| at(r * a.cos(), r * a.sin()))
+        .collect();
+      vec![
+        Shape::line(arc, stroke(1.6)),
+        poly(&[(-2.2, -r - 2.6), (1.8, -r), (-2.2, -r + 2.6)]),
+        Shape::line(vec![at(-1.7, -0.6), at(0.4, -2.4), at(0.4, 3.0)], stroke(1.6)),
+      ]
     }
     Icon::Undo => curl(1.0),
     Icon::Redo => curl(-1.0),

@@ -64,9 +64,9 @@ A Reso board wraps around at its edges, so the right edge touches the left and t
 | Step | . | Run one step. |
 | Back | , | Go back a step. While running fast, it goes back one frame's worth of steps. |
 | Reset | | Return to the image as it was when the run started. |
-| Compile | | Recompile the circuit from the image. |
+| Compile once (the 1 in a circular arrow) | | Recompile the circuit from the image. <!-- Claude-written --> |
 
-You can edit while the circuit runs. With **Live compile** on, every edit recompiles the circuit. With it off, the running circuit keeps its old shape until you press Compile or Reset (the button shows **Compile\*** while edits are waiting).
+You can edit while the circuit runs. With **Live compile** on, every edit recompiles the circuit. With it off, the running circuit keeps its old shape until you press Compile once or Reset (the button is enabled only while edits are waiting). <!-- Claude-written -->
 
 Back keeps a limited history and forgets it when you edit. Very large boards keep none.
 

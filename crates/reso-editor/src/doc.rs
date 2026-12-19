@@ -292,7 +292,8 @@ pub fn draw_ellipse(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64), px: Px, f
 }
 
 /// Flood fill the 4-connected area of exactly-matching color at (x, y).
-/// Does not wrap around the edges: a fill is a drawing operation, not a circuit one.
+/// It spreads across the edges, like everything on the torus; (x, y) itself
+/// must be on the board.
 pub fn flood_fill(img: &mut RgbaImage, x: i64, y: i64, px: Px) -> bool {
   let (w, h) = (img.width() as i64, img.height() as i64);
   if x < 0 || y < 0 || x >= w || y >= h {
@@ -304,7 +305,8 @@ pub fn flood_fill(img: &mut RgbaImage, x: i64, y: i64, px: Px) -> bool {
   }
   let mut stack = vec![(x, y)];
   while let Some((x, y)) = stack.pop() {
-    if x < 0 || y < 0 || x >= w || y >= h || *img.get_pixel(x as u32, y as u32) != target {
+    let (x, y) = (x.rem_euclid(w), y.rem_euclid(h));
+    if *img.get_pixel(x as u32, y as u32) != target {
       continue;
     }
     img.put_pixel(x as u32, y as u32, px);
@@ -736,12 +738,17 @@ mod tests {
   }
 
   #[test]
-  fn fill_respects_exact_color_and_does_not_wrap() {
+  fn fill_respects_exact_color_and_wraps() {
+    // Across the left and right edges, and from the top row to the bottom one
     let mut img = from_ascii(&["..O..", "OOOOO", "....."]);
     assert!(flood_fill(&mut img, 0, 0, px_of(Resel::Input)));
-    assert_eq!(ascii(&img), ["++O..", "OOOOO", "....."]);
+    assert_eq!(ascii(&img), ["++O++", "OOOOO", "+++++"]);
     assert!(!flood_fill(&mut img, 0, 0, px_of(Resel::Input)));
     assert!(!flood_fill(&mut img, 9, 9, px_of(Resel::Input)));
+    // Not past a wall: only across the top and bottom edges
+    let mut img = from_ascii(&["...", "OOO", "OOO", "..."]);
+    assert!(flood_fill(&mut img, 1, 0, px_of(Resel::Input)));
+    assert_eq!(ascii(&img), ["+++", "OOO", "OOO", "+++"]);
   }
 
   #[test]

@@ -163,8 +163,6 @@ run-step-count = step { $steps }
 # Headings in the help window's list of shortcuts.
 heading-tools = Tools
 heading-colors = Colors
-# Heading above the wire colors in the palette.
-heading-wires = Wires
 panel-collapse = Thin side panel
 panel-collapse-hint = Collapse to icons only
 panel-expand = Full side panel

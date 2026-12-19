@@ -1568,7 +1568,7 @@ impl EditorApp {
     let label_w = 58.0;
     let wire_w = (full - label_w - 2.0 * gap) / 2.0;
     let key_of = palette_key;
-    theme::heading_compact(ui, &tr("heading-wires"));
+    ui.add_space(6.0);
     egui::Grid::new("palette-wires").num_columns(3).spacing([gap, 6.0]).show(ui, |ui| {
       for color in WireColor::ALL {
         theme::cell_label(ui, capitalize(&color.name()).as_str(), label_w);

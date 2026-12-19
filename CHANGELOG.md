@@ -23,7 +23,7 @@
 - Editor: a selected region or wire group is outlined, instead of darkening the rest of the board (which made "on" wires look off). Outlines stay fast on big boards: only the edges in view are drawn, and zoomed out they are drawn as one image.
 - Editor: Fill spreads across the board's edges, like everything else on the torus.
 - Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
-- Editor: the side panel drops its Tools, Colors, Nodes and Selection headings, so the selection details fit on smaller screens; the button that collapses the panel moves beside Undo and Redo.
+- Editor: the side panel drops its headings (Tools, Colors, Wires, Nodes, Selection), so the selection details fit on smaller screens; the button that collapses the panel moves beside Undo and Redo.
 - A wire region with any "on" resel now starts on. Before, a region like `oOOO` took the state of whichever resel was read first, so it could start off. This matches how wire groups linked by crossings already worked.
 - Compiling is much faster on big boards where one wire touches many nodes (a 1024×1024 test board: 566 ms → 36 ms).
 

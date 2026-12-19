@@ -30,7 +30,7 @@ A crash-proof autosave that then gets overwritten by an example is worse than it
 
 ### 4. Selection and Nodes fall below the fold
 
-**Partly done (2026-12-18):** the Tools, Colors, Nodes and Selection headings are gone (Wires stays), and the collapse button moved beside Undo/Redo. At 1280×800 the selection details now show; on an iPad the bottom palette rows are still cut off.
+**Partly done (2026-12-18):** the side panel headings are gone, and the collapse button moved beside Undo/Redo. At 1280×800 the selection details now show; on an iPad the bottom palette rows are still cut off.
 
 At 1280×800 the Selection section (class, group, watch, recolor) is scrolled out of view, so clicking a region with the Cursor seems to do nothing except dim the board. On an iPad (1024×768, touch sizing) even the Nodes palette (AND, XOR, Input, Output) is out of view: half of the palette needs a scroll to reach.
 

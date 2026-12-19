@@ -786,6 +786,30 @@ pub fn bezel(painter: &egui::Painter, board: Rect, width: f32) {
   painter.rect_stroke(board.expand(1.0), 1.0, Stroke::new(1.0, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
 }
 
+/// Darken the edges of `rect` toward its corners (the desk under the board),
+/// so the middle, where the board is, is the brightest part.
+pub fn vignette(painter: &egui::Painter, rect: Rect, alpha: u8) {
+  let mut mesh = Mesh::default();
+  mesh.colored_vertex(rect.center(), Color32::TRANSPARENT);
+  let ring = [
+    (rect.left_top(), alpha),
+    (rect.center_top(), alpha / 2),
+    (rect.right_top(), alpha),
+    (rect.right_center(), alpha / 2),
+    (rect.right_bottom(), alpha),
+    (rect.center_bottom(), alpha / 2),
+    (rect.left_bottom(), alpha),
+    (rect.left_center(), alpha / 2),
+  ];
+  for (p, a) in ring {
+    mesh.colored_vertex(p, Color32::from_black_alpha(a));
+  }
+  for i in 0..8u32 {
+    mesh.add_triangle(0, 1 + i, 1 + (i + 1) % 8);
+  }
+  painter.add(Shape::mesh(mesh));
+}
+
 /// A small LCD readout showing `text` (not editable), at least `min_width` wide.
 pub fn lcd_label(ui: &mut egui::Ui, text: &str, min_width: f32) -> Response {
   let font = FontId::new(13.5, FontFamily::Name(BOLD.into()));

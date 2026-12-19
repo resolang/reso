@@ -1964,6 +1964,12 @@ impl EditorApp {
 
     // Draw
     painter.add(theme::vgradient(area, 0.0, theme::c().CANVAS));
+    theme::vignette(&painter, area, 90);
+    // The board as a screen set into the desk. Not with wrap-around shown:
+    // the copies sit right against the board
+    if !self.show_wrap {
+      theme::bezel(&painter, img_rect, BEZEL);
+    }
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let tex = self.texture.as_ref().unwrap().id();
     if self.show_wrap {
@@ -2000,7 +2006,9 @@ impl EditorApp {
         painter.line_segment([Pos2::new(vis.min.x, sy), Pos2::new(vis.max.x, sy)], stroke);
       }
     }
-    painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+    if self.show_wrap {
+      painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+    }
     if let Some(HoverOutline { outline: o, .. }) = &mut self.hover_outline {
       o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::HOVERED);
     }
@@ -2544,6 +2552,9 @@ fn palette_key(resel: Resel) -> Option<String> {
   let i = reso::resel::PALETTE_RESEL.iter().position(|&r| r == resel)?;
   (i < 10).then(|| ((i + 1) % 10).to_string())
 }
+
+/// Width of the bezel around the board on the canvas, in screen pixels.
+const BEZEL: f32 = 10.0;
 
 fn key_name(key: Key) -> &'static str {
   key.symbol_or_name()

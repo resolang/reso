@@ -31,6 +31,7 @@
 - Editor: tool buttons show their shortcut on a tiny keycap; the current tool stays pressed in, with a blue edge and icon, instead of turning blue.
 - Player: the board sits in a dark bezel like a small screen, and the controls are the editor's run keys (with the status light on Play), a ridged speed slider, and LCD readouts for the speed and step count.
 - Editor and player, dark theme: cooler graphite panels, keys of darker "smoked glass" with a crisp highlight along their top edge, and a darker canvas.
+- Editor: the board sits in a dark bezel like a screen set into the desk, and the canvas darkens toward its corners (with wrap-around shown, the plain outline stays).
 - Editor: Fill spreads across the board's edges, like everything else on the torus.
 - Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
 - Editor: the side panel drops its headings (Tools, Colors, Wires, Nodes, Selection), so the selection details fit on smaller screens, and no longer names the primary color under the color chips. The panel collapses and expands with a small tab on its edge, over the canvas's top left, instead of a button inside it.

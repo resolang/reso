@@ -144,7 +144,7 @@ Requested 2026-12-19. The base is already there (`theme.rs`: gradients, gloss, e
 
 Guiding idea: **one light source** (top-left, warm), **three materials** (brushed panel, glossy keys, matte black glass for the canvas), **one accent** (the blue), and **the circuit's own colors as the only saturated light** in the window.
 
-### A1. The canvas as a recessed glass screen (high impact, small)
+### A1. The canvas as a recessed glass screen (high impact, small; done 2026-12-19, its own commit)
 
 Now: the board is a flat rectangle on a gray gradient with a 1px white border.
 Proposal: sink it into the panel like an LCD in a bezel: a dark inset (2–3px inner shadow on top/left, a 1px highlight on bottom/right, like `theme::inset` but deeper), rounded 6px corners on the bezel, and a very faint diagonal sheen (white α 6–10, top-left to center) drawn *only in the bezel margin*, never over pixels. The gray canvas background becomes a darker "desk" with a subtle radial vignette so the board is the brightest thing.

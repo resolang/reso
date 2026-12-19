@@ -137,3 +137,91 @@ Tool help texts mix styles: "Pencil: Draw resels", "Color picker", "Line tool, d
 3. Outline instead of dim (7), hover region outline (8), node glyphs (6): medium, the biggest readability gain.
 4. Wrapping fill (10), run bar cleanup (13), zoom controls: small each.
 5. On-canvas selection card (4), step overlay (9), recent boards (3): larger.
+
+## Aesthetics: tactile, 00s skeuomorphism with 20s manners
+
+Requested 2026-12-19. The base is already there (`theme.rs`: gradients, gloss, engraved headings, insets, Nunito). What follows makes it feel like an *object*: a lit, physical instrument (a logic trainer, a breadboard kit) with depth and material, while keeping 20s rules: flat hit targets, contrast that passes WCAG AA, no texture under text, motion that is short and skippable, and the canvas left pure (pixels are the document; nothing decorative paints over them).
+
+Guiding idea: **one light source** (top-left, warm), **three materials** (brushed panel, glossy keys, matte black glass for the canvas), **one accent** (the blue), and **the circuit's own colors as the only saturated light** in the window.
+
+### A1. The canvas as a recessed glass screen (high impact, small)
+
+Now: the board is a flat rectangle on a gray gradient with a 1px white border.
+Proposal: sink it into the panel like an LCD in a bezel: a dark inset (2–3px inner shadow on top/left, a 1px highlight on bottom/right, like `theme::inset` but deeper), rounded 6px corners on the bezel, and a very faint diagonal sheen (white α 6–10, top-left to center) drawn *only in the bezel margin*, never over pixels. The gray canvas background becomes a darker "desk" with a subtle radial vignette so the board is the brightest thing.
+Risk: none to the document; the sheen must stay off the board rect.
+
+### A2. "On" wires glow (high impact, medium)
+
+The simulation is the product, and on/off is the one state that matters. Paint a soft bloom (2–4 px, the wire's on color at α 40–60, blurred by stacking 3 expanding rounded rects) *under* the on-wire pixels in the zoomed view, clipped to the canvas. Off wires stay matte. At low zoom (cell < 6px) skip it. This reads as "lit filament" and makes stepping legible at a glance, which also helps proposal 9 (signal flow).
+Toggle in View ("Glow"), default on; off in the player if it costs frames on large boards. Cost: one pass over on-wire cells; cache per step.
+
+### A3. Transport bar as hardware keys (medium; done 2026-12-19, with the speed LCD from A4)
+
+Play / Back / Step / Reset are the most-pressed controls and currently look like every other button. Give them their own material: a slightly taller, darker "piano key" row grouped in one segmented pill (shared border, inner dividers), Play becoming a lit key when running (green-ish LED dot in its top-left, or the accent with an inner glow). Pressing shifts the key 1px down and swaps gloss for an inner shadow (already half there via `BUTTON_DOWN`).
+Speed: replace the bare slider + "8.0 steps/s" box with a small **knurled slider thumb** (vertical grip lines) on an inset track, and the readout in an inset "LCD" chip (A4).
+
+### A4. LCD readouts for numbers that change (medium)
+
+"paused / step 6", the speed, and the status counters are live values. Put the step counter and speed in small inset chips with a dark (or pale green-gray, light theme) background and tabular digits; the label ("step") engraved above or beside. Keep Nunito (or add a bundled monospace for digits only); avoid a fake 7-segment font: it hurts readability and translation. Paused/running becomes a small LED (gray / green, with a 1px highlight) next to the counter, plus the word, so it does not rely on color.
+
+### A5. Palette keys: colored caps, not chips on buttons (medium; done 2026-12-19)
+
+Now: each palette button is a gray button with a small square chip and a text label. The colors are the most important thing in that panel and they are the smallest thing in it.
+Proposal: make each class a **colored keycap**: the cap's gradient is the color itself (lightened top, darkened bottom, gloss on top), label text engraved in black or white by contrast, key hint in the corner. "off" and "on" of a wire sit as a pair, the on key with a faint glow (ties to A2). Selected = pressed in (inner shadow, 1px down) plus the accent ring, not just a blue fill, so the cap keeps its color. The custom-color circle (now a bare circle) fits right in as the round key at the end.
+Check: text contrast on every cap (dark text on lime and orange, light on the dark purples and blues); a test can assert AA on each pair.
+
+### A6. Primary / secondary as overlapping swatches (small; done 2026-12-19)
+
+The two squares + "Swap" button read as two loose boxes. Use the paint-program convention: primary in front, secondary behind and offset down-right, both with a bevel and drop shadow, and a small curved double arrow at the corner as the swap control (keep X). Feels familiar and saves a row.
+
+### A7. Panel material and grouping (small; done 2026-12-19, without the labels, since the side panel's headings were removed on purpose, and without the texture)
+
+The side panel is one gradient with a few rules. Give it **grouped wells**: tools, colors, and the inspector each in a soft inset well (`theme::inset`, 6px radius) with an engraved small-caps label on the well's top edge (like the help window's "TOOLS" / "COLORS"). Optional very subtle brushed texture on the panel background (generated noise, α ≤ 4, never under text wells). Panel edge gets a 1px highlight + 1px shadow so it reads as a separate slab over the desk.
+
+### A8. Tool buttons as a tool palette (small)
+
+The 2×5 tool grid is fine but text-heavy, and the key hints (V, M, B…) read as stray letters. Keep them, but make them engraved keycap glyphs (the `keycap` style from help, at small size) so they read as keys, not stray letters. Selected tool = pressed-in key with an inner shadow, the icon turning accent; consistent with A5.
+
+### A9. Status bar as a meter strip (small; done 2026-12-19: the light shows on every new message, not only ones that matter)
+
+The bottom bar mixes file name, counts and messages in one gray line. Split it into inset segments (file; wires/groups/nodes; watching; message), each a shallow well, with counts as tiny pill badges (wires 8 · on 4 with a lit dot). Messages that matter ("a watched wire turned on") get a brief amber LED blink in their segment, once.
+
+### A10. Windows: sheets and HUDs (medium)
+
+The help window is a light floating card; the 00s idiom is the **sheet** (slides from under the toolbar, attached to the window) for modal things (open, confirm discard, board size) and the dark translucent **HUD panel** for transient info (zoom level, on-canvas selection card from proposal 4, step overlay from 9). HUDs: dark glass α 85%, 1px light inner border, rounded 8, text white. Respect reduced motion: the sheet slide (≤ 150 ms) becomes a fade.
+
+### A11. Title bar and identity (small)
+
+"Reso" at top-left is plain bold text. Make it a tiny embossed nameplate: the logo (from `reso_logo.png`, pixel-scaled 2x) plus the wordmark in the heavy weight, engraved. The menu bar gets the same gradient as the toolbar so they read as one machined top plate, divided by a 1px highlight line.
+
+### A12. Micro-interactions (small, everywhere)
+
+- Press: 1px translate + gloss off + inner shadow (one shared helper for every button and key).
+- Hover: gloss up a notch, not a color change.
+- Focus (keyboard): a 2px accent ring with 1px white gap, always visible on keyboard focus (20s rule; the 00s did not do this).
+- Toggle switches ("Live compile", "Watch") as a real **slide switch** with a recessed track and a glossy knob, or keep the lit toggle button: but one idiom, used for every on/off.
+- Animations: 80–150 ms ease-out, none on canvas pixels.
+
+### A13. Dark theme as "studio" not "inverted"
+
+The dark theme is now the light one with values flipped. Make it its own material: graphite panels with a cooler top light, keys in smoked glass (darker gradient, stronger gloss line, crisper 1px top highlight), the canvas bezel nearly black. The glow (A2) does the most work here.
+
+### A14. Player embed
+
+The player bar is the same toolbar, smaller. Give the embed its own frame: the board in the glass bezel (A1) and the bar as a slim hardware strip (A3 keys, A4 counter) so an embedded circuit looks like a little device on someone's page.
+
+### What to avoid
+
+- Texture or noise under any text, and anything painted over board pixels (document fidelity).
+- Fake materials that cost legibility: leather, felt, linen. Keep to glass, brushed metal, plastic keys.
+- Color as the only signal (on/off, running/paused): pair with shape, glyph or word.
+- Heavy shadows that blur at 1x; keep shadows 1–3px and test at 1x and 2x (`-touch` screenshots).
+- New non-ASCII UI text (the font rule) for LED or arrow glyphs: paint them as shapes in `theme.rs` (like the icons).
+
+### Suggested order (aesthetics)
+
+1. A1 canvas bezel, A2 glow: the circuit itself looks alive; biggest change per line of code.
+2. A5 palette keycaps, A6 swatches, A12 press/focus helper: the panel becomes tactile.
+3. A3 transport keys, A4 LCD readouts, A9 status strip: the "instrument" feel.
+4. A7 wells, A8, A11 nameplate, A13 dark theme pass, A14 player.
+5. A10 sheets and HUDs, together with proposals 4 and 9.

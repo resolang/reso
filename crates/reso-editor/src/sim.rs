@@ -6,6 +6,16 @@
 //! longer matches the compiled circuit (edited while live-compile is off) are
 //! left alone.
 
+/// Run speed, steps per second: the slider's range, and the wider range a
+/// typed value (or a saved setting, or the player's `speed` parameter) may take.
+pub const SPEED_SLIDER: std::ops::RangeInclusive<f32> = 0.5..=240.0;
+pub const SPEED_TYPED: std::ops::RangeInclusive<f32> = 0.01..=1200.0;
+
+/// A speed brought into the typed range.
+pub fn clamp_speed(v: f32) -> f32 {
+  v.clamp(*SPEED_TYPED.start(), *SPEED_TYPED.end())
+}
+
 use image::{DynamicImage, RgbaImage};
 use reso::{Resel, ReselBoard, ResoCircuit};
 

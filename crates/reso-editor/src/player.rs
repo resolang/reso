@@ -50,7 +50,7 @@ impl PlayerOptions {
     PlayerOptions {
       src: get("src").filter(|s| !s.is_empty()),
       autoplay: flag("autoplay", d.autoplay),
-      speed: get("speed").and_then(|s| s.parse().ok()).unwrap_or(d.speed).clamp(0.5, 1000.0),
+      speed: get("speed").and_then(|s| s.parse().ok()).map(sim::clamp_speed).unwrap_or(d.speed),
       controls: flag("controls", d.controls),
       theme: get("theme").map(|t| theme::parse_preference(&t)).unwrap_or(d.theme),
       png: get("png").filter(|s| !s.is_empty()),
@@ -257,9 +257,14 @@ impl Player {
         theme::engraved(ui.painter(), rect.right_center(), egui::Align2::RIGHT_CENTER, &text, font, theme::c().TEXT_WEAK);
         if ui.available_width() > 150.0 {
           ui.spacing_mut().slider_width = (ui.available_width() - 120.0).clamp(40.0, 140.0);
-          let slider = ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(tr("unit-per-s")));
+          let slider = ui.add(egui::Slider::new(&mut self.speed, sim::SPEED_SLIDER)
+            .logarithmic(true)
+            .clamping(egui::SliderClamping::Never)
+            .max_decimals(2)
+            .suffix(tr("unit-per-s")));
+          self.speed = sim::clamp_speed(self.speed);
           let label = ui.label(tr("run-speed"));
-          slider.labelled_by(label.id);
+          slider.on_hover_text(tr("run-speed-hint")).labelled_by(label.id);
         }
       });
     });

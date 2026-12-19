@@ -126,6 +126,13 @@ view-wrap = Show wrap-around (torus)
 view-glyphs = Node symbols (+ & ^ =)
 view-glyphs-hint = When zoomed in, mark input, AND, XOR and output pixels with their symbols
 view-thin-panel = Thin side panel (icons only)
+# Submenu of View: which parts of the status bar (bottom of the window) show.
+view-status-bar = Status bar
+view-status-board = Board name and size
+view-status-stats = Wire stats
+view-status-watches = Watched wires
+view-status-pixel = Pixel under the mouse
+view-status-message = Messages
 # Only on touch screens.
 view-finger-taps = Two-finger tap: undo, three: redo
 view-theme-system = Theme: follow system
@@ -142,6 +149,8 @@ run-step = Step
 run-reset = Reset
 run-reset-hint = Back to the image as it was when the run started
 run-speed = Speed
+# Tooltip on the speed slider and the speed field beside it.
+run-speed-hint = Steps per second. The slider goes up to 240; type in the field for 0.01 to 1200.
 # Unit after the speed slider, and after the measured speed, e.g. "12 steps/s".
 unit-steps-per-s = steps/s
 # Shorter unit, after the player's speed slider, e.g. "16/s".
@@ -168,12 +177,9 @@ panel-collapse-hint = Collapse to icons only
 panel-expand = Full side panel
 panel-expand-hint = Expand the side panel
 
-# The two current colors: primary (left mouse button) and secondary (right).
-color-primary-hint = Primary (left click)
-color-secondary-hint = Secondary (right click)
-color-swap = Swap
+# Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)
-# Tooltips on the color chips in the thin side panel; $color is a color name.
+# Tooltips on the two current colors (primary: left mouse button, secondary: right); $color is a color name.
 color-primary-swap =
     Primary: { $color }
     Click to swap (X)
@@ -245,8 +251,16 @@ sel-none = Nothing selected: Click a region with the Cursor (V) to inspect it.
 
 ## Status bar (bottom of the window)
 
-# The board's name and size, then counts of its parts.
-status-board = { $name } { $w }x{ $h }  |  wires { $wires } ({ $on } on) in { $groups } groups, inputs { $inputs }, logic { $logic }, outputs { $outputs }
+# The board's name and size.
+status-file = { $name } { $w }x{ $h }
+# Counts of the board's parts, each in its own small badge.
+status-wires = wires { $count }
+# Wires that are on; the badge has a green light, lit when any are.
+status-on = { $count } on
+status-groups = { $count } groups
+status-inputs = inputs { $count }
+status-logic = logic { $count }
+status-outputs = outputs { $count }
 status-not-compiled = (not compiled)
 # Number of wire groups being watched (see sel-watch).
 status-watching = watching { $count }

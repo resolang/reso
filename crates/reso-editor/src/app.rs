@@ -214,6 +214,8 @@ pub struct EditorApp {
   hover_outline: Option<HoverOutline>,
   /// Symbols on node pixels (+ & ^ =) when zoomed in
   show_glyphs: bool,
+  /// Which segments of the status bar show (View > Status bar)
+  status: StatusParts,
   hover: Option<(i64, i64)>,
   /// Where the board was drawn last frame (screen coordinates)
   last_img_rect: Rect,
@@ -269,6 +271,9 @@ pub struct EditorApp {
   /// Files dropped on the window, read but not yet decoded
   drop_inbox: Inbox,
   message: String,
+  /// The message as last shown, and when it changed (its light fades from then)
+  message_seen: String,
+  message_at: f64,
   saved_gen: u64,
   /// `edit_gen` when the board was last opened or saved to a file: unsaved changes when it differs
   file_gen: u64,
@@ -395,6 +400,7 @@ impl EditorApp {
       sel_outline: None,
       hover_outline: None,
       show_glyphs: true,
+      status: StatusParts::default(),
       hover: None,
       last_img_rect: Rect::NOTHING,
       drag: None,
@@ -432,6 +438,8 @@ impl EditorApp {
       inbox: Inbox::default(),
       drop_inbox: Inbox::default(),
       message: String::new(),
+      message_seen: String::new(),
+      message_at: f64::NEG_INFINITY,
       saved_gen: 0,
       file_gen: 0,
       title: String::new(),
@@ -493,7 +501,7 @@ impl EditorApp {
     for kv in s.split(';') {
       match kv.split_once('=') {
         Some(("live", v)) => self.live = v == "1",
-        Some(("speed", v)) => self.speed = v.parse().unwrap_or(self.speed).clamp(0.5, 1000.0),
+        Some(("speed", v)) => self.speed = sim::clamp_speed(v.parse().unwrap_or(self.speed)),
         Some(("grid", v)) => self.show_grid = v == "1",
         Some(("wrap", v)) => self.show_wrap = v == "1",
         Some(("side", v)) => self.side_collapsed = v == "thin",
@@ -502,6 +510,7 @@ impl EditorApp {
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         Some(("round", v)) => self.brush_round = v == "1",
         Some(("glyphs", v)) => self.show_glyphs = v == "1",
+        Some(("status", v)) => self.status = StatusParts::from_letters(v),
         _ => {}
       }
     }
@@ -509,7 +518,7 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={};status={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
@@ -519,7 +528,8 @@ impl EditorApp {
       self.brush_round as u8,
       if self.side_collapsed { "thin" } else { "full" },
       self.finger_taps as u8,
-      self.show_glyphs as u8
+      self.show_glyphs as u8,
+      self.status.letters()
     )
   }
 
@@ -1148,6 +1158,14 @@ impl EditorApp {
         ui.checkbox(&mut self.show_wrap, tr("view-wrap"));
         ui.checkbox(&mut self.show_glyphs, tr("view-glyphs")).on_hover_text(tr("view-glyphs-hint"));
         ui.checkbox(&mut self.side_collapsed, tr("view-thin-panel"));
+        ui.menu_button(tr("view-status-bar"), |ui| {
+          let st = &mut self.status;
+          ui.checkbox(&mut st.board, tr("view-status-board"));
+          ui.checkbox(&mut st.stats, tr("view-status-stats"));
+          ui.checkbox(&mut st.watches, tr("view-status-watches"));
+          ui.checkbox(&mut st.pixel, tr("view-status-pixel"));
+          ui.checkbox(&mut st.message, tr("view-status-message"));
+        });
         if theme::touch(ui.ctx()) {
           ui.checkbox(&mut self.finger_taps, tr("view-finger-taps"));
         }
@@ -1169,29 +1187,43 @@ impl EditorApp {
   fn run_bar(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
       let (play, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
-      if theme::button(ui, icon, &play, self.running, true).on_hover_text("Space").clicked() {
+      let other = if self.running { tr("run-play") } else { tr("run-pause") };
+      let (back, step, reset) = (tr("run-back"), tr("run-step"), tr("run-reset"));
+      let key = |icon, text, alt, enabled, led| theme::TransportKey { icon, text, alt, enabled, led };
+      let keys = [
+        key(icon, &play, &other, true, Some(self.running)),
+        key(Icon::Back, &back, "", self.can_step_back(), None),
+        key(Icon::Step, &step, "", true, None),
+        key(Icon::Reset, &reset, "", self.run_start.is_some(), None),
+      ];
+      let [play_r, back_r, step_r, reset_r]: [egui::Response; 4] = theme::transport(ui, &keys).try_into().unwrap();
+      if play_r.on_hover_text("Space").clicked() {
         self.toggle_run();
       }
-      if theme::button(ui, Icon::Back, &tr("run-back"), false, self.can_step_back())
-        .on_hover_text(tr("run-back-hint"))
-        .clicked()
-      {
+      if back_r.on_hover_text(tr("run-back-hint")).clicked() {
         self.step_back();
       }
-      if theme::button(ui, Icon::Step, &tr("run-step"), false, true).on_hover_text(".").clicked() {
+      if step_r.on_hover_text(".").clicked() {
         self.running = false;
         self.step(1);
       }
-      if theme::button(ui, Icon::Reset, &tr("run-reset"), false, self.run_start.is_some())
-        .on_hover_text(tr("run-reset-hint"))
-        .clicked()
-      {
+      if reset_r.on_hover_text(tr("run-reset-hint")).clicked() {
         self.reset();
       }
       ui.separator();
-      let label = ui.label(tr("run-speed"));
-      ui.add(egui::Slider::new(&mut self.speed, 0.5..=1000.0).logarithmic(true).suffix(format!(" {}", tr("unit-steps-per-s"))))
-        .labelled_by(label.id);
+      let label = tr("run-speed");
+      ui.label(&label);
+      theme::knurled_slider(ui, &mut self.speed, sim::SPEED_SLIDER, 110.0, &label)
+        .on_hover_text(tr("run-speed-hint"));
+      theme::lcd(ui, |ui| {
+        let suffix = format!(" {}", tr("unit-steps-per-s"));
+        // As wide as the widest value it can show, so it never changes size
+        let font = ui.style().override_font_id.clone().unwrap_or_else(|| egui::TextStyle::Button.resolve(ui.style()));
+        let widest = ui.painter().layout_no_wrap(format!("8888.88{suffix}"), font, Color32::WHITE).size().x;
+        let w = widest + 2.0 * ui.spacing().button_padding.x + 2.0;
+        ui.add(egui::DragValue::new(&mut self.speed).range(sim::SPEED_TYPED).speed(0.2).max_decimals(2).suffix(suffix).min_size(Vec2::new(w, 22.0)))
+          .on_hover_text(tr("run-speed-hint"))
+      });
       ui.separator();
       // Live compile: a toggle (accent while on); beside it, compile once
       if theme::button(ui, Icon::None, &tr("run-live"), self.live, true)
@@ -1267,27 +1299,30 @@ impl EditorApp {
     if self.side_collapsed {
       return self.side_panel_thin(ui);
     }
-    let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-    egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
-      for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::button_wide(ui, self.tool_icon(tool), &tool.label(), tool.key().map(key_name), col_w, self.tool == tool, true)
-          .on_hover_text(match tool.key() {
-            Some(k) => format!("{}  ({})", tool.help(), key_name(k)),
-            None => tool.help(),
-          });
-        if r.clicked() {
-          self.pick_tool(ui, tool);
+    theme::well(ui, |ui| {
+      let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+      egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
+        for (i, tool) in Tool::ALL.into_iter().enumerate() {
+          let r = theme::button_wide(ui, self.tool_icon(tool), &tool.label(), tool.key().map(key_name), col_w, self.tool == tool, true)
+            .on_hover_text(match tool.key() {
+              Some(k) => format!("{}  ({})", tool.help(), key_name(k)),
+              None => tool.help(),
+            });
+          if r.clicked() {
+            self.pick_tool(ui, tool);
+          }
+          if i % 2 == 1 {
+            ui.end_row();
+          }
         }
-        if i % 2 == 1 {
-          ui.end_row();
-        }
-      }
+      });
+      // The tool's description and options, set into the panel. Each keeps the
+      // same height for every tool (the longest description's), so the panel
+      // below never moves.
+      ui.add_space(3.0);
+      theme::inset(ui, Margin::symmetric(8, 6), |ui| self.tool_options(ui));
     });
-    // The tool's description and options, set into the panel. Each keeps the
-    // same height for every tool (the longest description's), so the panel
-    // below never moves.
     ui.add_space(4.0);
-    theme::inset(ui, Margin::symmetric(8, 6), |ui| self.tool_options(ui));
     self.side_panel_colors(ui);
   }
 
@@ -1324,19 +1359,29 @@ impl EditorApp {
     });
   }
 
+  /// The primary and secondary colors, overlapping; clicking either, or the arrow, swaps them.
+  fn color_pair(&mut self, ui: &mut egui::Ui, size: f32) {
+    let (primary, secondary) = (tr!("color-primary-swap", color = px_name(self.primary)), tr!("color-secondary-swap", color = px_name(self.secondary)));
+    let swap_hint = tr("color-swap-hint");
+    let r = theme::color_pair(ui, self.primary.0, self.secondary.0, size, [&primary, &secondary, &swap_hint]);
+    let clicked = r.primary.on_hover_text(primary.as_str()).clicked() | r.secondary.on_hover_text(secondary.as_str()).clicked() | r.swap.on_hover_text(swap_hint.as_str()).clicked();
+    if clicked {
+      std::mem::swap(&mut self.primary, &mut self.secondary);
+    }
+  }
+
   /// The side panel below the tools (full side panel).
   fn side_panel_colors(&mut self, ui: &mut egui::Ui) {
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-      color_chip(ui, self.primary, 28.0).on_hover_text(tr("color-primary-hint"));
-      color_chip(ui, self.secondary, 20.0).on_hover_text(tr("color-secondary-hint"));
-      if ui.small_button(tr("color-swap")).on_hover_text(tr("color-swap-hint")).clicked() {
-        std::mem::swap(&mut self.primary, &mut self.secondary);
-      }
+    theme::well(ui, |ui| {
+      self.color_pair(ui, 20.0);
+      self.palette(ui);
     });
-    self.palette(ui);
+    ui.add_space(4.0);
+    theme::well(ui, |ui| self.selection_info(ui));
+  }
 
-    ui.separator();
+  /// What is selected: a region (with watch and recolor), a rectangle, or nothing.
+  fn selection_info(&mut self, ui: &mut egui::Ui) {
     if let Some(sel) = self.region_sel.clone() {
       ui.label(sel.describe());
       ui.small(tr!("sel-adjacent", count = sel.adjacent));
@@ -1405,17 +1450,11 @@ impl EditorApp {
       fixed_height(ui, row, |ui| self.tool_options_thin(ui))
     });
     ui.add_space(THIN_OPTION_GAP);
-    // Primary beside secondary, bottoms aligned; click either to swap
-    let (big, small) = (26.0, 18.0);
+    // Primary in front, secondary behind, centered
+    let size = 20.0;
     ui.horizontal(|ui| {
-      ui.add_space(((w - big - small - gap) / 2.0).max(0.0));
-      ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
-        let swap = color_chip(ui, self.primary, big).on_hover_text(tr!("color-primary-swap", color = px_name(self.primary)));
-        let swap2 = color_chip(ui, self.secondary, small).on_hover_text(tr!("color-secondary-swap", color = px_name(self.secondary)));
-        if swap.clicked() || swap2.clicked() {
-          std::mem::swap(&mut self.primary, &mut self.secondary);
-        }
-      });
+      ui.add_space(((w - size * 1.55) / 2.0).max(0.0));
+      self.color_pair(ui, size);
     });
     ui.separator();
     self.adopt_custom();
@@ -1554,8 +1593,8 @@ impl EditorApp {
     let label_w = 58.0;
     let wire_w = (full - label_w - 2.0 * gap) / 2.0;
     let key_of = palette_key;
-    ui.add_space(6.0);
-    egui::Grid::new("palette-wires").num_columns(3).spacing([gap, 6.0]).show(ui, |ui| {
+    ui.add_space(2.0);
+    egui::Grid::new("palette-wires").num_columns(3).spacing([gap, 5.0]).show(ui, |ui| {
       for color in WireColor::ALL {
         theme::cell_label(ui, capitalize(&color.name()).as_str(), label_w);
         for on in [false, true] {
@@ -1566,7 +1605,7 @@ impl EditorApp {
       }
     });
     ui.add_space(6.0);
-    egui::Grid::new("palette-nodes").num_columns(2).spacing([gap, 6.0]).show(ui, |ui| {
+    egui::Grid::new("palette-nodes").num_columns(2).spacing([gap, 5.0]).show(ui, |ui| {
       for row in [[(Resel::AND, "palette-and"), (Resel::XOR, "palette-xor")], [(Resel::Input, "palette-input"), (Resel::Output, "palette-output")]] {
         for (resel, text) in row {
           self.pick(ui, doc::px_of(resel), &tr(text), key_of(resel), half);
@@ -1590,12 +1629,13 @@ impl EditorApp {
     let selected = self.primary == px;
     let key = hint.as_deref().map(|k| format!("  ({k})")).unwrap_or_default();
     let name = if split { format!("{text} – {}", px_name(px)) } else { px_name(px) };
+    let lit = doc::resel_of(px).wire_state() == Some(true);
     let r = if split {
-      theme::split_swatch_button(ui, color32(px), &px_name(px), width, selected)
+      theme::split_swatch_button(ui, px.0, &px_name(px), width, selected)
     } else if self.side_collapsed {
-      theme::swatch_only(ui, color32(px), &px_name(px), width, selected)
+      theme::swatch_only(ui, color32(px), &px_name(px), width, selected, lit)
     } else {
-      theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected)
+      theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected, lit)
     }
     .on_hover_text(format!("{name}{key}\n{}", tr("palette-hint")));
     if r.clicked() {
@@ -1634,39 +1674,64 @@ impl EditorApp {
     }
   }
 
+  /// The status bar, in segments: the board, its counts, the watches, the
+  /// pixel under the mouse, and the last message. A new message lights an
+  /// amber light beside it, which fades out.
   fn status_bar(&mut self, ui: &mut egui::Ui) {
+    let now = ui.input(|i| i.time);
+    if self.message != self.message_seen {
+      self.message_seen = self.message.clone();
+      self.message_at = now;
+    }
     ui.horizontal(|ui| {
+      ui.spacing_mut().item_spacing.x = 6.0;
       let s = self.stats;
-      ui.label(tr!(
-        "status-board",
-        name = self.shown_name(),
-        w = self.img.width(),
-        h = self.img.height(),
-        wires = s.wires,
-        on = s.wires_on,
-        groups = s.groups,
-        inputs = s.inputs,
-        logic = s.logic,
-        outputs = s.outputs,
-      ));
-      if self.stale() {
-        ui.colored_label(theme::c().WARN, tr("status-not-compiled"));
+      let parts = self.status;
+      if parts.board {
+        theme::segment(ui, false, |ui| {
+          ui.label(tr!("status-file", name = self.shown_name(), w = self.img.width(), h = self.img.height()));
+          if self.stale() {
+            ui.colored_label(theme::c().WARN, tr("status-not-compiled"));
+          }
+        });
       }
-      if !self.watches.is_empty() {
-        ui.separator();
-        ui.label(tr!("status-watching", count = self.watches.len()));
-        if ui.small_button(tr("status-clear")).on_hover_text(tr("status-clear-hint")).clicked() {
-          self.watches.clear();
-        }
+      if parts.stats {
+        theme::segment(ui, false, |ui| {
+          ui.spacing_mut().item_spacing.x = 4.0;
+          theme::badge(ui, &tr!("status-wires", count = s.wires), None);
+          theme::badge(ui, &tr!("status-on", count = s.wires_on), Some(s.wires_on > 0));
+          theme::badge(ui, &tr!("status-groups", count = s.groups), None);
+          theme::badge(ui, &tr!("status-inputs", count = s.inputs), None);
+          theme::badge(ui, &tr!("status-logic", count = s.logic), None);
+          theme::badge(ui, &tr!("status-outputs", count = s.outputs), None);
+        });
       }
-      ui.separator();
-      if let Some((x, y)) = self.hover {
+      if parts.watches && !self.watches.is_empty() {
+        theme::segment(ui, false, |ui| {
+          ui.label(tr!("status-watching", count = self.watches.len()));
+          if ui.small_button(tr("status-clear")).on_hover_text(tr("status-clear-hint")).clicked() {
+            self.watches.clear();
+          }
+        });
+      }
+      if let Some((x, y)) = self.hover.filter(|_| parts.pixel) {
         if let Some(px) = self.img.get_pixel_checked(x as u32, y as u32) {
-          ui.label(tr!("status-hover", x = x, y = y, pixel = px_name(*px)));
+          let text = tr!("status-hover", x = x, y = y, pixel = px_name(*px));
+          theme::segment(ui, false, |ui| ui.label(text));
         }
       }
-      ui.separator();
-      ui.label(&self.message);
+      if !parts.message {
+        return;
+      }
+      theme::segment(ui, true, |ui| {
+        let fade = 1.5;
+        let level = if self.message.is_empty() { 0.0 } else { (1.0 - (now - self.message_at) / fade).clamp(0.0, 1.0) as f32 };
+        if level > 0.0 {
+          ui.ctx().request_repaint();
+        }
+        theme::led(ui, theme::LED_AMBER, level);
+        ui.label(&self.message);
+      });
     });
   }
 
@@ -2254,6 +2319,42 @@ impl eframe::App for EditorApp {
   }
 }
 
+/// The segments of the status bar, each shown or not.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct StatusParts {
+  board: bool,
+  stats: bool,
+  watches: bool,
+  pixel: bool,
+  message: bool,
+}
+
+impl Default for StatusParts {
+  /// All but the wire stats
+  fn default() -> Self {
+    StatusParts { board: true, stats: false, watches: true, pixel: true, message: true }
+  }
+}
+
+impl StatusParts {
+  /// One letter per part shown, for the settings: b s w p m
+  fn letters(&self) -> String {
+    [(self.board, 'b'), (self.stats, 's'), (self.watches, 'w'), (self.pixel, 'p'), (self.message, 'm')]
+      .iter()
+      .filter(|(on, _)| *on)
+      .map(|(_, c)| *c)
+      .collect()
+  }
+
+  fn from_letters(s: &str) -> Self {
+    StatusParts { board: s.contains('b'), stats: s.contains('s'), watches: s.contains('w'), pixel: s.contains('p'), message: s.contains('m') }
+  }
+
+  fn any(&self) -> bool {
+    self.board || self.stats || self.watches || self.pixel || self.message
+  }
+}
+
 impl EditorApp {
   /// One frame of the whole UI. (Separate from `eframe::App::ui`, so tests can drive it.)
   fn show(&mut self, ui: &mut egui::Ui) {
@@ -2274,23 +2375,34 @@ impl EditorApp {
       self.run_bar(ui);
       bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 5.0)), theme::c().BAR, Some(Edge::Bottom));
     });
-    egui::Panel::bottom("status").frame(theme::bare_frame(8, 4)).show(ui, |ui| {
+    if self.status.any() {
+      egui::Panel::bottom("status").frame(theme::bare_frame(8, 4)).show(ui, |ui| {
+        let bg = Backdrop::begin(ui);
+        self.status_bar(ui);
+        bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 4.0)), theme::c().STATUS, Some(Edge::Top));
+      });
+    }
+    let (side_w, side_mx) = if self.side_collapsed { (SIDE_THIN, 7) } else { (232.0, 6) };
+    egui::Panel::left("side").resizable(false).exact_size(side_w).frame(theme::bare_frame(side_mx, 6)).show(ui, |ui| {
       let bg = Backdrop::begin(ui);
-      self.status_bar(ui);
-      bg.finish(ui.min_rect().expand2(Vec2::new(8.0, 4.0)), theme::c().STATUS, Some(Edge::Top));
-    });
-    let (side_w, side_mx) = if self.side_collapsed { (SIDE_THIN, 7) } else { (232.0, 10) };
-    egui::Panel::left("side").resizable(false).exact_size(side_w).frame(theme::bare_frame(side_mx, 8)).show(ui, |ui| {
-      let bg = Backdrop::begin(ui);
-      let full = ui.max_rect().expand2(Vec2::new(side_mx as f32, 8.0));
+      let full = ui.max_rect().expand2(Vec2::new(side_mx as f32, 6.0));
       egui::Panel::bottom("side-history")
-        .frame(egui::Frame::NONE.inner_margin(Margin { top: 8, ..Default::default() }))
+        .frame(egui::Frame::NONE.inner_margin(Margin { top: 5, ..Default::default() }))
         .show_separator_line(false)
         .show(ui, |ui| self.history_buttons(ui));
       egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
       bg.finish(full, theme::c().PANEL, Some(Edge::Right));
     });
-    let canvas = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui)).response.rect;
+    let canvas = egui::CentralPanel::default()
+      .frame(egui::Frame::NONE)
+      .show(ui, |ui| {
+        self.canvas(ui);
+        // The side panel's shadow on the canvas
+        let r = ui.max_rect();
+        theme::edge_shadow(ui.painter(), Rect::from_min_max(r.left_top() - Vec2::new(1.0, 0.0), r.left_bottom()));
+      })
+      .response
+      .rect;
     // A tab on the side panel's edge, over the canvas's top left, that collapses or expands the panel
     egui::Area::new(egui::Id::unique("side-tab")).fixed_pos(canvas.left_top() + Vec2::new(0.0, 10.0)).show(&ctx, |ui| {
       let (icon, label, hint) = if self.side_collapsed {
@@ -2621,6 +2733,52 @@ mod tests {
     h.get_by_label("Redo").click();
     h.run_steps(2);
     assert_eq!(*h.state().img.get_pixel(2, 2), and);
+  }
+
+  #[test]
+  fn a_new_message_lights_the_status_light() {
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    let before = h.state().message_at;
+    h.state_mut().message = "something happened".into();
+    h.run_steps(1);
+    assert_eq!(h.state().message_seen, "something happened");
+    assert!(h.state().message_at > before);
+    // The same message again does not light it again
+    let at = h.state().message_at;
+    h.run_steps(2);
+    assert_eq!(h.state().message_at, at);
+  }
+
+  #[test]
+  fn a_typed_speed_may_go_past_the_slider() {
+    let mut app = EditorApp::with_storage(None);
+    for (saved, loaded) in [("0.01", 0.01), ("1000", 1000.0), ("5000", 1200.0), ("0.001", 0.01)] {
+      app.load_settings(&format!("speed={saved}"));
+      assert_eq!(app.speed, loaded);
+    }
+    assert_eq!(*sim::SPEED_SLIDER.end(), 240.0);
+  }
+
+  #[test]
+  fn the_arrow_between_the_current_colors_swaps_them() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    let (primary, secondary) = (h.state().primary, h.state().secondary);
+    assert_ne!(primary, secondary);
+    h.get_by_label("Swap (X)").click();
+    h.run_steps(2);
+    assert_eq!((h.state().primary, h.state().secondary), (secondary, primary));
+    // So does clicking the secondary swatch, behind the primary
+    let label = tr!("color-secondary-swap", color = px_name(primary));
+    h.get_by_label(&label).click();
+    h.run_steps(2);
+    assert_eq!((h.state().primary, h.state().secondary), (primary, secondary));
   }
 
   #[test]
@@ -3336,6 +3494,8 @@ mod tests {
     h.app.brush = 5;
     h.app.brush_round = true;
     h.app.show_glyphs = false;
+    h.app.status.stats = true;
+    h.app.status.pixel = false;
     let s = h.app.settings_string();
     let mut other = EditorApp::with_storage(None);
     other.load_settings(&s);
@@ -3345,6 +3505,10 @@ mod tests {
     assert_eq!(other.brush, 5);
     assert!(other.brush_round);
     assert!(!other.show_glyphs);
+    assert_eq!(other.status, StatusParts { stats: true, pixel: false, ..StatusParts::default() });
+    assert!(!StatusParts::default().stats, "wire stats are off until turned on");
+    other.load_settings("status=");
+    assert!(!other.status.any());
     other.load_settings("brush=200");
     assert_eq!(other.brush, doc::MAX_BRUSH);
   }

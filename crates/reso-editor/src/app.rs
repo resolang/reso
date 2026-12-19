@@ -3361,6 +3361,14 @@ mod tests {
     harness.run_steps(4);
     harness.render().expect("render").save(&path).expect("save");
 
+    // Keyboard focus on a tool (its focus ring)
+    {
+      use egui_kittest::kittest::Queryable as _;
+      harness.get_by_label("Pencil").focus();
+    }
+    harness.run_steps(2);
+    harness.render().expect("render").save(path.replace(".png", "-focus.png")).expect("save");
+
     // The help window, and the player
     harness.state_mut().show_help = true;
     harness.run_steps(3);

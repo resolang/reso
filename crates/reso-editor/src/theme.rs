@@ -562,6 +562,7 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, enabled
       let center = Pos2::new(rect.left() + 11.0 + ICON_W / 2.0, rect.center().y + if down { 1.0 } else { 0.0 });
       paint_icon_embossed(ui.painter(), icon, center, c().ICON, selected, enabled);
     }
+    focus_ring(ui, &resp, rect, 6.0);
   }
   resp
 }
@@ -637,6 +638,7 @@ fn keycap_button(ui: &mut egui::Ui, swatch: Color32, (text, label): (&str, &str)
   if ui.is_rect_visible(rect) {
     let state = KeyState { selected, hovered: resp.hovered(), down: resp.is_pointer_button_down_on(), lit };
     paint_keycap(ui.painter(), rect, swatch, text, hint, state);
+    focus_ring(ui, &resp, rect, 6.0);
   }
   resp
 }
@@ -669,23 +671,17 @@ fn paint_keycap(painter: &egui::Painter, rect: Rect, color: Color32, text: &str,
   let (top, bottom) = keycap_gradient(color);
   painter.add(vgradient(body, radius, (top, bottom)));
   // Gloss on the top half, above the text line, so it never lowers the text's contrast
-  let gloss_alpha = match (pressed, s.hovered) {
-    (true, _) => 18,
-    (false, true) => 70,
-    (false, false) => 50,
-  };
-  let gloss = Rect::from_min_max(body.min + Vec2::splat(1.5), Pos2::new(body.max.x - 1.5, body.center().y - 3.0));
-  painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(gloss_alpha), Color32::from_white_alpha(0))));
   if pressed {
-    // An inner shadow along the top edge
-    let band = Rect::from_min_max(body.min, Pos2::new(body.max.x, body.min.y + 6.0));
-    painter.add(vgradient(band, radius, (Color32::from_black_alpha(70), Color32::from_black_alpha(0))));
+    paint_pressed(painter, body, radius);
   } else {
+    let gloss_alpha = 50 + if s.hovered { HOVER_GLOSS } else { 0 };
+    let gloss = Rect::from_min_max(body.min + Vec2::splat(1.5), Pos2::new(body.max.x - 1.5, body.center().y - 3.0));
+    painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(gloss_alpha), Color32::from_white_alpha(0))));
     // A rim of light along the top, so dark keys (Empty) still show their edge
     let rim = [body.left_top() + Vec2::new(radius, 1.0), body.right_top() + Vec2::new(-radius, 1.0)];
     painter.line_segment(rim, Stroke::new(1.0, Color32::from_white_alpha(60)));
   }
-  let edge = if s.hovered && !s.selected { c().ACCENT.1 } else { lerp(solid, Color32::BLACK, 0.45) };
+  let edge = lerp(solid, Color32::BLACK, 0.45);
   painter.rect_stroke(body, radius, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
   if s.selected {
     // an accent ring with a white ring inside it shows on any color
@@ -884,16 +880,15 @@ pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
   for (i, ((k, r), resp)) in keys.iter().zip(&rects).zip(&responses).enumerate() {
     let down = k.enabled && resp.is_pointer_button_down_on();
     let hovered = k.enabled && resp.hovered();
-    let fill = if down { c().KEY_DOWN } else if hovered { c().KEY_HOVER } else { c().KEY };
+    let fill = if down { c().KEY_DOWN } else { c().KEY };
     // Paint the whole pill clipped to this key, so only the ends are rounded
     let p = painter.with_clip_rect(r.intersect(painter.clip_rect()));
     p.add(vgradient(pill, radius, fill));
     if down {
-      let band = Rect::from_min_max(pill.min, Pos2::new(pill.max.x, pill.min.y + 7.0));
-      p.add(vgradient(band, radius, (Color32::from_black_alpha(90), Color32::from_black_alpha(0))));
+      paint_pressed(&p, pill, radius);
     } else {
       let gloss = Rect::from_min_max(pill.min + Vec2::splat(1.5), Pos2::new(pill.max.x - 1.5, pill.center().y - 2.0));
-      p.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(if hovered { 60 } else { 45 }), Color32::from_white_alpha(0))));
+      p.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(45 + if hovered { HOVER_GLOSS } else { 0 }), Color32::from_white_alpha(0))));
       paint_rim(&p, pill, radius);
     }
     if i > 0 {
@@ -925,6 +920,9 @@ pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
     painter.text(pos, Align2::CENTER_CENTER, k.text, font.clone(), color);
   }
   painter.rect_stroke(pill, radius, Stroke::new(1.0, c().KEY_BORDER), egui::StrokeKind::Inside);
+  for (resp, r) in responses.iter().zip(&rects) {
+    focus_ring(ui, resp, r.shrink(2.0), 4.0);
+  }
   responses
 }
 
@@ -1124,6 +1122,9 @@ pub fn color_pair(ui: &mut egui::Ui, primary: [u8; 4], secondary: [u8; 4], size:
       painter.add(s);
     }
   }
+  focus_ring(ui, &primary_r, front, 3.0);
+  focus_ring(ui, &secondary_r, back, 3.0);
+  focus_ring(ui, &swap, arrow, 3.0);
   PairResponse { primary: primary_r, secondary: secondary_r, swap }
 }
 
@@ -1189,6 +1190,10 @@ pub fn split_swatch_button(ui: &mut egui::Ui, rgba: [u8; 4], label: &str, width:
     } else if resp.hovered() {
       painter.rect_stroke(body, radius, Stroke::new(1.0, c().ACCENT.1), egui::StrokeKind::Inside);
     }
+  }
+  if resp.has_focus() {
+    let shape = if pill { rect } else { Rect::from_center_size(rect.center(), Vec2::splat(rect.height() - 3.0)) };
+    focus_ring(ui, &resp, shape, shape.height() / 2.0);
   }
   resp
 }
@@ -1307,6 +1312,7 @@ fn wide_button(ui: &mut egui::Ui, lead: Lead, (text, label): (&str, &str), hint:
       }
     }
   }
+  focus_ring(ui, &resp, rect, 6.0);
   resp
 }
 
@@ -1328,8 +1334,7 @@ pub fn tool_button(ui: &mut egui::Ui, icon: Icon, text: &str, label: &str, hint:
   if selected {
     let body = rect.translate(nudge);
     painter.add(vgradient(body, radius, c().BUTTON_DOWN));
-    let band = Rect::from_min_max(body.min, Pos2::new(body.max.x, body.min.y + 7.0));
-    painter.add(vgradient(band, radius, (Color32::from_black_alpha(c().INSET_SHADOW + 20), Color32::from_black_alpha(0))));
+    paint_pressed(painter, body, radius);
     painter.rect_stroke(body, radius, Stroke::new(1.5, c().ACCENT.1), egui::StrokeKind::Inside);
   } else {
     paint_button(painter, rect, rect, "", FontId::default(), false, true, hovered, pressed);
@@ -1349,10 +1354,34 @@ pub fn tool_button(ui: &mut egui::Ui, icon: Icon, text: &str, label: &str, hint:
     let cap = Rect::from_center_size(Pos2::new(rect.right() - 6.0 - w / 2.0, rect.center().y), Vec2::new(w, 13.0)).translate(nudge);
     paint_mini_keycap(painter, cap, hint);
   }
+  focus_ring(ui, &resp, rect, 6.0);
   resp
 }
 
 /// A tiny raised keycap with a letter on it (the shortcut on a tool button).
+/// How much brighter a key's gloss gets under the pointer: hovering only
+/// brightens a key, it does not change its color.
+const HOVER_GLOSS: u8 = 30;
+
+/// The one look of a pressed key, for every button and key: a shadow inside
+/// its top edge that fades downward. (The caller also moves it 1px down and
+/// leaves out its gloss and drop shadow.)
+fn paint_pressed(painter: &egui::Painter, body: Rect, radius: f32) {
+  let band = Rect::from_min_max(body.min, Pos2::new(body.max.x, body.min.y + 7.0));
+  painter.add(vgradient(band, radius, (Color32::from_black_alpha(c().INSET_SHADOW + 30), Color32::from_black_alpha(0))));
+}
+
+/// The keyboard focus ring, the same on every button and key: a 1px white gap
+/// around `rect`, then a 2px accent ring. Shown whenever `resp` has focus,
+/// which in egui comes from the keyboard (Tab), not from clicking.
+pub fn focus_ring(ui: &egui::Ui, resp: &Response, rect: Rect, radius: f32) {
+  if resp.has_focus() {
+    let p = ui.painter();
+    p.rect_stroke(rect, radius, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
+    p.rect_stroke(rect.expand(1.0), radius + 1.0, Stroke::new(2.0, c().ACCENT.1), egui::StrokeKind::Outside);
+  }
+}
+
 /// The `RIM` highlight along the top inside edge of a raised key.
 fn paint_rim(painter: &egui::Painter, rect: Rect, radius: f32) {
   if c().RIM.a() == 0 {
@@ -1406,20 +1435,25 @@ fn paint_button(
   down: bool,
 ) {
   let radius = 6.0;
-  let (fill, border) = match (selected, down, hovered) {
-    (true, _, true) => (c().ACCENT_HOVER, c().ACCENT_BORDER),
-    (true, _, _) => (c().ACCENT, c().ACCENT_BORDER),
-    (false, true, _) => (c().BUTTON_DOWN, c().BORDER),
-    (false, false, true) => (c().BUTTON_HOVER, c().ACCENT.1),
-    _ => (c().BUTTON, c().BORDER),
+  let (fill, border) = match (selected, down) {
+    (true, _) => (c().ACCENT, c().ACCENT_BORDER),
+    (false, true) => (c().BUTTON_DOWN, c().BORDER),
+    (false, false) => (c().BUTTON, c().BORDER),
   };
-  // soft drop shadow, gradient body, glossy top highlight, border
-  painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW));
-  painter.add(vgradient(rect, radius, fill));
-  let gloss = Rect::from_min_max(rect.min + Vec2::splat(1.5), Pos2::new(rect.max.x - 1.5, rect.center().y));
-  painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(if selected { 90 } else { c().GLOSS }), Color32::from_white_alpha(0))));
-  painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
-  if !down {
+  if down {
+    // Pressed: 1px lower, no drop shadow and no gloss, a shadow inside the top
+    let body = rect.translate(Vec2::new(0.0, 1.0));
+    painter.add(vgradient(body, radius, fill));
+    paint_pressed(painter, body, radius);
+    painter.rect_stroke(body, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+  } else {
+    // soft drop shadow, gradient body, glossy top highlight (brighter on hover), border
+    painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW));
+    painter.add(vgradient(rect, radius, fill));
+    let gloss = Rect::from_min_max(rect.min + Vec2::splat(1.5), Pos2::new(rect.max.x - 1.5, rect.center().y));
+    let alpha = if selected { 90 } else { c().GLOSS } + if hovered { HOVER_GLOSS } else { 0 };
+    painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(alpha), Color32::from_white_alpha(0))));
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     paint_rim(painter, rect, radius);
   }
 

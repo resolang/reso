@@ -191,6 +191,7 @@ palette-input = Input
 palette-output = Output
 palette-empty = Empty
 # Any color that is not on the palette (decoration, ignored by the circuit).
+# Shown in the tooltip of the palette's circle, before the color's name.
 palette-other = other
 
 # The wire colors. In the side panel they are shown capitalized.

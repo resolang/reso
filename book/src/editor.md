@@ -41,13 +41,13 @@ Panning also works with two fingers or the middle mouse button, with any tool. P
 
 ## Colors
 
-The palette panel groups the colors into **Wires** (orange, sapphire and lime, each off and on) and **Nodes** (AND, XOR, Input, Output, Empty). Keys **1** to **0** pick palette colors, and **X** swaps the primary and secondary color. **other** is a decoration color of your choice.
+The palette panel groups the colors into **Wires** (orange, sapphire and lime, each off and on) and **Nodes** (AND, XOR, Input, Output, Empty). Keys **1** to **0** pick palette colors, and **X** swaps the primary and secondary color. The circle after **Empty** is a decoration color of your choice. <!-- Claude-written -->
 
 When zoomed in, input, AND, XOR and output pixels show their symbols (+ & ^ =); turn them off with **Node symbols** in the View menu. <!-- Claude-written -->
 
 ## Selecting regions
 
-With the Cursor, a click selects the whole region under the pointer: one node, or a whole wire group (wires joined through [crossings](./crossings.md)). When zoomed in, what a click would select is outlined faintly under the pointer, and the selection has a white outline. <!-- Claude-written --> The Selection panel shows its class, state and neighbours. From there you can:
+With the Cursor, a click selects the whole region under the pointer: one node, or a whole wire group (wires joined through [crossings](./crossings.md)). When zoomed in, what a click would select is outlined faintly under the pointer, and the selection has a white outline. The side panel then shows its class, state and neighbours. <!-- Claude-written --> From there you can:
 
 - **Recolor** a wire group to orange, sapphire or lime, keeping each wire's on or off state.
 - **Watch** a wire group. While running, the editor pauses on the step where a watched group turns on or off, and says which. Watched groups have a yellow ring.

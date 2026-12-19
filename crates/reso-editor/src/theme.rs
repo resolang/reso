@@ -619,12 +619,29 @@ pub fn swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, hint: Optio
   wide_button(ui, Lead::Swatch(swatch), (text, text), hint, width, selected, true)
 }
 
-/// A palette button for a color of your choice: a circle (so it stands apart
-/// from the palette's squares) split along the diagonal, the top-left half at
-/// full opacity and the bottom-right half as the color really is, over a
-/// checkerboard. Without text (the thin side panel) the circle is bigger.
-pub fn split_swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, label: &str, width: f32, selected: bool) -> Response {
-  wide_button(ui, Lead::SplitCircle(swatch), (text, label), None, width, selected, true)
+/// A palette button for a color of your choice: just a circle, no button
+/// around it (so it stands apart from the palette's squares), split along the
+/// diagonal, the top-left half at full opacity and the bottom-right half as
+/// the color really is, over a checkerboard.
+pub fn split_swatch_button(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool) -> Response {
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::click());
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+  if ui.is_rect_visible(rect) {
+    let painter = ui.painter();
+    let r = rect.height() / 2.0 - 1.5;
+    let down = resp.is_pointer_button_down_on();
+    let center = rect.center() + Vec2::new(0.0, if down { 1.0 } else { 0.0 });
+    painter.circle_filled(rect.center() + Vec2::new(0.0, 1.0), r, Color32::from_black_alpha(c().SHADOW));
+    paint_split_circle(painter, center, r, swatch);
+    if selected {
+      // as on the square swatches: an accent ring with a white ring inside it
+      painter.circle_stroke(center, r - 1.5, Stroke::new(3.0, c().ACCENT.1));
+      painter.circle_stroke(center, r - 3.75, Stroke::new(1.5, Color32::WHITE));
+    } else if resp.hovered() {
+      painter.circle_stroke(center, r - 0.5, Stroke::new(1.0, c().ACCENT.1));
+    }
+  }
+  resp
 }
 
 /// Paint a circle split along the diagonal (top right to bottom left): the
@@ -689,7 +706,6 @@ fn clip_convex(subject: &[Pos2], clip: &[Pos2]) -> Vec<Pos2> {
 /// What a wide button shows left of its text.
 enum Lead {
   Swatch(Color32),
-  SplitCircle(Color32),
   Icon(Icon),
 }
 
@@ -716,12 +732,6 @@ fn wide_button(ui: &mut egui::Ui, lead: Lead, (text, label): (&str, &str), hint:
         ui.painter().rect_filled(sw.translate(Vec2::new(0.0, c().ENGRAVE_DY)), 3.0, c().ENGRAVE_LIGHT);
         ui.painter().rect_filled(sw, 3.0, color);
         ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
-      }
-      // Muted, like the text, so a panel full of them stays calm
-      Lead::SplitCircle(color) => {
-        let r = if text.is_empty() { (rect.height() * 0.34).max(7.5) } else { 7.5 };
-        ui.painter().circle_filled(lead_center + Vec2::new(0.0, c().ENGRAVE_DY), r, c().ENGRAVE_LIGHT);
-        paint_split_circle(ui.painter(), lead_center, r, color);
       }
       Lead::Icon(icon) => paint_icon_embossed(ui.painter(), icon, lead_center, c().TEXT_WEAK, selected, enabled),
     }

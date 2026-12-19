@@ -1589,15 +1589,15 @@ impl EditorApp {
   fn pick_with(&mut self, ui: &mut egui::Ui, px: Px, text: &str, hint: Option<String>, width: f32, split: bool) -> egui::Response {
     let selected = self.primary == px;
     let key = hint.as_deref().map(|k| format!("  ({k})")).unwrap_or_default();
+    let name = if split { format!("{text} – {}", px_name(px)) } else { px_name(px) };
     let r = if split {
-      let shown = if self.side_collapsed { "" } else { text };
-      theme::split_swatch_button(ui, color32(px), shown, &px_name(px), width, selected)
+      theme::split_swatch_button(ui, color32(px), &px_name(px), width, selected)
     } else if self.side_collapsed {
       theme::swatch_only(ui, color32(px), &px_name(px), width, selected)
     } else {
       theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected)
     }
-    .on_hover_text(format!("{}{key}\n{}", px_name(px), tr("palette-hint")));
+    .on_hover_text(format!("{name}{key}\n{}", tr("palette-hint")));
     if r.clicked() {
       self.primary = px;
     }

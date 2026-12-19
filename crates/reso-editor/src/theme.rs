@@ -619,9 +619,77 @@ pub fn swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, hint: Optio
   wide_button(ui, Lead::Swatch(swatch), (text, text), hint, width, selected, true)
 }
 
+/// A palette button for a color of your choice: a circle (so it stands apart
+/// from the palette's squares) split along the diagonal, the top-left half at
+/// full opacity and the bottom-right half as the color really is, over a
+/// checkerboard. Without text (the thin side panel) the circle is bigger.
+pub fn split_swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, label: &str, width: f32, selected: bool) -> Response {
+  wide_button(ui, Lead::SplitCircle(swatch), (text, label), None, width, selected, true)
+}
+
+/// Paint a circle split along the diagonal (top right to bottom left): the
+/// top-left half opaque, the bottom-right half the color as it is, over a checkerboard.
+pub fn paint_split_circle(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
+  // Half discs, as convex polygons: angles (screen y down) from -45 degrees (top right)
+  let half = |from: f32| -> Vec<Pos2> {
+    (0..=24).map(|i| (from + 180.0 * i as f32 / 24.0).to_radians()).map(|a| center + radius * Vec2::new(a.cos(), a.sin())).collect()
+  };
+  let (top_left, bottom_right) = (half(135.0), half(-45.0));
+  let [r, g, b, _] = color.to_srgba_unmultiplied();
+  painter.add(Shape::convex_polygon(top_left, Color32::from_rgb(r, g, b), Stroke::NONE));
+  // The checkerboard, each cell cut to the half disc
+  painter.add(Shape::convex_polygon(bottom_right.clone(), Color32::from_gray(200), Stroke::NONE));
+  let cell = (radius / 2.5).max(2.0);
+  let n = (radius / cell).ceil() as i32 + 1;
+  for i in -n..n {
+    for j in -n..n {
+      if (i + j).rem_euclid(2) == 0 {
+        let min = center + Vec2::new(i as f32, j as f32) * cell;
+        let square = vec![min, min + Vec2::new(cell, 0.0), min + Vec2::splat(cell), min + Vec2::new(0.0, cell)];
+        let cut = clip_convex(&square, &bottom_right);
+        if cut.len() >= 3 {
+          painter.add(Shape::convex_polygon(cut, Color32::from_gray(150), Stroke::NONE));
+        }
+      }
+    }
+  }
+  painter.add(Shape::convex_polygon(bottom_right, color, Stroke::NONE));
+  painter.circle_stroke(center, radius - 0.5, Stroke::new(1.0, Color32::from_black_alpha(90)));
+}
+
+/// The part of convex polygon `subject` inside convex polygon `clip` (Sutherland-Hodgman)
+fn clip_convex(subject: &[Pos2], clip: &[Pos2]) -> Vec<Pos2> {
+  let area: f32 = clip.iter().zip(clip.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum();
+  let sign = area.signum();
+  let mut out = subject.to_vec();
+  for (k, &a) in clip.iter().enumerate() {
+    let b = clip[(k + 1) % clip.len()];
+    let side = |p: Pos2| {
+      let (e, v) = (b - a, p - a);
+      sign * (e.x * v.y - e.y * v.x)
+    };
+    let input = std::mem::take(&mut out);
+    for (m, &p) in input.iter().enumerate() {
+      let q = input[(m + 1) % input.len()];
+      let (sp, sq) = (side(p), side(q));
+      if sp >= 0.0 {
+        out.push(p);
+      }
+      if (sp >= 0.0) != (sq >= 0.0) {
+        out.push(p + (q - p) * (sp / (sp - sq)));
+      }
+    }
+    if out.is_empty() {
+      break;
+    }
+  }
+  out
+}
+
 /// What a wide button shows left of its text.
 enum Lead {
   Swatch(Color32),
+  SplitCircle(Color32),
   Icon(Icon),
 }
 
@@ -650,6 +718,11 @@ fn wide_button(ui: &mut egui::Ui, lead: Lead, (text, label): (&str, &str), hint:
         ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
       }
       // Muted, like the text, so a panel full of them stays calm
+      Lead::SplitCircle(color) => {
+        let r = if text.is_empty() { (rect.height() * 0.34).max(7.5) } else { 7.5 };
+        ui.painter().circle_filled(lead_center + Vec2::new(0.0, c().ENGRAVE_DY), r, c().ENGRAVE_LIGHT);
+        paint_split_circle(ui.painter(), lead_center, r, color);
+      }
       Lead::Icon(icon) => paint_icon_embossed(ui.painter(), icon, lead_center, c().TEXT_WEAK, selected, enabled),
     }
     if let Some(hint) = hint {
@@ -793,4 +866,28 @@ pub enum Edge {
   Top,
   Bottom,
   Right,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn area(poly: &[Pos2]) -> f32 {
+    poly.iter().zip(poly.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f32>().abs() / 2.0
+  }
+
+  #[test]
+  fn clipping_a_square_to_a_triangle() {
+    let square = [Pos2::new(0.0, 0.0), Pos2::new(2.0, 0.0), Pos2::new(2.0, 2.0), Pos2::new(0.0, 2.0)];
+    // Half the square, either way round
+    let tri = [Pos2::new(0.0, 0.0), Pos2::new(2.0, 0.0), Pos2::new(0.0, 2.0)];
+    assert!((area(&clip_convex(&square, &tri)) - 2.0).abs() < 1e-4);
+    let rev: Vec<Pos2> = tri.iter().rev().copied().collect();
+    assert!((area(&clip_convex(&square, &rev)) - 2.0).abs() < 1e-4);
+    // Inside: unchanged; outside: nothing
+    let big = [Pos2::new(-5.0, -5.0), Pos2::new(5.0, -5.0), Pos2::new(5.0, 5.0), Pos2::new(-5.0, 5.0)];
+    assert!((area(&clip_convex(&square, &big)) - 4.0).abs() < 1e-4);
+    let away = [Pos2::new(10.0, 10.0), Pos2::new(11.0, 10.0), Pos2::new(10.0, 11.0)];
+    assert!(clip_convex(&square, &away).len() < 3);
+  }
 }

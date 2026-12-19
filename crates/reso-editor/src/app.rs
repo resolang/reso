@@ -1535,7 +1535,7 @@ impl EditorApp {
   /// The "other" palette button: any color off the palette (decoration). Click to pick it and edit it.
   fn pick_other(&mut self, ui: &mut egui::Ui, width: f32) {
     let custom = self.custom;
-    let r = self.pick(ui, custom, &tr("palette-other"), None, width);
+    let r = self.pick_with(ui, custom, &tr("palette-other"), None, width, true);
     egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
       let mut c = color32(self.custom);
       if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::OnlyBlend) {
@@ -1582,9 +1582,17 @@ impl EditorApp {
   /// One palette button: left click sets the primary color, right click the secondary.
   /// A palette button. In the thin side panel, only its swatch shows.
   fn pick(&mut self, ui: &mut egui::Ui, px: Px, text: &str, hint: Option<String>, width: f32) -> egui::Response {
+    self.pick_with(ui, px, text, hint, width, false)
+  }
+
+  /// A palette button; `split` for the color of your choice (a split circle)
+  fn pick_with(&mut self, ui: &mut egui::Ui, px: Px, text: &str, hint: Option<String>, width: f32, split: bool) -> egui::Response {
     let selected = self.primary == px;
     let key = hint.as_deref().map(|k| format!("  ({k})")).unwrap_or_default();
-    let r = if self.side_collapsed {
+    let r = if split {
+      let shown = if self.side_collapsed { "" } else { text };
+      theme::split_swatch_button(ui, color32(px), shown, &px_name(px), width, selected)
+    } else if self.side_collapsed {
       theme::swatch_only(ui, color32(px), &px_name(px), width, selected)
     } else {
       theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected)
@@ -3172,6 +3180,8 @@ mod tests {
     let path = std::env::var("RESO_SCREENSHOT").expect("set RESO_SCREENSHOT");
     let mut app = EditorApp::with_storage(None);
     app.tool = Tool::Cursor;
+    // A see-through color of your choice shows the split swatch
+    app.custom = Rgba([0x8a, 0x6f, 0xb0, 0x60]);
     let mut harness = egui_kittest::Harness::builder()
       .with_size(Vec2::new(1280.0, 800.0))
       .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), app);
@@ -3224,6 +3234,7 @@ mod tests {
     // Touch sizing (as on an iPad), at 2x
     let mut app = EditorApp::with_storage(None);
     app.tool = Tool::Fill;
+    app.custom = Rgba([0x8a, 0x6f, 0xb0, 0x60]);
     let mut touch = egui_kittest::Harness::builder()
       .with_size(Vec2::new(1024.0, 768.0))
       .with_pixels_per_point(2.0)

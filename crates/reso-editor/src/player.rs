@@ -236,35 +236,46 @@ impl Player {
     }
   }
 
+  /// The controls as a slim hardware strip: the run keys (with a status light
+  /// on Play), then on the right the step count and the speed, as LCDs.
   fn controls(&mut self, ui: &mut egui::Ui) {
     let ready = matches!(self.status, Status::Ready);
     ui.horizontal(|ui| {
       let (label, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
-      if theme::button(ui, icon, &label, self.running, ready).on_hover_text("Space").clicked() {
+      let other = if self.running { tr("run-play") } else { tr("run-pause") };
+      let (step, reset) = (tr("run-step"), tr("run-reset"));
+      let key = |icon, text, alt, enabled, led| theme::TransportKey { icon, text, alt, enabled, led };
+      let keys = [
+        key(icon, &label, &other, ready, Some(self.running)),
+        key(Icon::Step, &step, "", ready, None),
+        key(Icon::Reset, &reset, "", ready && self.steps > 0, None),
+      ];
+      let [play_r, step_r, reset_r]: [egui::Response; 3] = theme::transport(ui, &keys).try_into().unwrap();
+      if play_r.on_hover_text("Space").clicked() {
         self.running = !self.running;
       }
-      if theme::button(ui, Icon::Step, &tr("run-step"), false, ready).clicked() {
+      if step_r.clicked() {
         self.running = false;
         self.step(1);
       }
-      if theme::button(ui, Icon::Reset, &tr("run-reset"), false, ready && self.steps > 0).clicked() {
+      if reset_r.clicked() {
         self.reset();
       }
       ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
-        let text = tr!("run-step-count", steps = self.steps);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(72.0, 24.0), Sense::hover());
-        theme::engraved(ui.painter(), rect.right_center(), egui::Align2::RIGHT_CENTER, &text, font, theme::c().TEXT_WEAK);
-        if ui.available_width() > 150.0 {
-          ui.spacing_mut().slider_width = (ui.available_width() - 120.0).clamp(40.0, 140.0);
-          let slider = ui.add(egui::Slider::new(&mut self.speed, sim::SPEED_SLIDER)
-            .logarithmic(true)
-            .clamping(egui::SliderClamping::Never)
-            .max_decimals(2)
-            .suffix(tr("unit-per-s")));
-          self.speed = sim::clamp_speed(self.speed);
-          let label = ui.label(tr("run-speed"));
-          slider.on_hover_text(tr("run-speed-hint")).labelled_by(label.id);
+        theme::lcd_label(ui, &tr!("run-step-count", steps = self.steps), 72.0);
+        if ui.available_width() > 120.0 {
+          let hint = tr("run-speed-hint");
+          theme::lcd(ui, |ui| {
+            // As wide as the widest value it can show, so it never changes size
+            let suffix = tr("unit-per-s");
+            let font = ui.style().override_font_id.clone().unwrap_or_else(|| egui::TextStyle::Button.resolve(ui.style()));
+            let widest = ui.painter().layout_no_wrap(format!("8888.88{suffix}"), font, Color32::WHITE).size().x;
+            let w = widest + 2.0 * ui.spacing().button_padding.x + 2.0;
+            ui.add(egui::DragValue::new(&mut self.speed).range(sim::SPEED_TYPED).speed(0.2).max_decimals(2).suffix(suffix).min_size(Vec2::new(w, 22.0)))
+              .on_hover_text(&hint)
+          });
+          let width = (ui.available_width() - 8.0).clamp(40.0, 120.0);
+          theme::knurled_slider(ui, &mut self.speed, sim::SPEED_SLIDER, width, &tr("run-speed")).on_hover_text(&hint);
         }
       });
     });
@@ -309,8 +320,14 @@ impl Player {
     }
     let rect = Rect::from_center_size(area.center(), Vec2::new(w, h) * zoom);
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    if margin > 0.0 {
+      // The board as a screen set into the device
+      theme::bezel(&painter, rect, margin - 4.0);
+    }
     painter.image(self.texture.as_ref().unwrap().id(), rect, uv, Color32::WHITE);
-    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+    if margin == 0.0 {
+      painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
+    }
   }
 }
 

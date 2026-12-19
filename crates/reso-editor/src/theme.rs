@@ -757,6 +757,44 @@ fn paint_checkerboard(painter: &egui::Painter, body: Rect, radius: f32) {
   }
 }
 
+/// Frame a board like a screen set into a device: a dark rounded bezel
+/// `width` wide around `board`, with a drop shadow, a faint sheen across its
+/// top, a light lip along its bottom outside, and a shadow along the board's
+/// inside edge. Nothing is painted over the board itself. Call before
+/// painting the board.
+pub fn bezel(painter: &egui::Painter, board: Rect, width: f32) {
+  let outer = board.expand(width);
+  let radius = (width + 2.0).min(8.0);
+  painter.rect_filled(outer.translate(Vec2::new(0.0, 2.0)).expand(1.0), radius + 1.0, Color32::from_black_alpha(70));
+  painter.add(vgradient(outer, radius, (Color32::from_rgb(0x34, 0x3a, 0x42), Color32::from_rgb(0x15, 0x18, 0x1c))));
+  // The sheen: lighter at the top of the bezel, fading out before the board
+  let band = Rect::from_min_max(outer.min, Pos2::new(outer.max.x, board.min.y));
+  painter.add(vgradient(band, radius, (Color32::from_white_alpha(26), Color32::from_white_alpha(4))));
+  painter.rect_stroke(outer, radius, Stroke::new(1.0, Color32::from_black_alpha(160)), egui::StrokeKind::Inside);
+  painter.line_segment(
+    [outer.left_top() + Vec2::new(radius, 1.5), outer.right_top() + Vec2::new(-radius, 1.5)],
+    Stroke::new(1.0, Color32::from_white_alpha(40)),
+  );
+  // Where the board meets the bezel: a dark recess line, just outside the board
+  painter.rect_stroke(board.expand(1.0), 1.0, Stroke::new(1.0, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
+}
+
+/// A small LCD readout showing `text` (not editable), at least `min_width` wide.
+pub fn lcd_label(ui: &mut egui::Ui, text: &str, min_width: f32) -> Response {
+  let font = FontId::new(13.5, FontFamily::Name(BOLD.into()));
+  let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), c().LCD_TEXT);
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new((galley.size().x + 16.0).max(min_width), 22.0), Sense::hover());
+  if ui.is_rect_visible(rect) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, 4.0, c().LCD);
+    let band = Rect::from_min_max(rect.min + Vec2::new(1.0, 1.0), Pos2::new(rect.max.x - 1.0, rect.min.y + 5.0));
+    painter.add(vgradient(band, 3.0, (Color32::from_black_alpha(60), Color32::from_black_alpha(0))));
+    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, c().BORDER), egui::StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, font, c().LCD_TEXT);
+  }
+  resp
+}
+
 /// One key of `transport`.
 pub struct TransportKey<'a> {
   pub icon: Icon,

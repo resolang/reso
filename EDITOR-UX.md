@@ -206,7 +206,7 @@ The help window is a light floating card; the 00s idiom is the **sheet** (slides
 
 The dark theme is now the light one with values flipped. Make it its own material: graphite panels with a cooler top light, keys in smoked glass (darker gradient, stronger gloss line, crisper 1px top highlight), the canvas bezel nearly black. The glow (A2) does the most work here.
 
-### A14. Player embed
+### A14. Player embed (done 2026-12-19)
 
 The player bar is the same toolbar, smaller. Give the embed its own frame: the board in the glass bezel (A1) and the bar as a slim hardware strip (A3 keys, A4 counter) so an embedded circuit looks like a little device on someone's page.
 

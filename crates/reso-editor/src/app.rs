@@ -1247,9 +1247,6 @@ impl EditorApp {
       });
       return;
     }
-    // Undo, redo, and the button that collapses the panel
-    let collapse_w = 30.0;
-    let w = (ui.available_width() - collapse_w - 2.0 * ui.spacing().item_spacing.x) / 2.0;
     ui.horizontal(|ui| {
       if theme::button_wide(ui, Icon::Undo, &tr("edit-undo"), None, w, false, self.history.can_undo())
         .on_hover_text(tr!("edit-undo-hint", key = shortcut(&ctx, "Z")))
@@ -1262,12 +1259,6 @@ impl EditorApp {
         .clicked()
       {
         self.redo();
-      }
-      if theme::icon_button(ui, Icon::Collapse, &tr("panel-collapse"), collapse_w, false, true)
-        .on_hover_text(tr("panel-collapse-hint"))
-        .clicked()
-      {
-        self.side_collapsed = true;
       }
     });
   }
@@ -1343,7 +1334,6 @@ impl EditorApp {
         std::mem::swap(&mut self.primary, &mut self.secondary);
       }
     });
-    ui.small(px_name(self.primary));
     self.palette(ui);
 
     ui.separator();
@@ -1394,10 +1384,6 @@ impl EditorApp {
     let gap = ui.spacing().item_spacing.x;
     let half = (w - gap) / 2.0;
     ui.spacing_mut().item_spacing.y = 6.0;
-    if theme::icon_button(ui, Icon::Expand, &tr("panel-expand"), w, false, true).on_hover_text(tr("panel-expand-hint")).clicked() {
-      self.side_collapsed = false;
-    }
-    ui.separator();
     egui::Grid::new("tools-thin").num_columns(2).min_col_width(0.0).spacing([gap, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
         let r = theme::icon_button(ui, self.tool_icon(tool), &tool.label(), half, self.tool == tool, true)
@@ -2296,7 +2282,18 @@ impl EditorApp {
       egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
       bg.finish(full, theme::c().PANEL, Some(Edge::Right));
     });
-    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
+    let canvas = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui)).response.rect;
+    // A tab on the side panel's edge, over the canvas's top left, that collapses or expands the panel
+    egui::Area::new(egui::Id::unique("side-tab")).fixed_pos(canvas.left_top() + Vec2::new(0.0, 10.0)).show(&ctx, |ui| {
+      let (icon, label, hint) = if self.side_collapsed {
+        (Icon::Expand, "panel-expand", "panel-expand-hint")
+      } else {
+        (Icon::Collapse, "panel-collapse", "panel-collapse-hint")
+      };
+      if theme::side_tab(ui, icon, &tr(label)).on_hover_text(tr(hint)).clicked() {
+        self.side_collapsed = !self.side_collapsed;
+      }
+    });
     self.dialogs(&ctx);
 
     // Live compile: after edits, recompile before simulating further

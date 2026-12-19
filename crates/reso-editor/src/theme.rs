@@ -546,6 +546,34 @@ pub fn icon_toggle(ui: &mut egui::Ui, icon: Icon, label: &str, width: f32) -> Re
   resp
 }
 
+/// A small tab sticking out of the side panel's right edge (over the canvas),
+/// in the panel's color, with an icon: muted, brighter on hover.
+pub fn side_tab(ui: &mut egui::Ui, icon: Icon, label: &str) -> Response {
+  let size = if touch(ui.ctx()) { Vec2::new(24.0, 52.0) } else { Vec2::new(18.0, 40.0) };
+  let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+  if ui.is_rect_visible(rect) {
+    let p = ui.painter();
+    let radius = egui::CornerRadius { nw: 0, sw: 0, ne: 6, se: 6 };
+    p.rect_filled(rect.translate(Vec2::new(1.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW));
+    p.rect_filled(rect, radius, if resp.hovered() { c().PANEL.1 } else { c().PANEL.0 });
+    p.rect_stroke(rect, radius, Stroke::new(1.0, c().RULE), egui::StrokeKind::Inside);
+    // Cover the stroke's left side, so the tab joins the panel
+    p.line_segment([rect.left_top() + Vec2::new(0.5, 1.0), rect.left_bottom() + Vec2::new(0.5, -1.0)], Stroke::new(1.0, c().PANEL.0));
+    let color = if resp.hovered() { c().TEXT } else { c().TEXT_WEAK };
+    let nudge = Vec2::new(0.0, if resp.is_pointer_button_down_on() { 1.0 } else { 0.0 });
+    // The chevrons are drawn for a wider button: scale them down a little
+    let center = rect.center() + nudge;
+    let shapes = icon_shapes(icon, center, color);
+    for mut s in shapes {
+      s.scale(0.8);
+      s.translate(center.to_vec2() * 0.2);
+      p.add(s);
+    }
+  }
+  resp
+}
+
 /// A button with only a color swatch (the collapsed palette).
 /// The whole button is the color (for the thin side panel's palette).
 pub fn swatch_only(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool) -> Response {

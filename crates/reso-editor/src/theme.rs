@@ -49,6 +49,9 @@ pub struct Palette {
   /// Alpha of the glossy highlight on buttons, and of their drop shadow
   pub GLOSS: u8,
   pub SHADOW: u8,
+  /// A crisp 1px highlight along the top inside edge of raised keys (the dark
+  /// theme's smoked glass catching the light; clear in the light theme)
+  pub RIM: Color32,
   pub FIELD_BG: Color32,
   pub FAINT_BG: Color32,
   pub WIDGET_BG: Color32,
@@ -104,6 +107,7 @@ pub const LIGHT: Palette = Palette {
   ENGRAVE_DARK: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x60),
   GLOSS: 150,
   SHADOW: 22,
+  RIM: Color32::TRANSPARENT,
   FIELD_BG: Color32::WHITE,
   FAINT_BG: rgb(0xee, 0xf2, 0xf6),
   WIDGET_BG: rgb(0xd6, 0xdd, 0xe5),
@@ -125,18 +129,20 @@ pub const LIGHT: Palette = Palette {
 };
 
 pub const DARK: Palette = Palette {
-  PANEL: (rgb(0x3a, 0x41, 0x4b), rgb(0x2b, 0x31, 0x39)),
-  BAR: (rgb(0x4a, 0x52, 0x5d), rgb(0x2e, 0x34, 0x3c)),
-  STATUS: (rgb(0x33, 0x39, 0x42), rgb(0x27, 0x2c, 0x33)),
-  CANVAS: (rgb(0x24, 0x29, 0x30), rgb(0x10, 0x13, 0x17)),
-  BUTTON: (rgb(0x5c, 0x66, 0x72), rgb(0x3f, 0x46, 0x50)),
-  BUTTON_HOVER: (rgb(0x66, 0x72, 0x80), rgb(0x3c, 0x53, 0x6c)),
-  BUTTON_DOWN: (rgb(0x33, 0x39, 0x41), rgb(0x48, 0x50, 0x5a)),
+  // Graphite, lit coolly from above
+  PANEL: (rgb(0x33, 0x39, 0x43), rgb(0x22, 0x27, 0x2e)),
+  BAR: (rgb(0x3d, 0x44, 0x4f), rgb(0x24, 0x29, 0x30)),
+  STATUS: (rgb(0x2b, 0x30, 0x38), rgb(0x1e, 0x22, 0x28)),
+  CANVAS: (rgb(0x16, 0x19, 0x1e), rgb(0x07, 0x08, 0x0a)),
+  // Keys of smoked glass: darker, with a crisp rim of light on top
+  BUTTON: (rgb(0x4e, 0x57, 0x63), rgb(0x2a, 0x2f, 0x36)),
+  BUTTON_HOVER: (rgb(0x58, 0x64, 0x72), rgb(0x2a, 0x3b, 0x50)),
+  BUTTON_DOWN: (rgb(0x1e, 0x22, 0x27), rgb(0x30, 0x35, 0x3c)),
   ACCENT: (rgb(0x5a, 0xa4, 0xef), rgb(0x1f, 0x62, 0xb0)),
   ACCENT_HOVER: (rgb(0x6c, 0xb2, 0xf5), rgb(0x27, 0x6f, 0xc0)),
-  BORDER: rgb(0x1c, 0x21, 0x27),
+  BORDER: rgb(0x0e, 0x11, 0x15),
   ACCENT_BORDER: rgb(0x10, 0x3c, 0x70),
-  RULE: rgb(0x1e, 0x23, 0x29),
+  RULE: rgb(0x14, 0x17, 0x1b),
   RULE_LIGHT: Color32::from_rgba_premultiplied(0x16, 0x16, 0x16, 0x16),
   TEXT: rgb(0xe4, 0xe9, 0xef),
   TEXT_WEAK: rgb(0xa4, 0xae, 0xba),
@@ -147,11 +153,12 @@ pub const DARK: Palette = Palette {
   ENGRAVE_LIGHT: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x90),
   ENGRAVE_DY: -1.0,
   ENGRAVE_DARK: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x70),
-  GLOSS: 40,
-  SHADOW: 60,
-  FIELD_BG: rgb(0x1c, 0x20, 0x26),
-  FAINT_BG: rgb(0x33, 0x39, 0x41),
-  WIDGET_BG: rgb(0x4a, 0x52, 0x5d),
+  GLOSS: 30,
+  SHADOW: 70,
+  RIM: Color32::from_rgba_premultiplied(0x3c, 0x3c, 0x3c, 0x3c),
+  FIELD_BG: rgb(0x15, 0x18, 0x1d),
+  FAINT_BG: rgb(0x2a, 0x2f, 0x36),
+  WIDGET_BG: rgb(0x3a, 0x41, 0x4b),
   INSET: Color32::from_rgba_premultiplied(0x0b, 0x0b, 0x0b, 0x0b),
   INSET_SHADOW: 70,
   INSET_LIGHT: Color32::from_rgba_premultiplied(0x10, 0x10, 0x10, 0x10),
@@ -862,6 +869,7 @@ pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
     } else {
       let gloss = Rect::from_min_max(pill.min + Vec2::splat(1.5), Pos2::new(pill.max.x - 1.5, pill.center().y - 2.0));
       p.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(if hovered { 60 } else { 45 }), Color32::from_white_alpha(0))));
+      paint_rim(&p, pill, radius);
     }
     if i > 0 {
       // A divider: a dark groove with a light edge after it
@@ -1320,6 +1328,15 @@ pub fn tool_button(ui: &mut egui::Ui, icon: Icon, text: &str, label: &str, hint:
 }
 
 /// A tiny raised keycap with a letter on it (the shortcut on a tool button).
+/// The `RIM` highlight along the top inside edge of a raised key.
+fn paint_rim(painter: &egui::Painter, rect: Rect, radius: f32) {
+  if c().RIM.a() == 0 {
+    return;
+  }
+  let y = rect.top() + 1.5;
+  painter.line_segment([Pos2::new(rect.left() + radius, y), Pos2::new(rect.right() - radius, y)], Stroke::new(1.0, c().RIM));
+}
+
 fn paint_mini_keycap(painter: &egui::Painter, cap: Rect, key: &str) {
   let radius = 3.0;
   painter.rect_filled(cap.translate(Vec2::new(0.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW + 10));
@@ -1377,6 +1394,9 @@ fn paint_button(
   let gloss = Rect::from_min_max(rect.min + Vec2::splat(1.5), Pos2::new(rect.max.x - 1.5, rect.center().y));
   painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(if selected { 90 } else { c().GLOSS }), Color32::from_white_alpha(0))));
   painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+  if !down {
+    paint_rim(painter, rect, radius);
+  }
 
   let pos = text_rect.center() + if down { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
   if selected {

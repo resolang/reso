@@ -202,7 +202,7 @@ The help window is a light floating card; the 00s idiom is the **sheet** (slides
 - Toggle switches ("Live compile", "Watch") as a real **slide switch** with a recessed track and a glossy knob, or keep the lit toggle button: but one idiom, used for every on/off.
 - Animations: 80–150 ms ease-out, none on canvas pixels.
 
-### A13. Dark theme as "studio" not "inverted"
+### A13. Dark theme as "studio" not "inverted" (done 2026-12-19)
 
 The dark theme is now the light one with values flipped. Make it its own material: graphite panels with a cooler top light, keys in smoked glass (darker gradient, stronger gloss line, crisper 1px top highlight), the canvas bezel nearly black. The glow (A2) does the most work here.
 

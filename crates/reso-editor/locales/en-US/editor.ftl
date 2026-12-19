@@ -161,9 +161,10 @@ run-live-hint = Recompile after every edit. When off, edits wait for Compile onc
 # An icon button (a "1" in a circular arrow) beside Live compile; this is its tooltip.
 run-compile = Compile once
 run-compile-hint = Recompile the circuit from the image
-# Above the step count while running or paused, e.g. "12 steps/s".
-run-rate = { $rate } steps/s
-run-paused = paused
+# Last line of the speed field's tooltip: the rate the simulation really
+# runs at (it can fall short of the set speed on big boards), e.g. "Running at 12 steps/s".
+run-measured = Running at { $rate } steps/s
+run-measured-paused = Paused
 # The number of simulation steps run so far, e.g. "step 12".
 run-step-count = step { $steps }
 

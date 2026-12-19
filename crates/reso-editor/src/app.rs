@@ -1215,6 +1215,14 @@ impl EditorApp {
       ui.label(&label);
       theme::knurled_slider(ui, &mut self.speed, sim::SPEED_SLIDER, 110.0, &label)
         .on_hover_text(tr("run-speed-hint"));
+      // The field's tooltip also gives the measured rate, which can fall
+      // short of the set speed on big boards
+      let measured = match self.measured_rate() {
+        Some(r) if r >= 10.0 => tr!("run-measured", rate = format!("{r:.0}")),
+        Some(r) => tr!("run-measured", rate = format!("{r:.1}")),
+        None => tr("run-measured-paused"),
+      };
+      let speed_hint = format!("{}\n{measured}", tr("run-speed-hint"));
       theme::lcd(ui, |ui| {
         let suffix = format!(" {}", tr("unit-steps-per-s"));
         // As wide as the widest value it can show, so it never changes size
@@ -1222,7 +1230,7 @@ impl EditorApp {
         let widest = ui.painter().layout_no_wrap(format!("8888.88{suffix}"), font, Color32::WHITE).size().x;
         let w = widest + 2.0 * ui.spacing().button_padding.x + 2.0;
         ui.add(egui::DragValue::new(&mut self.speed).range(sim::SPEED_TYPED).speed(0.2).max_decimals(2).suffix(suffix).min_size(Vec2::new(w, 22.0)))
-          .on_hover_text(tr("run-speed-hint"))
+          .on_hover_text(speed_hint)
       });
       ui.separator();
       // Live compile: a toggle (accent while on); beside it, compile once
@@ -1241,18 +1249,6 @@ impl EditorApp {
         self.compile();
       }
       ui.separator();
-      // The run state: a light (lit while running) and a word (the measured
-      // rate, which can fall short of the set speed on big boards, or
-      // "paused"), then the step count in an LCD
-      let rate = match self.measured_rate() {
-        Some(r) if r >= 10.0 => tr!("run-rate", rate = format!("{r:.0}")),
-        Some(r) => tr!("run-rate", rate = format!("{r:.1}")),
-        None => tr("run-paused"),
-      };
-      theme::led(ui, theme::LED_GREEN, if self.running { 1.0 } else { 0.0 });
-      let small = egui::FontId::new(12.0, egui::FontFamily::Name(theme::BOLD.into()));
-      let (rect, _) = ui.allocate_exact_size(Vec2::new(78.0, 22.0), Sense::hover());
-      theme::engraved(ui.painter(), rect.left_center(), egui::Align2::LEFT_CENTER, &rate, small, theme::c().TEXT_WEAK);
       theme::lcd_label(ui, &tr!("run-step-count", steps = self.steps), 96.0);
     });
   }

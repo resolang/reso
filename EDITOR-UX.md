@@ -178,7 +178,7 @@ The two squares + "Swap" button read as two loose boxes. Use the paint-program c
 
 The side panel is one gradient with a few rules. Give it **grouped wells**: tools, colors, and the inspector each in a soft inset well (`theme::inset`, 6px radius) with an engraved small-caps label on the well's top edge (like the help window's "TOOLS" / "COLORS"). Optional very subtle brushed texture on the panel background (generated noise, α ≤ 4, never under text wells). Panel edge gets a 1px highlight + 1px shadow so it reads as a separate slab over the desk.
 
-### A8. Tool buttons as a tool palette (small)
+### A8. Tool buttons as a tool palette (small; done 2026-12-19)
 
 The 2×5 tool grid is fine but text-heavy, and the key hints (V, M, B…) read as stray letters. Keep them, but make them engraved keycap glyphs (the `keycap` style from help, at small size) so they read as keys, not stray letters. Selected tool = pressed-in key with an inner shadow, the icon turning accent; consistent with A5.
 

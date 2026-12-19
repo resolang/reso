@@ -1303,7 +1303,8 @@ impl EditorApp {
       let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
       egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
         for (i, tool) in Tool::ALL.into_iter().enumerate() {
-          let r = theme::button_wide(ui, self.tool_icon(tool), &tool.label(), tool.key().map(key_name), col_w, self.tool == tool, true)
+          let (label, key) = (tool.label(), tool.key().map(key_name));
+          let r = theme::tool_button(ui, self.tool_icon(tool), &label, &label, key, col_w, self.tool == tool)
             .on_hover_text(match tool.key() {
               Some(k) => format!("{}  ({})", tool.help(), key_name(k)),
               None => tool.help(),
@@ -1431,7 +1432,7 @@ impl EditorApp {
     ui.spacing_mut().item_spacing.y = 6.0;
     egui::Grid::new("tools-thin").num_columns(2).min_col_width(0.0).spacing([gap, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::icon_button(ui, self.tool_icon(tool), &tool.label(), half, self.tool == tool, true)
+        let r = theme::tool_button(ui, self.tool_icon(tool), "", &tool.label(), None, half, self.tool == tool)
           .on_hover_text(format!("{}\n{}", tool.tooltip(), tool.help()).trim_end());
         if r.clicked() {
           self.pick_tool(ui, tool);

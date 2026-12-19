@@ -1239,6 +1239,61 @@ fn wide_button(ui: &mut egui::Ui, lead: Lead, (text, label): (&str, &str), hint:
   resp
 }
 
+/// A tool in the tool palette: a key with its icon, its name (if any) and its
+/// keyboard shortcut drawn as a tiny keycap. The current tool stays pressed
+/// in (lower, no gloss, a shadow inside its top edge) with its icon and edge
+/// in the accent color, instead of turning blue.
+pub fn tool_button(ui: &mut egui::Ui, icon: Icon, text: &str, label: &str, hint: Option<&str>, width: f32, selected: bool) -> Response {
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::click());
+  resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+  if !ui.is_rect_visible(rect) {
+    return resp;
+  }
+  let painter = ui.painter();
+  let radius = 6.0;
+  let pressed = selected || resp.is_pointer_button_down_on();
+  let nudge = Vec2::new(0.0, if pressed { 1.0 } else { 0.0 });
+  let hovered = resp.hovered();
+  if selected {
+    let body = rect.translate(nudge);
+    painter.add(vgradient(body, radius, c().BUTTON_DOWN));
+    let band = Rect::from_min_max(body.min, Pos2::new(body.max.x, body.min.y + 7.0));
+    painter.add(vgradient(band, radius, (Color32::from_black_alpha(c().INSET_SHADOW + 20), Color32::from_black_alpha(0))));
+    painter.rect_stroke(body, radius, Stroke::new(1.5, c().ACCENT.1), egui::StrokeKind::Inside);
+  } else {
+    paint_button(painter, rect, rect, "", FontId::default(), false, true, hovered, pressed);
+  }
+  let font = FontId::new(14.0, FontFamily::Name(BOLD.into()));
+  let lead = if text.is_empty() { rect.center() } else { rect.left_center() + Vec2::new(15.0, 0.0) } + nudge;
+  let icon_color = if selected { c().ICON } else { c().TEXT_WEAK };
+  paint_icon(painter, icon, lead + Vec2::new(0.0, c().ENGRAVE_DY), c().ENGRAVE_LIGHT);
+  paint_icon(painter, icon, lead, icon_color);
+  let cap_w = hint.map(|h| painter.layout_no_wrap(h.to_owned(), FontId::new(9.5, FontFamily::Name(BOLD.into())), c().TEXT).size().x.max(7.0) + 6.0);
+  if !text.is_empty() {
+    let right = cap_w.map_or(4.0, |w| w + 8.0);
+    let text_rect = Rect::from_min_max(rect.min + Vec2::new(26.0, 0.0), rect.max - Vec2::new(right, 0.0));
+    engraved(painter, text_rect.center() + nudge, Align2::CENTER_CENTER, text, font, c().TEXT);
+  }
+  if let (Some(hint), Some(w)) = (hint, cap_w) {
+    let cap = Rect::from_center_size(Pos2::new(rect.right() - 6.0 - w / 2.0, rect.center().y), Vec2::new(w, 13.0)).translate(nudge);
+    paint_mini_keycap(painter, cap, hint);
+  }
+  resp
+}
+
+/// A tiny raised keycap with a letter on it (the shortcut on a tool button).
+fn paint_mini_keycap(painter: &egui::Painter, cap: Rect, key: &str) {
+  let radius = 3.0;
+  painter.rect_filled(cap.translate(Vec2::new(0.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW + 10));
+  // A gentle gradient: a bright top edge reads as a bar over the letter at this size
+  let (top, bottom) = c().BUTTON;
+  painter.add(vgradient(cap, radius, (lerp(top, bottom, 0.5), bottom)));
+  painter.rect_stroke(cap, radius, Stroke::new(1.0, lerp(c().BORDER, top, 0.3)), egui::StrokeKind::Inside);
+  let font = FontId::new(9.5, FontFamily::Name(BOLD.into()));
+  // Not engraved: at this size the 1px shadow merges into the letter (a bar over a V)
+  painter.text(cap.center() + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, key, font, c().TEXT_WEAK);
+}
+
 /// Small engraved text in a fixed-size cell (row labels in grids).
 pub fn cell_label(ui: &mut egui::Ui, text: &str, width: f32) {
   let (rect, _) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::hover());

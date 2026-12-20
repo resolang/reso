@@ -8,6 +8,11 @@
 - Editor: zoomed in (4× and up), see-through pixels on the board show gray checks, so they no longer look like Empty (black).
 - Editor: selections show marching ants (white dashes moving along a black line). They stand still when the system asks for reduced motion.
 - Editor: a paste being placed floats over the board, with a soft shadow under it.
+- Editor: recent colors. Colors off the palette (decoration) that you draw with or pick up show as small swatches under the palette, newest first (up to 6, kept with the settings). Click for the primary color, right-click for the secondary.
+- Editor: earlier status messages. Click the message in the status bar to see the ten before it.
+- Editor: the brush outline under the pointer is drawn in the color it will draw, over a dark line (white for the Eraser and Pick).
+- Editor: a file dragged over the window lights up the board's frame, where it will open.
+- Editor and player: Play stays pressed in while the circuit runs.
 
 ## 0.1.1 (2026-12-20)
 

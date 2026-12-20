@@ -279,6 +279,9 @@ palette-empty = Empty
 # Any color that is not on the palette (decoration, ignored by the circuit).
 # Shown in the tooltip of the palette's circle, before the color's name.
 palette-other = other
+# Label before a row of small swatches under the palette: colors off the
+# palette (decoration) drawn with or picked up lately. Short.
+palette-recent = Recent
 
 # The wire colors. In the side panel they are shown capitalized.
 color-orange = orange
@@ -372,6 +375,10 @@ msg-inverted = Selected { $pixels ->
        *[other] { $pixels } pixels
     }
 msg-invert-too-big = This board is too large to invert the selection.
+# Hover text on the status bar's message, and the heading of the list a
+# click on it opens: the messages shown before it, newest first.
+status-history-hint = Click for earlier messages
+status-history = Earlier messages
 # Status bar after Board > Swap wire colors; $a and $b are wire colors.
 msg-swapped-wires = Swapped { $a } and { $b } wires
 msg-no-wires-to-swap = No { $a } or { $b } wires to swap

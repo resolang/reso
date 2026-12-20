@@ -17,6 +17,8 @@ Press **Help** in the editor for every tool and shortcut. Your work autosaves lo
 
 What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circuit elements. Any other color is decoration: it takes no part in the circuit, and it is kept when you edit, run and save, much like comments in source code. Transparent pixels are empty.
 
+Decoration colors you draw with or pick up are kept under the palette as **Recent** swatches, so you can go back to them. <!-- Claude-written -->
+
 ## Tools
 
 | Key | Tool | |
@@ -104,6 +106,8 @@ The theme, in the View menu, follows your system's light or dark setting by defa
 Below those, pick a look: **Aqua** (glossy, with blue highlights), **Chrome** (white metal highlights), or **OLED** (black, with red lines and text, in light and dark mode alike). <!-- Claude-written -->
 
 The rest of the View menu turns parts of the window on and off: the minimap, the pixel grid, wrap-around, node symbols, bold ASCII on the palette, the thin side panel, and (under **Status bar**) each part of the status bar. <!-- Claude-written -->
+
+Click the message at the right of the status bar to see the messages before it. <!-- Claude-written -->
 
 ## The player
 

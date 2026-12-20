@@ -210,6 +210,10 @@ pub struct EditorApp {
   secondary: Px,
   /// The "other" (off-palette, decoration) color in the palette
   custom: Px,
+  /// Off-palette colors drawn with or picked up lately, newest first (at most RECENT_COLORS)
+  recent_colors: Vec<Px>,
+  /// Earlier status messages, newest last (at most MESSAGE_LOG)
+  message_log: Vec<String>,
   /// Shape draws filled shapes
   rect_filled: bool,
   /// Shape draws ellipses (else rectangles)
@@ -443,6 +447,8 @@ impl EditorApp {
       primary: doc::px_of(Resel::WireOrangeOff),
       secondary: EMPTY,
       custom: Rgba([0x8a, 0x6f, 0xb0, 0xff]),
+      recent_colors: Vec::new(),
+      message_log: Vec::new(),
       rect_filled: false,
       fill_region: false,
       flip_vertical: false,
@@ -585,6 +591,9 @@ impl EditorApp {
         Some(("taps", v)) => self.finger_taps = v == "1",
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
         Some(("look", v)) => self.look = theme::Look::parse(v),
+        Some(("colors", v)) => {
+          self.recent_colors = v.split(',').filter_map(parse_hex_rgba).take(RECENT_COLORS).collect();
+        }
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         Some(("round", v)) => self.brush_round = v == "1",
         Some(("glyphs", v)) => self.show_glyphs = v == "1",
@@ -598,7 +607,7 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};look={};brush={};round={};side={};taps={};glyphs={};ascii={};minimap={};status={}",
+      "live={};speed={};grid={};wrap={};theme={};look={};brush={};round={};side={};taps={};glyphs={};ascii={};minimap={};status={};colors={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
@@ -612,7 +621,8 @@ impl EditorApp {
       self.show_glyphs as u8,
       self.bold_ascii as u8,
       self.show_minimap as u8,
-      self.status.letters()
+      self.status.letters(),
+      self.recent_colors.iter().map(|p| format!("{:02x}{:02x}{:02x}{:02x}", p[0], p[1], p[2], p[3])).collect::<Vec<_>>().join(",")
     )
   }
 
@@ -1540,9 +1550,10 @@ impl EditorApp {
       let (play, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
       let other = if self.running { tr("run-play") } else { tr("run-pause") };
       let (back, step, reset) = (tr("run-back"), tr("run-step"), tr("run-reset"));
-      let key = |icon, text, alt, enabled, led| theme::TransportKey { icon, text, alt, enabled, led };
+      let key = |icon, text, alt, enabled, led| theme::TransportKey { icon, text, alt, enabled, led, latched: false };
       let keys = [
-        key(icon, &play, &other, true, Some(self.running)),
+        // Play stays pressed in while running
+        theme::TransportKey { latched: self.running, ..key(icon, &play, &other, true, Some(self.running)) },
         key(Icon::Back, &back, "", self.can_step_back(), None),
         key(Icon::Step, &step, "", true, None),
         key(Icon::Reset, &reset, "", self.run_start.is_some(), None),
@@ -2081,6 +2092,41 @@ impl EditorApp {
       self.pick_other(ui, half);
       ui.end_row();
     });
+    self.recent_color_row(ui);
+  }
+
+  /// Off-palette colors used lately, as small swatches under the palette:
+  /// click for the primary color, right-click for the secondary.
+  fn recent_color_row(&mut self, ui: &mut egui::Ui) {
+    if self.recent_colors.is_empty() {
+      return;
+    }
+    ui.add_space(5.0);
+    ui.horizontal(|ui| {
+      ui.spacing_mut().item_spacing.x = 6.0;
+      theme::cell_label(ui, &tr("palette-recent"), 58.0);
+      for px in self.recent_colors.clone() {
+        let r = theme::mini_swatch(ui, px.0, &px_name(px), 18.0, self.primary == px)
+          .on_hover_text(format!("{}\n{}", px_name(px), tr("palette-hint")));
+        if r.clicked() {
+          self.primary = px;
+        }
+        if r.secondary_clicked() {
+          self.secondary = px;
+        }
+      }
+    });
+  }
+
+  /// Keep an off-palette color (decoration) among the recent colors, first.
+  /// Palette colors, Empty and fully see-through pixels are not kept.
+  fn remember_color(&mut self, px: Px) {
+    if doc::resel_of(px) != Resel::Empty || px == EMPTY || px[3] == 0 {
+      return;
+    }
+    self.recent_colors.retain(|&c| c != px);
+    self.recent_colors.insert(0, px);
+    self.recent_colors.truncate(RECENT_COLORS);
   }
 
   /// One palette button: left click sets the primary color, right click the secondary.
@@ -2148,7 +2194,12 @@ impl EditorApp {
   fn status_bar(&mut self, ui: &mut egui::Ui) {
     let now = ui.input(|i| i.time);
     if self.message != self.message_seen {
-      self.message_seen = self.message.clone();
+      let old = std::mem::replace(&mut self.message_seen, self.message.clone());
+      if !old.is_empty() {
+        self.message_log.push(old);
+        let n = self.message_log.len();
+        self.message_log.drain(..n.saturating_sub(MESSAGE_LOG));
+      }
       self.message_at = now;
     }
     ui.horizontal(|ui| {
@@ -2208,7 +2259,18 @@ impl EditorApp {
           ui.ctx().request_repaint();
         }
         theme::led(ui, theme::LED_AMBER, level);
-        ui.label(&self.message);
+        // Click for the messages before it
+        let r = ui.add(egui::Label::new(&self.message).sense(Sense::click()));
+        if self.message_log.is_empty() {
+          return;
+        }
+        let r = r.on_hover_text(tr("status-history-hint"));
+        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+          ui.label(egui::RichText::new(tr("status-history")).strong());
+          for m in self.message_log.iter().rev() {
+            ui.label(m);
+          }
+        });
       });
     });
   }
@@ -2465,6 +2527,10 @@ impl EditorApp {
       }
     }
     self.paint_board(ui, &painter, img_rect, img_rect);
+    // A file dragged over the window will open here
+    if ui.input(|i| !i.raw.hovered_files.is_empty()) {
+      theme::drop_glow(&painter, img_rect.expand(if self.show_wrap { 0.0 } else { bezel }));
+    }
     // With wrap-around shown, the selection shows on the copies too
     let tiles: Vec<Vec2> = if self.show_wrap {
       (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| Vec2::new(dx as f32 * size.x, dy as f32 * size.y))).collect()
@@ -2567,6 +2633,14 @@ impl EditorApp {
       painter.circle_stroke(c, r, Stroke::new(1.5, Color32::from_rgb(0xff, 0xd8, 0x4a)));
     }
     if let Some((x, y)) = hover_raw.filter(|_| self.hover.is_some()) {
+      // In the color it will draw (opaque), over a dark line so it shows on
+      // any color; the Eraser and the picker in white
+      let ink = match self.tool {
+        Tool::Eraser | Tool::Eyedropper => Color32::WHITE,
+        _ => Color32::from_rgb(self.primary[0], self.primary[1], self.primary[2]),
+      };
+      let halo = Stroke::new(3.0, Color32::from_black_alpha(170));
+      let line = Stroke::new(1.0, ink);
       if self.tool.has_brush() {
         // The brush's footprint
         let ((x0, y0), n) = doc::brush_square((x, y), self.brush);
@@ -2575,16 +2649,25 @@ impl EditorApp {
           // Zoomed in, the pixels it really covers
           let origin = px_rect(x, y).min;
           let corner = |(cx, cy): (i64, i64)| origin + Vec2::new(cx as f32, cy as f32) * self.zoom;
-          for [a, b] in doc::outline_edges(&self.brush().footprint()) {
-            painter.line_segment([corner(a), corner(b)], Stroke::new(1.0, Color32::WHITE));
+          let edges = doc::outline_edges(&self.brush().footprint());
+          for stroke in [halo, line] {
+            for [a, b] in &edges {
+              painter.line_segment([corner(*a), corner(*b)], stroke);
+            }
           }
         } else if self.brush_round && n > 2 {
-          painter.circle_stroke(r.center(), r.width() / 2.0 - 0.5, Stroke::new(1.0, Color32::WHITE));
+          for stroke in [halo, line] {
+            painter.circle_stroke(r.center(), r.width() / 2.0 - 0.5, stroke);
+          }
         } else {
-          painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+          for stroke in [halo, line] {
+            painter.rect_stroke(r.shrink(0.5), 0.0, stroke, egui::StrokeKind::Middle);
+          }
         }
       } else if self.tool.is_shape() || matches!(self.tool, Tool::Fill | Tool::Eyedropper) {
-        painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+        for stroke in [halo, line] {
+          painter.rect_stroke(px_rect(x, y).shrink(0.5), 0.0, stroke, egui::StrokeKind::Middle);
+        }
       }
     }
     self.minimap(ui, area, img_rect);
@@ -2751,6 +2834,9 @@ impl EditorApp {
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
           let before = self.tool.is_freehand().then(|| self.img.clone());
           self.drag = Some(Drag { secondary, start, last: start, before });
+          if self.tool != Tool::Select {
+            self.remember_color(color);
+          }
           if self.tool.is_freehand() && doc::draw_line(&mut self.img, start, start, color, brush, wrap) {
             self.after_edit();
           }
@@ -2806,6 +2892,7 @@ impl EditorApp {
       }
       Tool::Fill => {
         if resp.clicked() || resp.secondary_clicked() {
+          self.remember_color(color);
           let region = if self.fills_region(ui) && q.0 >= 0 && q.1 >= 0 {
             // The region as the simulation sees it, after any edits not yet compiled
             if self.stale() || self.rc.is_none() {
@@ -2832,6 +2919,7 @@ impl EditorApp {
           if let Some(px) = self.img.get_pixel_checked(q.0.max(0) as u32, q.1.max(0) as u32).copied() {
             if q.0 >= 0 && q.1 >= 0 {
               if resp.secondary_clicked() { self.secondary = px } else { self.primary = px }
+              self.remember_color(px);
             }
           }
         }
@@ -3095,6 +3183,20 @@ impl EditorApp {
 }
 
 // -------------------------------------------------------------------- helpers
+
+/// How many off-palette colors the palette keeps (recent colors)
+const RECENT_COLORS: usize = 6;
+/// How many earlier status messages a click on the message shows
+const MESSAGE_LOG: usize = 10;
+
+/// A color as 8 hex digits, rrggbbaa (as the settings keep recent colors)
+fn parse_hex_rgba(s: &str) -> Option<Px> {
+  if s.len() != 8 || !s.is_ascii() {
+    return None;
+  }
+  let byte = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).ok();
+  Some(Rgba([byte(0)?, byte(2)?, byte(4)?, byte(6)?]))
+}
 
 /// From this zoom up, see-through board pixels show gray checks
 const CHECKS_ZOOM: f32 = 4.0;
@@ -3949,6 +4051,59 @@ mod tests {
   }
 
   #[test]
+  fn recent_colors_keep_off_palette_colors_used() {
+    let mut h = Harness::new();
+    h.app.set_image(doc::blank(16, 12));
+    h.frame(vec![]);
+    h.frame(vec![]);
+    let deco = Rgba([10, 20, 30, 255]);
+    // Drawing with a palette color keeps nothing
+    h.click(1, 1);
+    assert!(h.app.recent_colors.is_empty());
+    h.app.primary = deco;
+    h.click(2, 2);
+    assert_eq!(h.app.recent_colors, vec![deco]);
+    // Picked up with the eyedropper, a new one goes first; no repeats, at most RECENT_COLORS
+    let other = Rgba([200, 100, 0, 128]);
+    h.app.img.put_pixel(5, 5, other);
+    h.key(Key::I, Modifiers::NONE);
+    h.click(5, 5);
+    assert_eq!((h.app.primary, h.app.recent_colors.clone()), (other, vec![other, deco]));
+    h.click(2, 2);
+    assert_eq!(h.app.recent_colors, vec![deco, other]);
+    for i in 0..10 {
+      h.app.remember_color(Rgba([i, 1, 2, 255]));
+    }
+    assert_eq!(h.app.recent_colors.len(), RECENT_COLORS);
+    // Kept in the settings
+    let mut again = EditorApp::with_storage(None);
+    again.load_settings(&h.app.settings_string());
+    assert_eq!(again.recent_colors, h.app.recent_colors);
+    assert_eq!(parse_hex_rgba("0a141eff"), Some(deco));
+    assert_eq!(parse_hex_rgba("nope"), None);
+  }
+
+  #[test]
+  fn earlier_messages_are_kept() {
+    let mut h = Harness::new();
+    for i in 0..(MESSAGE_LOG + 3) {
+      h.app.message = format!("message {i}");
+      h.frame(vec![]);
+    }
+    let log = &h.app.message_log;
+    assert_eq!(log.len(), MESSAGE_LOG);
+    assert_eq!(log.last().map(String::as_str), Some(format!("message {}", MESSAGE_LOG + 1).as_str()), "the one before the current");
+  }
+
+  #[test]
+  fn a_file_dragged_over_the_window_lights_the_board() {
+    let mut h = Harness::new();
+    let input = RawInput { hovered_files: vec![egui::HoveredFile::default()], ..Default::default() };
+    h.frame_with(input);
+    h.frame(vec![]);
+  }
+
+  #[test]
   fn eraser_erases_to_clear_and_right_button_to_background() {
     let mut h = Harness::new();
     let out = doc::px_of(Resel::Output);
@@ -4488,6 +4643,20 @@ mod tests {
     harness.event(egui::Event::PointerMoved(center));
     harness.run_steps(2);
     harness.render().expect("render").save(path.replace(".png", "-brush.png")).expect("save");
+    // The brush in the primary color, recent colors under the palette, Play
+    // held down while running, and the glow of a file dragged over the window
+    {
+      let st = harness.state_mut();
+      st.primary = doc::px_of(Resel::WireLimeOn);
+      st.recent_colors = vec![Rgba([0xe0, 0x40, 0x80, 0xff]), Rgba([0x20, 0xc0, 0xc0, 0x80]), Rgba([0xff, 0xff, 0xff, 0xff])];
+      st.running = true;
+    }
+    harness.input_mut().hovered_files.push(egui::HoveredFile::default());
+    harness.event(egui::Event::PointerMoved(center));
+    harness.run_steps(2);
+    harness.render().expect("render").save(path.replace(".png", "-recent.png")).expect("save");
+    harness.input_mut().hovered_files.clear();
+    harness.state_mut().running = false;
     // Zoomed past the window: the minimap in the corner
     harness.state_mut().zoom = 64.0;
     harness.state_mut().pan = Vec2::new(300.0, 200.0);

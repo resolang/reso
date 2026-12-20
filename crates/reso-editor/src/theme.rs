@@ -1122,6 +1122,8 @@ pub struct TransportKey<'a> {
   pub enabled: bool,
   /// A status light at the key's left: `Some(true)` lit (running), `Some(false)` dark
   pub led: Option<bool>,
+  /// Held down (Play while running): drawn pressed in until released
+  pub latched: bool,
 }
 
 /// The run controls as one row of hardware keys: darker and a little taller
@@ -1168,7 +1170,7 @@ pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
   let painter = ui.painter();
   painter.rect_filled(pill.translate(Vec2::new(0.0, 1.5)), radius, Color32::from_black_alpha(c().SHADOW + 30));
   for (i, ((k, r), resp)) in keys.iter().zip(&rects).zip(&responses).enumerate() {
-    let down = k.enabled && resp.is_pointer_button_down_on();
+    let down = k.latched || (k.enabled && resp.is_pointer_button_down_on());
     let hovered = k.enabled && resp.hovered();
     let fill = if down { c().KEY_DOWN } else if hovered { c().KEY_HOVER } else { c().KEY };
     // Paint the whole pill clipped to this key, so only the ends are rounded
@@ -1664,6 +1666,36 @@ pub fn focus_ring(ui: &egui::Ui, resp: &Response, rect: Rect, radius: f32) {
     p.rect_stroke(rect, radius, Stroke::new(1.0, gap), egui::StrokeKind::Outside);
     p.rect_stroke(rect.expand(1.0), radius + 1.0, Stroke::new(2.0, c().FOCUS), egui::StrokeKind::Outside);
   }
+}
+
+/// A small square swatch of a color of your choice (recent colors), split
+/// like the "other" button: opaque at the top left, as it is (over checks)
+/// at the bottom right. Ringed when `selected`, outlined on hover.
+pub fn mini_swatch(ui: &mut egui::Ui, rgba: [u8; 4], label: &str, size: f32, selected: bool) -> Response {
+  let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+  if ui.is_rect_visible(rect) {
+    let painter = ui.painter();
+    let body = rect.translate(Vec2::new(0.0, if resp.is_pointer_button_down_on() { 1.0 } else { 0.0 }));
+    painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), 4.0, Color32::from_black_alpha(c().SHADOW));
+    paint_split(painter, body, 4.0, rgba);
+    if selected {
+      painter.rect_stroke(body.expand(1.5), 5.5, Stroke::new(2.0, c().FOCUS), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
+      painter.rect_stroke(body, 4.0, Stroke::new(1.0, c().FOCUS), egui::StrokeKind::Inside);
+    }
+  }
+  focus_ring(ui, &resp, rect, 4.0);
+  resp
+}
+
+/// A glow in the accent color around `rect` (the board, while a file is
+/// dragged over the window): it will open there.
+pub fn drop_glow(painter: &egui::Painter, rect: Rect) {
+  for (grow, alpha) in [(10.0, 0.08), (7.0, 0.14), (4.5, 0.24), (2.5, 0.4)] {
+    painter.rect_stroke(rect.expand(grow), 4.0 + grow, Stroke::new(3.0, c().FOCUS.gamma_multiply(alpha)), egui::StrokeKind::Middle);
+  }
+  painter.rect_stroke(rect.expand(1.0), 3.0, Stroke::new(2.0, c().FOCUS), egui::StrokeKind::Outside);
 }
 
 /// The `RIM` highlight along the top inside edge of a raised key.

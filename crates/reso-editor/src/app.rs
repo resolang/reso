@@ -1396,15 +1396,17 @@ impl EditorApp {
       if reset_r.on_hover_text(tr("run-reset-hint")).clicked() {
         self.reset();
       }
-      // Run a number of steps at once, then pause
-      theme::lcd(ui, |ui| {
-        let suffix = format!(" {}", tr("unit-steps"));
-        ui.add(egui::DragValue::new(&mut self.run_n).range(1..=RUN_N_MAX).speed(0.5).suffix(suffix).min_size(Vec2::new(84.0, 22.0)))
-          .on_hover_text(tr("run-n-hint"))
-      });
-      if theme::button(ui, Icon::Step, &tr("run-n"), false, true).on_hover_text(tr("run-n-hint")).clicked() {
-        self.running = false;
-        self.step(self.run_n as u64);
+      // Run a number of steps at once, then pause (hidden for now: SHOW_RUN_N)
+      if SHOW_RUN_N {
+        theme::lcd(ui, |ui| {
+          let suffix = format!(" {}", tr("unit-steps"));
+          ui.add(egui::DragValue::new(&mut self.run_n).range(1..=RUN_N_MAX).speed(0.5).suffix(suffix).min_size(Vec2::new(84.0, 22.0)))
+            .on_hover_text(tr("run-n-hint"))
+        });
+        if theme::button(ui, Icon::Step, &tr("run-n"), false, true).on_hover_text(tr("run-n-hint")).clicked() {
+          self.running = false;
+          self.step(self.run_n as u64);
+        }
       }
       ui.separator();
       let label = tr("run-speed");
@@ -2951,6 +2953,9 @@ fn zoom_label(zoom: f32) -> String {
   s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// Whether the run bar shows the "run N steps" field and button (hidden for now)
+const SHOW_RUN_N: bool = false;
+
 /// The most steps "Run" takes at once
 const RUN_N_MAX: u32 = 100_000;
 
@@ -3220,7 +3225,12 @@ mod tests {
     h.run_steps(2);
     assert_eq!(h.state().back_unavailable(), Some(tr("run-back-none")));
     h.state_mut().run_n = 7;
-    h.get_by_label("Run").click();
+    if SHOW_RUN_N {
+      h.get_by_label("Run").click();
+    } else {
+      let n = h.state().run_n as u64;
+      h.state_mut().step(n);
+    }
     h.run_steps(2);
     assert_eq!(h.state().steps, 7);
     assert!(!h.state().running);

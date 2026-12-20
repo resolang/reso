@@ -44,12 +44,6 @@
                        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8); }
     #loading h1 { margin: 0; font-size: 42px; font-weight: 800; letter-spacing: 0.02em; color: #eef2f6; }
     #loading p { margin: 6px 0 0; font-size: 15px; }
-    /* The status light, as in the editor's status bar: amber, breathing */
-    #loading .led { display: inline-block; width: 7px; height: 7px; margin-right: 7px; vertical-align: 1px;
-                    border-radius: 50%; background: #ffb030; box-shadow: 0 0 6px 1px rgba(255, 176, 48, 0.7);
-                    animation: breathe 1.6s ease-in-out infinite; }
-    @keyframes breathe { 50% { opacity: 0.35; box-shadow: none; } }
-    @media (prefers-reduced-motion: reduce) { #loading .led { animation: none; } }
     @media (prefers-color-scheme: dark) {
       html, body { background: linear-gradient(to bottom, #333943, #22272e); }
       #loading { --desk: linear-gradient(to bottom, #16191e, #07080a); }
@@ -65,6 +59,6 @@
       if ((e.ctrlKey || e.metaKey) && !e.altKey && ["=", "+", "-", "_", "0"].includes(e.key)) e.preventDefault();
     }, true);
   </script>
-  <div id="loading"><div class="bezel"><div class="screen"><h1>Reso</h1><p><span class="led"></span>Loading the editor…</p></div></div></div>
+  <div id="loading"><div class="bezel"><div class="screen"><h1>Reso</h1><p>Loading the editor…</p></div></div></div>
 </body>
 </html>

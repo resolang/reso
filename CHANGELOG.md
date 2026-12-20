@@ -44,7 +44,7 @@
 - Editor: Fill can fill by region (Pixels / Region in its options; Shift+click for the other one). A region is what the simulation sees: wires join diagonally, and on and off wires of one color are one region, so a whole wire fills where pixel fill stops at a diagonal. A wire color keeps each pixel on or off; other colors paint exactly. Decoration pixels are never touched, and Empty fills by pixels. Zoomed in, the region under the pointer is outlined.
 - Editor: File > Examples and File > Recent show a small picture of each board before its name.
 - Editor: the desk around the board is a cutting mat: faint dots in line with the board's pixels, a small cross every fifth, moving with the board.
-- Editor (web): while it loads, the page shows the editor's desk with the name on a screen set into it, and an amber light breathing beside "Loading the editor…" (still when the system asks for less motion).
+- Editor (web): while it loads, the page shows the editor's desk with the name on a screen set into it.
 - Editor: icons share one line weight (Select's marching ants, the Fill bucket, Compile once and Flip's axis were lighter than the rest).
 - Editor: the View menu is in three groups: zoom; what is shown; then Theme (Follow system, Light, Dark) and Status bar as submenus.
 - Editor: Edit > Invert selection selects every pixel not selected (a rectangle, a region, or an inverted selection; with nothing selected, all). The selected pixels are outlined; Delete clears them and Shift+arrows move them. Copy and Cut still need a rectangle. Boards over 2048×2048 are too large for it.

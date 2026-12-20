@@ -202,7 +202,7 @@ run-speed = Speed
 run-speed-hint = Steps per second; target rate for the simulator to run.
 # In the speed field's right-click menu, e.g. "60 steps/s".
 run-rate-preset = { $rate } steps/s
-# Unit after the speed slider, and after the measured speed, e.g. "12 steps/s".
+# Unit in the speed field, and after the measured speed, e.g. "12 steps/s".
 unit-steps-per-s = steps/s
 # Shorter unit, after the player's speed slider, e.g. "16/s".
 unit-per-s = /s

@@ -45,6 +45,7 @@
 - Editor: File > Examples and File > Recent show a small picture of each board before its name.
 - Editor: the desk around the board is a cutting mat: faint dots in line with the board's pixels, a small cross every fifth, moving with the board.
 - Editor (web): while it loads, the page shows the editor's desk with the name on a screen set into it, and an amber light breathing beside "Loading the editor…" (still when the system asks for less motion).
+- Editor: icons share one line weight (Select's marching ants, the Fill bucket, Compile once and Flip's axis were lighter than the rest).
 - Editor: Fill spreads across the board's edges, like everything else on the torus.
 - Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
 - Editor: the side panel drops its headings (Tools, Colors, Wires, Nodes, Selection), so the selection details fit on smaller screens, and no longer names the primary color under the color chips. The panel collapses and expands with a small tab on its edge, over the canvas's top left, instead of a button inside it.

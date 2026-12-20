@@ -396,6 +396,11 @@ pub enum Icon {
 }
 
 const ICON_W: f32 = 12.0;
+/// Every icon's lines are this wide...
+const ICON_STROKE: f32 = 2.0;
+/// ...but for details: dashed lines (marching ants, the flip axis), which look
+/// heavier, and the mirrored outline in Flip, which would fill in
+const ICON_DETAIL: f32 = 1.5;
 
 fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32) {
   for s in icon_shapes(icon, center, color) {
@@ -436,7 +441,7 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       })
       .collect();
     let x = dir * (cx - r);
-    vec![Shape::line(arc, stroke(2.0)), poly(&[(x - 3.2, 1.5), (x + 3.2, 1.5), (x, 6.0)])]
+    vec![Shape::line(arc, stroke(ICON_STROKE)), poly(&[(x - 3.2, 1.5), (x + 3.2, 1.5), (x, 6.0)])]
   };
   let tri = |x0: f32, x1: f32| poly(&[(x0, -5.0), (x1, 0.0), (x0, 5.0)]);
   let bar = |x: f32| Shape::rect_filled(Rect::from_min_size(at(x, -5.0), Vec2::new(3.0, 10.0)), 0.5, color);
@@ -456,7 +461,7 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
     Icon::Select => {
       let r = Rect::from_center_size(center, Vec2::new(13.0, 11.0));
       let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-      Shape::dashed_line(&pts, stroke(1.6), 2.5, 1.8)
+      Shape::dashed_line(&pts, stroke(ICON_DETAIL), 3.0, 2.0)
     }
     // Tip, body, eraser
     Icon::Pencil => vec![band(0.0, 4.2, 0.3, 2.6), band(5.0, 12.5, 2.6, 2.6), band(13.5, 15.5, 2.6, 2.6)],
@@ -470,7 +475,7 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       ]
     }
     Icon::Line => vec![
-      Shape::line_segment([at(-5.0, 5.0), at(5.0, -5.0)], stroke(2.0)),
+      Shape::line_segment([at(-5.0, 5.0), at(5.0, -5.0)], stroke(ICON_STROKE)),
       Shape::circle_filled(at(-5.0, 5.0), 2.2, color),
       Shape::circle_filled(at(5.0, -5.0), 2.2, color),
     ],
@@ -479,7 +484,7 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       let (l, t, r, b) = ((-7.0, 0.5), (-1.5, -5.0), (4.0, 0.5), (-1.5, 6.0));
       let pts: Vec<Pos2> = [l, t, r, b, l].iter().map(|&(x, y)| at(x, y)).collect();
       vec![
-        Shape::line(pts, stroke(1.6)),
+        Shape::line(pts, stroke(ICON_STROKE)),
         poly(&[l, r, b]),
         poly(&[(5.3, 1.6), (3.7, 4.6), (6.9, 4.6)]),
         Shape::circle_filled(at(5.3, 5.0), 1.6, color),
@@ -488,18 +493,18 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
     Icon::Rect => vec![Shape::rect_stroke(
       Rect::from_center_size(center, Vec2::new(12.0, 10.0)),
       0.5,
-      stroke(2.0),
+      stroke(ICON_STROKE),
       egui::StrokeKind::Middle,
     )],
-    Icon::Circle => vec![Shape::circle_stroke(center, 6.0, stroke(2.0))],
+    Icon::Circle => vec![Shape::circle_stroke(center, 6.0, stroke(ICON_STROKE))],
     Icon::BrushSquare => vec![Shape::rect_filled(Rect::from_center_size(center, Vec2::splat(10.0)), 1.0, color)],
     Icon::BrushRound => vec![Shape::circle_filled(center, 5.5, color)],
     // A solid shape, its mirror image in outline, and the dashed axis between
     Icon::FlipH | Icon::FlipV => {
       let t = |x: f32, y: f32| if icon == Icon::FlipH { at(x, y) } else { at(y, x) };
-      let mut shapes = Shape::dashed_line(&[t(0.0, -7.0), t(0.0, 7.0)], stroke(1.2), 2.0, 1.5);
+      let mut shapes = Shape::dashed_line(&[t(0.0, -7.0), t(0.0, 7.0)], stroke(ICON_DETAIL), 2.0, 1.5);
       shapes.push(Shape::convex_polygon(vec![t(-7.0, 5.0), t(-2.0, 5.0), t(-2.0, -5.0)], color, Stroke::NONE));
-      shapes.push(Shape::closed_line(vec![t(7.0, 5.0), t(2.5, 5.0), t(2.5, -4.0)], stroke(1.4)));
+      shapes.push(Shape::closed_line(vec![t(7.0, 5.0), t(2.5, 5.0), t(2.5, -4.0)], stroke(ICON_DETAIL)));
       shapes
     }
     // Three quarters of a circle, with an arrowhead on top
@@ -508,13 +513,13 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
       let r = 5.5;
       // From the right, around the bottom and left, to the top (clockwise on screen)
       let arc: Vec<Pos2> = (0..=18).map(|i| (i as f32 * 15.0).to_radians()).map(|a| at(d * r * a.cos(), r * a.sin())).collect();
-      vec![Shape::line(arc, stroke(2.0)), poly(&[(d * 0.5, -r - 3.5), (d * 4.0, -r), (d * 0.5, -r + 3.5)])]
+      vec![Shape::line(arc, stroke(ICON_STROKE)), poly(&[(d * 0.5, -r - 3.5), (d * 4.0, -r), (d * 0.5, -r + 3.5)])]
     }
     Icon::Collapse | Icon::Expand => {
       let d = if icon == Icon::Collapse { 1.0 } else { -1.0 };
       [-3.5, 2.0]
         .iter()
-        .map(|&x| Shape::line(vec![at(d * (x + 3.0), -5.0), at(d * x, 0.0), at(d * (x + 3.0), 5.0)], stroke(2.0)))
+        .map(|&x| Shape::line(vec![at(d * (x + 3.0), -5.0), at(d * x, 0.0), at(d * (x + 3.0), 5.0)], stroke(ICON_STROKE)))
         .collect()
     }
     // Most of a circle, clockwise from the top, with an arrowhead closing the gap; a "1" inside
@@ -526,9 +531,9 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
         .map(|a| at(r * a.cos(), r * a.sin()))
         .collect();
       vec![
-        Shape::line(arc, stroke(1.6)),
+        Shape::line(arc, stroke(ICON_STROKE)),
         poly(&[(-2.2, -r - 2.6), (1.8, -r), (-2.2, -r + 2.6)]),
-        Shape::line(vec![at(-1.7, -0.6), at(0.4, -2.4), at(0.4, 3.0)], stroke(1.6)),
+        Shape::line(vec![at(-1.7, -0.6), at(0.4, -2.4), at(0.4, 3.0)], stroke(ICON_STROKE)),
       ]
     }
     Icon::Undo => curl(1.0),

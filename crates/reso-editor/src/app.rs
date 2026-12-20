@@ -250,6 +250,9 @@ pub struct EditorApp {
   /// selection even if they now touch (and merge with) other regions
   moved_xys: Option<Vec<(usize, usize)>>,
   region_sel: Option<Selection>,
+  /// A selection of any pixels (from Edit > Invert selection): drawn as an
+  /// outline; Delete clears it, Shift+arrows move it, Invert turns it back
+  sel_mask: Option<Vec<(usize, usize)>>,
 
   // Circuit and simulation
   rc: Option<ResoCircuit>,
@@ -346,6 +349,11 @@ impl EditorApp {
 
   /// Move the selection (or the whole board) by one step, wrapping. Recompiles.
   fn nudge(&mut self, dx: i64, dy: i64) {
+    if let Some(m) = self.sel_mask.clone() {
+      self.sel_mask = Some(doc::moved_pixels(&self.img, &m, dx, dy));
+      self.sel_outline = None;
+      return self.transform(|img| doc::move_pixels(img, &m, dx, dy));
+    }
     if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
       let (x, y) = doc::moved_pixels(&self.img, &[anchor], dx, dy)[0];
       self.region_anchor = Some((x, y));
@@ -440,6 +448,7 @@ impl EditorApp {
       region_anchor: None,
       moved_xys: None,
       region_sel: None,
+      sel_mask: None,
       rc: None,
       compile_gen: 0,
       compiled_edit_gen: 0,
@@ -633,6 +642,7 @@ impl EditorApp {
     self.pasting = false;
     self.region_anchor = None;
     self.moved_xys = None;
+    self.sel_mask = None;
     self.watches.clear();
     self.fit_pending = true;
     self.edit_gen += 1;
@@ -937,6 +947,8 @@ impl EditorApp {
   fn delete_selection(&mut self) {
     if let Some((a, b)) = self.sel_rect {
       self.edit(|img| doc::clear_rect(img, a, b));
+    } else if let Some(m) = self.sel_mask.clone() {
+      self.edit(|img| m.iter().fold(false, |changed, &(x, y)| doc::put(img, x as i64, y as i64, doc::CLEAR) | changed));
     }
   }
 
@@ -1015,7 +1027,54 @@ impl EditorApp {
     self.sel_rect = None;
     self.region_anchor = None;
     self.moved_xys = None;
+    self.sel_mask = None;
     self.refresh_region_selection();
+  }
+
+  /// Edit > Invert selection: select every pixel not selected now (rectangle,
+  /// region or pixels), as a pixel selection; with nothing selected, all.
+  fn invert_selection(&mut self) {
+    let (w, h) = self.img.dimensions();
+    let selected: Box<dyn Fn(usize, usize) -> bool> = if let Some(m) = &self.sel_mask {
+      let set: std::collections::HashSet<(usize, usize)> = m.iter().copied().collect();
+      Box::new(move |x, y| set.contains(&(x, y)))
+    } else if let Some(sel) = &self.region_sel {
+      let set: std::collections::HashSet<(usize, usize)> = sel.xys.iter().copied().collect();
+      Box::new(move |x, y| set.contains(&(x, y)))
+    } else if let Some((a, b)) = self.sel_rect {
+      let img = &self.img;
+      let inside: Vec<bool> = (0..h as usize).flat_map(|y| (0..w as usize).map(move |x| (x, y))).map(|(x, y)| doc::in_rect(img, a, b, (x as i64, y as i64))).collect();
+      Box::new(move |x, y| inside[y * w as usize + x])
+    } else {
+      self.tool = Tool::Select;
+      self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+      return;
+    };
+    if (w as usize) * (h as usize) > MAX_MASK_PIXELS {
+      self.message = tr("msg-invert-too-big");
+      return;
+    }
+    let inverted: Vec<(usize, usize)> = (0..h as usize).flat_map(|y| (0..w as usize).map(move |x| (x, y))).filter(|&(x, y)| !selected(x, y)).collect();
+    drop(selected);
+    self.sel_rect = None;
+    self.region_anchor = None;
+    self.moved_xys = None;
+    self.refresh_region_selection();
+    self.message = tr!("msg-inverted", pixels = inverted.len());
+    self.sel_mask = (!inverted.is_empty()).then_some(inverted);
+    self.sel_outline = None;
+  }
+
+  /// A pixel selection gives way to any other selection, and to a board of
+  /// another size.
+  fn drop_stale_mask(&mut self) {
+    let (w, h) = (self.img.width() as usize, self.img.height() as usize);
+    let replaced = self.sel_rect.is_some() || self.region_anchor.is_some();
+    let outside = self.sel_mask.as_ref().is_some_and(|m| m.iter().any(|&(x, y)| x >= w || y >= h));
+    if self.sel_mask.is_some() && (replaced || outside) {
+      self.sel_mask = None;
+      self.sel_outline = None;
+    }
   }
 
   /// Where a paste goes with the pointer over pixel `p`: centered on it, then
@@ -1304,6 +1363,8 @@ impl EditorApp {
         }
         ui.separator();
         let has_sel = self.sel_rect.is_some();
+        // Copy and cut take a rectangle; a pixel selection can be deleted
+        let can_delete = has_sel || self.sel_mask.is_some();
         if ui.add_enabled(has_sel, egui::Button::new(tr("edit-copy")).shortcut_text(sc("C"))).clicked() {
           self.copy();
         }
@@ -1313,13 +1374,16 @@ impl EditorApp {
         if ui.add_enabled(self.clipboard.is_some(), egui::Button::new(tr("edit-paste")).shortcut_text(sc("V"))).clicked() {
           self.start_paste();
         }
-        if ui.add_enabled(has_sel, egui::Button::new(tr("edit-delete")).shortcut_text("Del")).clicked() {
+        if ui.add_enabled(can_delete, egui::Button::new(tr("edit-delete")).shortcut_text("Del")).clicked() {
           self.delete_selection();
         }
         if ui.add(egui::Button::new(tr("edit-select-all")).shortcut_text(sc("A"))).clicked() {
           let (w, h) = self.img.dimensions();
           self.tool = Tool::Select;
           self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+        }
+        if ui.button(tr("edit-invert-selection")).on_hover_text(tr("edit-invert-selection-hint")).clicked() {
+          self.invert_selection();
         }
       });
       ui.menu_button(tr("menu-board"), |ui| {
@@ -2193,8 +2257,8 @@ impl EditorApp {
       self.tex_gen = self.img_gen;
     }
     if self.sel_outline.is_none() {
-      if let Some(sel) = &self.region_sel {
-        self.sel_outline = Some(Outline::new(self.img.width(), self.img.height(), &sel.xys));
+      if let Some(xys) = self.region_sel.as_ref().map(|s| &s.xys).or(self.sel_mask.as_ref()) {
+        self.sel_outline = Some(Outline::new(self.img.width(), self.img.height(), xys));
       }
     }
     // What a Cursor click would select, or a Fill click fill by region,
@@ -2773,6 +2837,7 @@ impl EditorApp {
     self.handle_dropped_files(&ctx);
     self.handle_shortcuts(&ctx);
     self.handle_finger_taps(&ctx);
+    self.drop_stale_mask();
 
     egui::Panel::top("menu").frame(theme::bare_frame(8, 5)).show(ui, |ui| {
       let bg = Backdrop::begin(ui);
@@ -2996,6 +3061,9 @@ fn recent_thumb_key(png_b64: &str) -> String {
   png_b64.hash(&mut h);
   format!("recent:{:x}", h.finish())
 }
+
+/// Invert selection gives up on boards with more pixels than this
+const MAX_MASK_PIXELS: usize = 2048 * 2048;
 
 /// Whether the run bar shows the "run N steps" field and button (hidden for now)
 const SHOW_RUN_N: bool = false;
@@ -3413,6 +3481,56 @@ mod tests {
     h.app.primary = doc::px_of(Resel::AND);
     h.click(7, 5);
     assert_eq!(doc::resel_of(h.px(0, 0)), Resel::AND);
+  }
+
+  #[test]
+  fn invert_selection() {
+    let mut h = Harness::new();
+    let (w, hh) = h.app.img.dimensions();
+    let all = (w * hh) as usize;
+    // Nothing selected: inverting selects all
+    h.app.invert_selection();
+    assert_eq!(h.app.sel_rect, Some(((0, 0), (w as i64 - 1, hh as i64 - 1))));
+    // A 3x2 rectangle: everything else
+    h.app.sel_rect = Some(((1, 1), (3, 2)));
+    h.app.invert_selection();
+    assert!(h.app.sel_rect.is_none());
+    let mask = h.app.sel_mask.clone().expect("a pixel selection");
+    assert_eq!(mask.len(), all - 6);
+    assert!(!mask.contains(&(2, 2)) && mask.contains(&(0, 0)));
+    assert_eq!(h.app.message, tr!("msg-inverted", pixels = all - 6));
+    h.frame(vec![]);
+    assert!(h.app.sel_outline.is_some(), "drawn as an outline");
+    // Inverting again gives the rectangle's pixels
+    h.app.invert_selection();
+    assert_eq!(h.app.sel_mask.as_ref().map(|m| m.len()), Some(6));
+    h.app.invert_selection();
+    // Delete clears all but the rectangle, as one undo step
+    let before = h.app.img.clone();
+    h.key(Key::Delete, Modifiers::NONE);
+    for (x, y, px) in h.app.img.enumerate_pixels() {
+      let inside = (1..=3).contains(&x) && (1..=2).contains(&y);
+      assert_eq!(*px, if inside { *before.get_pixel(x, y) } else { doc::CLEAR }, "({x}, {y})");
+    }
+    h.app.undo();
+    assert_eq!(h.app.img, before);
+    // Shift+arrow moves the selected pixels (wrapping), and the selection with them
+    h.app.sel_rect = Some(((1, 1), (1, 1)));
+    h.frame(vec![]);
+    h.app.invert_selection();
+    h.app.invert_selection();
+    assert_eq!(h.app.sel_mask, Some(vec![(1, 1)]));
+    let px = *h.app.img.get_pixel(1, 1);
+    h.key(Key::ArrowRight, Modifiers::SHIFT);
+    assert_eq!(h.app.sel_mask, Some(vec![(2, 1)]));
+    assert_eq!(*h.app.img.get_pixel(2, 1), px);
+    // Another selection replaces it; Esc clears it
+    h.app.sel_rect = Some(((0, 0), (1, 1)));
+    h.frame(vec![]);
+    assert!(h.app.sel_mask.is_none());
+    h.app.invert_selection();
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.sel_mask.is_none());
   }
 
   #[test]

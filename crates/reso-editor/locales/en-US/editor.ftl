@@ -127,6 +127,9 @@ edit-cut = Cut
 edit-paste = Paste
 edit-delete = Delete
 edit-select-all = Select all
+# Edit menu: select every pixel not selected now (or all, with nothing selected).
+edit-invert-selection = Invert selection
+edit-invert-selection-hint = Select every pixel that is not selected now. Delete clears them, Shift+arrows move them; Copy and Cut need a rectangle.
 # Tooltip on the undo and redo buttons, with the shortcut, e.g. "Undo (Cmd+Z)".
 edit-undo-hint = Undo ({ $key })
 edit-redo-hint = Redo ({ $key })
@@ -336,6 +339,12 @@ msg-restored = Restored autosaved { $name }
 msg-opened-example = Opened example { $name }
 msg-example-failed = Could not open example { $name }: { $error }
 msg-opened = Opened { $name }
+# After Edit > Invert selection.
+msg-inverted = Selected { $pixels ->
+        [one] 1 pixel
+       *[other] { $pixels } pixels
+    }
+msg-invert-too-big = This board is too large to invert the selection.
 # After Fill in Region mode.
 msg-filled-region = Filled a region of { $pixels ->
         [one] 1 pixel

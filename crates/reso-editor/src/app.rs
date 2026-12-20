@@ -289,6 +289,9 @@ pub struct EditorApp {
   message: String,
   /// Boards left behind, for File > Recent
   recent: recent::Recent,
+  /// Small pictures of the boards in File > Examples and Recent, by key
+  /// ("example:<i>", or "recent:<hash of the PNG>"); None if it would not decode
+  thumbs: std::collections::HashMap<String, Option<TextureHandle>>,
   /// The message as last shown, and when it changed (its light fades from then)
   message_seen: String,
   message_at: f64,
@@ -465,6 +468,7 @@ impl EditorApp {
       message_seen: String::new(),
       message_at: f64::NEG_INFINITY,
       recent: recent::Recent::default(),
+      thumbs: Default::default(),
       saved_gen: 0,
       file_gen: 0,
       title: String::new(),
@@ -585,6 +589,16 @@ impl EditorApp {
     let before = std::mem::replace(&mut self.img, doc::blank(1, 1));
     self.history.push_doc(before, std::mem::replace(&mut self.name, name));
     self.load_image(img);
+  }
+
+  /// The picture of a board for a menu, made once from `image` and kept
+  fn thumb(&mut self, ctx: &egui::Context, key: String, image: impl FnOnce() -> Option<RgbaImage>) -> Option<egui::load::SizedTexture> {
+    let tex = self.thumbs.entry(key.clone()).or_insert_with(|| {
+      // Centered in a see-through square, so every picture is as wide and the names line up
+      let square = image().map(|img| doc::square(&doc::thumbnail(&img, THUMB_TEXELS)));
+      square.map(|img| ctx.load_texture(key, color_image(&img), TextureOptions::NEAREST))
+    });
+    tex.as_ref().map(|t| egui::load::SizedTexture::new(t.id(), Vec2::splat(THUMB_SIZE)))
   }
 
   /// Keep the board being left in File > Recent, unless it is all Empty.
@@ -1253,8 +1267,16 @@ impl EditorApp {
           }
           let now = recent::now();
           let mut open = None;
-          for (i, e) in self.recent.entries.iter().enumerate() {
-            if ui.button(tr!("file-recent-entry", name = e.name.as_str(), ago = recent::ago(e.time, now))).clicked() {
+          let entries = self.recent.entries.clone();
+          // Forget the pictures of boards no longer in the list
+          let keys: Vec<String> = entries.iter().map(|e| recent_thumb_key(&e.png_b64)).collect();
+          self.thumbs.retain(|k, _| !k.starts_with("recent:") || keys.contains(k));
+          for (i, (e, key)) in entries.iter().zip(keys).enumerate() {
+            let thumb = self.thumb(ui.ctx(), key, || {
+              base64::engine::general_purpose::STANDARD.decode(&e.png_b64).ok().and_then(|b| doc::decode_png(&b).ok())
+            });
+            let text = tr!("file-recent-entry", name = e.name.as_str(), ago = recent::ago(e.time, now));
+            if thumb_button(ui, thumb, text).clicked() {
               open = Some(i);
             }
           }
@@ -1263,8 +1285,9 @@ impl EditorApp {
           }
         });
         ui.menu_button(tr("file-examples"), |ui| {
-          for (i, (name, _)) in EXAMPLES.iter().enumerate() {
-            if ui.button(*name).clicked() {
+          for (i, (name, bytes)) in EXAMPLES.iter().enumerate() {
+            let thumb = self.thumb(ui.ctx(), format!("example:{i}"), || doc::decode_png(bytes).ok());
+            if thumb_button(ui, thumb, (*name).to_string()).clicked() {
               self.load_example(i);
             }
           }
@@ -2953,6 +2976,27 @@ fn zoom_label(zoom: f32) -> String {
   s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// Menu pictures of boards fit in a square this many points wide
+const THUMB_SIZE: f32 = 40.0;
+/// ... made from at most this many board pixels across (big boards are sampled)
+const THUMB_TEXELS: u32 = 96;
+
+/// A menu entry with a board's picture before its text
+fn thumb_button(ui: &mut egui::Ui, thumb: Option<egui::load::SizedTexture>, text: String) -> egui::Response {
+  match thumb {
+    Some(t) => ui.add(egui::Button::image_and_text(egui::Image::from_texture(t).fit_to_exact_size(t.size), text)),
+    None => ui.button(text),
+  }
+}
+
+/// The key of a Recent board's picture
+fn recent_thumb_key(png_b64: &str) -> String {
+  use std::hash::{Hash, Hasher};
+  let mut h = std::collections::hash_map::DefaultHasher::new();
+  png_b64.hash(&mut h);
+  format!("recent:{:x}", h.finish())
+}
+
 /// Whether the run bar shows the "run N steps" field and button (hidden for now)
 const SHOW_RUN_N: bool = false;
 
@@ -4063,6 +4107,18 @@ mod tests {
     harness.run_steps(2);
     harness.render().expect("render").save(path.replace(".png", "-ascii.png")).expect("save");
     harness.state_mut().bold_ascii = false;
+    // File > Examples, with pictures of the boards
+    {
+      use egui_kittest::kittest::Queryable as _;
+      harness.get_by_label("File").click();
+      harness.run_steps(2);
+      harness.get_by_label("Examples").hover();
+      harness.run_steps(3);
+      harness.render().expect("render").save(path.replace(".png", "-examples.png")).expect("save");
+      harness.key_press(egui::Key::Escape);
+      harness.run_steps(2);
+    }
+
     // Fill's options, Region mode, in the wide and thin panels
     let st = harness.state_mut();
     st.tool = Tool::Fill;

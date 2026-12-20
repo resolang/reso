@@ -135,7 +135,7 @@ Watched groups have a ring on one pixel, which is easy to miss on big boards. Li
 ## P3: first run and discoverability
 
 - The help window is a long two-column key list; the first lines a newcomer needs are the 4-step simulation story. Consider a one-time, dismissable "first run" card over the canvas: "This is a running circuit. Press Space. Click a wire with the Cursor to see what it connects to." (Wording for Lynn to write.)
-- The Examples submenu could show thumbnails.
+- The Examples submenu could show thumbnails. **Done (2026-12-20)**, and in File > Recent too (`doc::thumbnail`, `doc::square`; one texture per board, made when the menu first opens).
 - Tooltips on the palette could include the class's meaning in one line ("Input: collects adjacent wires"), not just its name and color code.
 
 ## Copy (Lynn's wording; noted, not changed)

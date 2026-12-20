@@ -604,6 +604,27 @@ pub fn recolor_wires(img: &mut RgbaImage, xys: &[(usize, usize)], color: WireCol
   changed
 }
 
+/// A smaller copy of `img`, at most `max` pixels across, by sampling (a pixel
+/// stays a crisp pixel); boards already that small are returned as they are.
+pub fn thumbnail(img: &RgbaImage, max: u32) -> RgbaImage {
+  let (w, h) = img.dimensions();
+  if w <= max && h <= max {
+    return img.clone();
+  }
+  let scale = max as f64 / w.max(h) as f64;
+  let (tw, th) = (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1));
+  RgbaImage::from_fn(tw, th, |x, y| *img.get_pixel((x as u64 * w as u64 / tw as u64) as u32, (y as u64 * h as u64 / th as u64) as u32))
+}
+
+/// `img` centered in a square of see-through pixels
+pub fn square(img: &RgbaImage) -> RgbaImage {
+  let (w, h) = img.dimensions();
+  let n = w.max(h);
+  let mut out = RgbaImage::new(n, n);
+  image::imageops::replace(&mut out, img, ((n - w) / 2) as i64, ((n - h) / 2) as i64);
+  out
+}
+
 /// Fill a region's pixels with `px` (Fill in Region mode). A wire color on
 /// wire pixels changes only their color: each keeps its own on or off state,
 /// so the circuit's state survives. Anything else is painted exactly.
@@ -644,6 +665,20 @@ pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn thumbnails_sample_big_boards() {
+    let small = RgbaImage::new(10, 4);
+    assert_eq!(thumbnail(&small, 96).dimensions(), (10, 4));
+    let mut big = RgbaImage::new(400, 100);
+    big.put_pixel(399, 99, image::Rgba([1, 2, 3, 255]));
+    let t = thumbnail(&big, 96);
+    assert_eq!(t.dimensions(), (96, 24));
+    assert_eq!(*t.get_pixel(95, 23), image::Rgba([0, 0, 0, 0]), "sampled, not averaged");
+    let sq = square(&t);
+    assert_eq!(sq.dimensions(), (96, 96));
+    assert_eq!(sq.get_pixel(0, 36)[3], 0, "centered: the board starts at row 36");
+  }
 
   #[test]
   fn recolor_region_keeps_wire_states() {

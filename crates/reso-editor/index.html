@@ -25,15 +25,34 @@
                  overscroll-behavior: none; /* no pull-to-refresh or bounce while drawing */
                  background: linear-gradient(to bottom, #f8fafc, #e4e9ef); }
     #reso_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+    /* While loading: the editor's desk (a cutting mat, as theme::mat draws it)
+       with a screen set into it, so the editor appears in the same place */
     #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-               justify-content: center; font-family: "Nunito", sans-serif; color: #5d6975; }
-    #loading h1 { margin: 0; font-size: 42px; font-weight: 800; letter-spacing: 0.02em;
-                  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
-    #loading p { margin: 6px 0 0; font-size: 15px; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
+               justify-content: center; font-family: "Nunito", sans-serif; color: #c9d2dc;
+               --desk: linear-gradient(to bottom, #46505d, #222830);
+               background:
+                 radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.35) 100%),
+                 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='white'%3E%3Cg fill-opacity='0.055'%3E%3Cpath d='M35.25 11.25h1.5v1.5h-1.5zM59.25 11.25h1.5v1.5h-1.5zM83.25 11.25h1.5v1.5h-1.5zM107.25 11.25h1.5v1.5h-1.5z'/%3E%3Cpath d='M11.25 35.25h1.5v1.5h-1.5zM11.25 59.25h1.5v1.5h-1.5zM11.25 83.25h1.5v1.5h-1.5zM11.25 107.25h1.5v1.5h-1.5z'/%3E%3C/g%3E%3Cg fill-opacity='0.1'%3E%3Cpath d='M9 12h7v1H9zM12 9h1v7h-1z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") center / 120px 120px,
+                 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect x='11.25' y='11.25' width='1.5' height='1.5' fill='white' fill-opacity='0.055'/%3E%3C/svg%3E") center / 24px 24px,
+                 var(--desk); }
+    /* The screen: a black board in a graphite bezel, lit from above */
+    #loading .bezel { padding: 10px; border-radius: 8px;
+                      background: linear-gradient(to bottom, #343a42, #15181c);
+                      box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.6),
+                                  0 2px 0 1px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35); }
+    #loading .screen { padding: 22px 44px 20px; background: #000; border-radius: 1px; text-align: center;
+                       box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8); }
+    #loading h1 { margin: 0; font-size: 42px; font-weight: 800; letter-spacing: 0.02em; color: #eef2f6; }
+    #loading p { margin: 6px 0 0; font-size: 15px; }
+    /* The status light, as in the editor's status bar: amber, breathing */
+    #loading .led { display: inline-block; width: 7px; height: 7px; margin-right: 7px; vertical-align: 1px;
+                    border-radius: 50%; background: #ffb030; box-shadow: 0 0 6px 1px rgba(255, 176, 48, 0.7);
+                    animation: breathe 1.6s ease-in-out infinite; }
+    @keyframes breathe { 50% { opacity: 0.35; box-shadow: none; } }
+    @media (prefers-reduced-motion: reduce) { #loading .led { animation: none; } }
     @media (prefers-color-scheme: dark) {
-      html, body { background: linear-gradient(to bottom, #3a414b, #2b313a); }
-      #loading { color: #a4aeba; }
-      #loading h1, #loading p { text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.6); }
+      html, body { background: linear-gradient(to bottom, #333943, #22272e); }
+      #loading { --desk: linear-gradient(to bottom, #16191e, #07080a); }
     }
   </style>
 </head>
@@ -46,6 +65,6 @@
       if ((e.ctrlKey || e.metaKey) && !e.altKey && ["=", "+", "-", "_", "0"].includes(e.key)) e.preventDefault();
     }, true);
   </script>
-  <div id="loading"><h1>Reso</h1><p>Loading the editor…</p></div>
+  <div id="loading"><div class="bezel"><div class="screen"><h1>Reso</h1><p><span class="led"></span>Loading the editor…</p></div></div></div>
 </body>
 </html>

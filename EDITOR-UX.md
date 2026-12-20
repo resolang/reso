@@ -140,7 +140,7 @@ Not done yet, in order of value:
 
 - **Switch tool.** Click a wire group to turn it on or off, also while running: any wire becomes a button, for trying a latch or an adder without repainting. An ordinary edit (undoable, saved in the PNG). Worth having in the player too, where an embed you can poke is far more fun than one you only watch. Alt+click could watch the group, giving watches an obvious home (today they are a checkbox in the selection info).
 - **Probe.** Hover outlines the whole region or wire group under the pointer, with its state and what it touches, in the status bar. Could be a hover mode of the Cursor instead (see 8). Also for the player.
-- **Parts (stamps).** A few ready-made pieces to place like a paste (arrows, Enter): AND, XOR, NOT, a latch, and above all a wire crossing, whose rules (inputs in a straight line, isolated) are easy to get wrong. `examples/basics` has most of them.
+- **Parts (stamps).** A few ready-made pieces to place like a paste (arrows, Enter): AND, XOR, NOT, a latch, and above all a wire crossing, whose rules (inputs in a straight line, isolated) are easy to get wrong. `examples/basics` has most of them. **Done** as the components panel (46dfc12), except the wire crossing.
 - **Mirror drawing.** Drawing tools repeat each stroke across a vertical or horizontal axis. Low priority: less useful for circuits than for pixel art.
 - Flip and Rotate are actions on the selection more than tools; if the grid needs room for Switch or Parts, they could move to a small row of buttons under the grid (they are already in the Board menu).
 

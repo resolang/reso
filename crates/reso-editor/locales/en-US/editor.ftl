@@ -88,6 +88,24 @@ file-share-link-web-only = Only in the browser version
 file-export-gif = Export GIF…
 # Submenu listing the bundled example circuits (their names stay as they are).
 file-examples = Examples
+# Submenu of File: the last few boards you moved away from (by opening or
+# making another), newest first. Each entry: the board's name, then when.
+file-recent = Recent
+file-recent-none = No recent boards
+file-recent-entry = { $name } ({ $ago })
+recent-just-now = just now
+recent-minutes-ago = { $n ->
+        [one] 1 minute ago
+       *[other] { $n } minutes ago
+    }
+recent-hours-ago = { $n ->
+        [one] 1 hour ago
+       *[other] { $n } hours ago
+    }
+recent-days-ago = { $n ->
+        [one] 1 day ago
+       *[other] { $n } days ago
+    }
 # File type in the open-file dialog.
 file-filter-png = PNG image
 # Name of a board that was never saved; also the default file name.

@@ -36,6 +36,7 @@
 - Editor and player: every button and key presses the same way (1px down, no gloss, a shadow inside its top edge), and keyboard focus (Tab) shows a white gap and a blue ring around it.
 - Editor: menus open at once, without fading in.
 - Editor: zoomed in past 2x, the round brush's outline follows the pixels it really covers instead of a circle.
+- Editor: File > Recent keeps the last 5 boards you moved away from (by opening another board, an example, or a new one), with how long ago, kept between visits; opening one is undoable. Empty boards are not kept.
 - Editor: Fill spreads across the board's edges, like everything else on the torus.
 - Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
 - Editor: the side panel drops its headings (Tools, Colors, Wires, Nodes, Selection), so the selection details fit on smaller screens, and no longer names the primary color under the color chips. The panel collapses and expands with a small tab on its edge, over the canvas's top left, instead of a button inside it.

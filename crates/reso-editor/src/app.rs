@@ -8,6 +8,7 @@ use reso::{Resel, ResoCircuit};
 use crate::doc::{self, Px, WireColor, EMPTY};
 use crate::gesture;
 use crate::history::History;
+use crate::recent;
 use crate::i18n::tr;
 use crate::tr;
 use crate::io::{self, Inbox};
@@ -20,6 +21,8 @@ const KEY_NAME: &str = "reso-editor/name";
 const KEY_SETTINGS: &str = "reso-editor/settings";
 /// "1" when the autosaved board has changes not saved to a file
 const KEY_UNSAVED: &str = "reso-editor/unsaved";
+/// The last few boards left behind (File > Recent), see `recent.rs`
+const KEY_RECENT: &str = "reso-editor/recent";
 
 /// Example circuits bundled with the editor: (name, PNG bytes)
 pub const EXAMPLES: &[(&str, &[u8])] = &[
@@ -271,6 +274,8 @@ pub struct EditorApp {
   /// Files dropped on the window, read but not yet decoded
   drop_inbox: Inbox,
   message: String,
+  /// Boards left behind, for File > Recent
+  recent: recent::Recent,
   /// The message as last shown, and when it changed (its light fades from then)
   message_seen: String,
   message_at: f64,
@@ -440,12 +445,16 @@ impl EditorApp {
       message: String::new(),
       message_seen: String::new(),
       message_at: f64::NEG_INFINITY,
+      recent: recent::Recent::default(),
       saved_gen: 0,
       file_gen: 0,
       title: String::new(),
       themed: false,
     };
 
+    if let Some(r) = storage.and_then(|s| s.get_string(KEY_RECENT)) {
+      app.recent = recent::Recent::from_storage(&r);
+    }
     let restored = storage.and_then(|s| {
       let b64 = s.get_string(KEY_DOC)?;
       let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
@@ -549,9 +558,34 @@ impl EditorApp {
   /// Open another board (new, open, example) as one undoable step: undo
   /// brings back the board before it, with its name.
   fn replace_doc(&mut self, name: String, img: RgbaImage) {
+    self.remember_board();
     let before = std::mem::replace(&mut self.img, doc::blank(1, 1));
     self.history.push_doc(before, std::mem::replace(&mut self.name, name));
     self.load_image(img);
+  }
+
+  /// Keep the board being left in File > Recent, unless it is all Empty.
+  fn remember_board(&mut self) {
+    if self.img.pixels().all(|p| *p == EMPTY) {
+      return;
+    }
+    if let Ok(bytes) = doc::encode_png(&self.img) {
+      let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+      self.recent.push(&self.display_name(), b64, recent::now());
+    }
+  }
+
+  /// Open board `i` of File > Recent (undoable, like opening a file).
+  fn open_recent(&mut self, i: usize) {
+    let Some(entry) = self.recent.take(i) else { return };
+    let img = base64::engine::general_purpose::STANDARD.decode(&entry.png_b64).ok().and_then(|b| doc::decode_png(&b).ok());
+    match img {
+      Some(img) => {
+        self.replace_doc(entry.name.clone(), img);
+        self.message = tr!("msg-opened", name = entry.name.as_str());
+      }
+      None => self.message = tr!("msg-open-failed", name = entry.name.as_str(), error = "PNG"),
+    }
   }
 
   /// Show a new image: stop the run, clear selections and watches, recompile.
@@ -1101,6 +1135,21 @@ impl EditorApp {
           self.gif_dialog = Some(GifDialog { steps: 16, delay_ms: 100, scale: 8 });
         }
         ui.separator();
+        ui.menu_button(tr("file-recent"), |ui| {
+          if self.recent.entries.is_empty() {
+            ui.add_enabled(false, egui::Button::new(tr("file-recent-none")));
+          }
+          let now = recent::now();
+          let mut open = None;
+          for (i, e) in self.recent.entries.iter().enumerate() {
+            if ui.button(tr!("file-recent-entry", name = e.name.as_str(), ago = recent::ago(e.time, now))).clicked() {
+              open = Some(i);
+            }
+          }
+          if let Some(i) = open {
+            self.open_recent(i);
+          }
+        });
         ui.menu_button(tr("file-examples"), |ui| {
           for (i, (name, _)) in EXAMPLES.iter().enumerate() {
             if ui.button(*name).clicked() {
@@ -2329,6 +2378,10 @@ impl eframe::App for EditorApp {
     }
     storage.set_string(KEY_UNSAVED, if self.unsaved() { "1" } else { "0" }.into());
     storage.set_string(KEY_SETTINGS, self.settings_string());
+    if self.recent.dirty {
+      storage.set_string(KEY_RECENT, self.recent.to_storage());
+      self.recent.dirty = false;
+    }
   }
 
   fn auto_save_interval(&self) -> std::time::Duration {
@@ -2793,6 +2846,25 @@ mod tests {
     assert_eq!(bezel_width(32.0), BEZEL);
     assert_eq!(bezel_width(GRID_ZOOM / 2.0), BEZEL / 2.0);
     assert!(bezel_width(0.5) < 1.0);
+  }
+
+  #[test]
+  fn a_board_left_behind_is_in_recent() {
+    let mut app = EditorApp::with_storage(None);
+    assert!(app.recent.entries.is_empty(), "the startup example is not a board left behind");
+    let first = app.img.clone();
+    app.load_example(1);
+    assert_eq!(app.recent.entries.len(), 1);
+    assert_eq!(app.recent.entries[0].name, EXAMPLES[0].0);
+    // Opening it brings the board back, and leaves the other one in Recent
+    app.open_recent(0);
+    assert_eq!(app.img, first);
+    assert_eq!(app.recent.entries.len(), 1);
+    assert_eq!(app.recent.entries[0].name, EXAMPLES[1].0);
+    // An empty board is not worth keeping
+    app.replace_doc("blank".into(), doc::blank(4, 4));
+    app.load_example(0);
+    assert_eq!(app.recent.entries[0].name, EXAMPLES[0].0);
   }
 
   #[test]

@@ -24,6 +24,8 @@ There is no dirty marker anywhere. Proposal: a dot or `*` after the name in the 
 
 ### 3. Autosave is one slot
 
+**Done (2026-12-19):** File > Recent, 5 boards (`recent.rs`), capped at 1.5 MB of base64 in all; a board joins when you move away from it (open, example, new), not when it is autosaved.
+
 A crash-proof autosave that then gets overwritten by an example is worse than it looks. Keep the last few boards (e.g. 5, by name and time) in storage and offer them under File > Recent. Small boards are a few KB as PNG; cap by total bytes.
 
 ## P2: the side panel hides what matters

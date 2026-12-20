@@ -26,7 +26,7 @@ What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circ
 | B | Pencil | Draw with the primary color (left button) or the secondary color (right button). |
 | L | Line | Draw a straight line. |
 | [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 60 pixels. The slider under the tools goes to 24; type in a bigger size. The button beside it switches between a square and a round brush. <!-- Claude-written --> |
-| F | Fill | Fill the area of one color under the pointer. |
+| F | Fill | Fill the area of one color under the pointer. In **Region** mode (the switch under the tools, or Shift+click), fill the whole region the simulation sees instead: wires join diagonally, and on and off wires of one color are one region. A wire color then keeps each pixel on or off. <!-- Claude-written --> |
 | I | Pick | Pick up a color from the board. |
 | R | Rectangle | Draw a rectangle, outlined or filled. |
 | E | Circle | Draw a circle or ellipse, outlined or filled. <!-- Claude-written --> |
@@ -39,9 +39,13 @@ The buttons under Flip and Rotate set which way a click turns (handy on touch sc
 
 Panning also works with two fingers or the middle mouse button, with any tool. Pinch, or hold Ctrl and scroll, to zoom.
 
+**Cmd+=**, **Cmd+-** and **Cmd+0** (Ctrl on Windows and Linux) zoom in, out and to fit, and the zoom level sits between − and + buttons in the status bar; click it to go between fit, 1× and 8×. Shift+scroll pans sideways. When the board is bigger than the window, a minimap in the corner shows all of it; click or drag on it to move there. <!-- Claude-written -->
+
 ## Colors
 
-The palette panel groups the colors into **Wires** (orange, sapphire and lime, each off and on) and **Nodes** (AND, XOR, Input, Output, Empty). Keys **1** to **0** pick palette colors, and **X** swaps the primary and secondary color. The circle after **Empty** is a decoration color of your choice. <!-- Claude-written -->
+The palette has the wires (orange, sapphire and lime, each off and on), then the nodes (AND, XOR, Input, Output) and Empty. Keys **1** to **0** pick palette colors and **`** picks Empty; with **Shift** they set the secondary color. **X** swaps the primary and secondary color, and **Alt+click** (Option on a Mac) picks up the color under the pointer with any tool. The swatch after **Empty** is a decoration color of your choice. <!-- Claude-written -->
+
+Each palette key shows, faintly, the character its class has in Reso's text boards (o O s S l L for the wires, & ^ + = for the nodes, . for Empty); **Bold ASCII on palette** in the View menu makes them easy to read. <!-- Claude-written -->
 
 When zoomed in, input, AND, XOR and output pixels show their symbols (+ & ^ =); turn them off with **Node symbols** in the View menu. <!-- Claude-written -->
 
@@ -54,6 +58,8 @@ With the Cursor, a click selects the whole region under the pointer: one node, o
 
 **Shift+Arrows** nudges the selection one pixel, or the whole board when nothing is selected.
 
+**Invert selection** in the Edit menu selects every pixel that is not selected; Delete clears them and Shift+Arrows moves them (copy and cut need a rectangle). **Esc** first cancels a paste or a drag, and pressed again, deselects. A paste follows the pointer, centered on it; the arrow keys move it and Enter places it. <!-- Claude-written -->
+
 ## The torus
 
 A Reso board wraps around at its edges, so the right edge touches the left and the top touches the bottom. Moving a selection or nudging the board wraps too. **Show wrap-around** in the View menu draws the neighbouring copies of the board around it. With it on, you can draw and select past the edge, and what you do lands on the other side.
@@ -62,7 +68,7 @@ A Reso board wraps around at its edges, so the right edge touches the left and t
 
 | Button | Key | |
 |--------|-----|-|
-| Play / Pause | Space | Run continuously. The run bar shows the step count and the measured steps per second. |
+| Play / Pause | Space | Run continuously. The run bar shows the step count. The speed field sets the steps per second (right-click it for presets), and its tooltip gives the measured rate. <!-- Claude-written --> |
 | Step | . | Run one step. |
 | Back | , | Go back a step. While running fast, it goes back one frame's worth of steps. |
 | Reset | | Return to the image as it was when the run started. |
@@ -70,7 +76,7 @@ A Reso board wraps around at its edges, so the right edge touches the left and t
 
 You can edit while the circuit runs. With **Live compile** on, every edit recompiles the circuit. With it off, the running circuit keeps its old shape until you press Compile once or Reset (the button is enabled only while edits are waiting). <!-- Claude-written -->
 
-Back keeps a limited history and forgets it when you edit. Very large boards keep none.
+Back keeps a limited history and forgets it when you edit. Very large boards keep none. When Back is unavailable, its tooltip says why. <!-- Claude-written -->
 
 ## The board
 
@@ -85,6 +91,7 @@ In the Board menu:
 In the File menu:
 
 - **Open PNG…**, or dropping a PNG on the window, opens a board. **Examples** has a few to start from.
+- **Recent** keeps the last five boards you moved away from (by opening another, or making a new one), with a picture of each, between visits. Opening a board can be undone. <!-- Claude-written -->
 - **Open URL…** opens a PNG from the web. In the browser, `?src=<url>` in the page address opens one at startup.
 - **Export GIF…** records the run as an animated GIF.
 - **Copy share link** (browser only) copies a link with the board itself inside it, after `#png=`. This works for small boards only; for bigger ones, share the PNG. The part after `#` stays in the browser and is never sent to a server.
@@ -92,6 +99,8 @@ In the File menu:
 ## Theme
 
 The theme, in the View menu, follows your system's light or dark setting by default, or can be set to light or dark.
+
+The rest of the View menu turns parts of the window on and off: the minimap, the pixel grid, wrap-around, node symbols, bold ASCII on the palette, the thin side panel, and (under **Status bar**) each part of the status bar. <!-- Claude-written -->
 
 ## The player
 

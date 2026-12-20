@@ -535,6 +535,7 @@ impl EditorApp {
         Some(("round", v)) => self.brush_round = v == "1",
         Some(("glyphs", v)) => self.show_glyphs = v == "1",
         Some(("ascii", v)) => self.bold_ascii = v == "1",
+        Some(("minimap", v)) => self.show_minimap = v == "1",
         Some(("status", v)) => self.status = StatusParts::from_letters(v),
         _ => {}
       }
@@ -543,7 +544,7 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={};ascii={};status={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={};ascii={};minimap={};status={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
@@ -555,6 +556,7 @@ impl EditorApp {
       self.finger_taps as u8,
       self.show_glyphs as u8,
       self.bold_ascii as u8,
+      self.show_minimap as u8,
       self.status.letters()
     )
   }
@@ -4076,6 +4078,7 @@ mod tests {
     h.app.brush_round = true;
     h.app.show_glyphs = false;
     h.app.bold_ascii = true;
+    h.app.show_minimap = false;
     h.app.status.stats = true;
     h.app.status.pixel = false;
     let s = h.app.settings_string();
@@ -4088,6 +4091,7 @@ mod tests {
     assert!(other.brush_round);
     assert!(!other.show_glyphs);
     assert!(other.bold_ascii);
+    assert!(!other.show_minimap);
     assert_eq!(other.status, StatusParts { stats: true, pixel: false, ..StatusParts::default() });
     assert!(!StatusParts::default().stats, "wire stats are off until turned on");
     other.load_settings("status=Z");

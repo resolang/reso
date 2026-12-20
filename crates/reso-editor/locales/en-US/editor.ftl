@@ -146,6 +146,10 @@ view-wrap = Show wrap-around (torus)
 # Checkbox: draws + & ^ = on input, AND, XOR and output pixels when zoomed in.
 view-glyphs = Node symbols (+ & ^ =)
 view-glyphs-hint = When zoomed in, mark input, AND, XOR and output pixels with their symbols
+# View menu: each palette key shows, faintly, the character for its class in
+# Reso's text boards (o O s S l L & ^ + = .); this makes them easy to read.
+view-bold-ascii = Bold ASCII on palette
+view-bold-ascii-hint = Show each color's ASCII character (o O s S l L & ^ + = .) clearly, not faintly
 view-thin-panel = Thin side panel (icons only)
 # Submenu of View: which parts of the status bar (bottom of the window) show.
 view-status-bar = Status bar

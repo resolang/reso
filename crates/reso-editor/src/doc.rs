@@ -68,6 +68,24 @@ pub fn px_of(resel: Resel) -> Px {
   Rgba::<u8>::from(resel)
 }
 
+/// The character for a class in Reso's ASCII boards (`reselboard::ascii_to_reselboard`):
+/// o O s S l L for the wires off and on, & ^ + = for the nodes, . for Empty.
+pub fn ascii_of(resel: Resel) -> &'static str {
+  match resel {
+    Resel::WireOrangeOff => "o",
+    Resel::WireOrangeOn => "O",
+    Resel::WireSapphireOff => "s",
+    Resel::WireSapphireOn => "S",
+    Resel::WireLimeOff => "l",
+    Resel::WireLimeOn => "L",
+    Resel::AND => "&",
+    Resel::XOR => "^",
+    Resel::Input => "+",
+    Resel::Output => "=",
+    Resel::Empty => ".",
+  }
+}
+
 /// A new board filled with Empty.
 pub fn blank(width: u32, height: u32) -> RgbaImage {
   RgbaImage::from_pixel(width.clamp(1, MAX_SIDE), height.clamp(1, MAX_SIDE), EMPTY)
@@ -608,6 +626,13 @@ pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn ascii_of_reads_back() {
+    for resel in reso::resel::PALETTE_RESEL.into_iter().chain([Resel::Empty]) {
+      assert_eq!(Resel::from(ascii_of(resel)), resel);
+    }
+  }
 
   #[test]
   fn outline_of_pixels() {

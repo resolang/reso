@@ -217,6 +217,8 @@ pub struct EditorApp {
   hover_outline: Option<HoverOutline>,
   /// Symbols on node pixels (+ & ^ =) when zoomed in
   show_glyphs: bool,
+  /// The ASCII characters on the palette keys easy to read, not faint
+  bold_ascii: bool,
   /// Which segments of the status bar show (View > Status bar)
   status: StatusParts,
   hover: Option<(i64, i64)>,
@@ -413,6 +415,7 @@ impl EditorApp {
       sel_outline: None,
       hover_outline: None,
       show_glyphs: true,
+      bold_ascii: false,
       status: StatusParts::default(),
       hover: None,
       last_img_rect: Rect::NOTHING,
@@ -531,6 +534,7 @@ impl EditorApp {
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         Some(("round", v)) => self.brush_round = v == "1",
         Some(("glyphs", v)) => self.show_glyphs = v == "1",
+        Some(("ascii", v)) => self.bold_ascii = v == "1",
         Some(("status", v)) => self.status = StatusParts::from_letters(v),
         _ => {}
       }
@@ -539,7 +543,7 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={};status={}",
+      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={};ascii={};status={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
@@ -550,6 +554,7 @@ impl EditorApp {
       if self.side_collapsed { "thin" } else { "full" },
       self.finger_taps as u8,
       self.show_glyphs as u8,
+      self.bold_ascii as u8,
       self.status.letters()
     )
   }
@@ -1326,6 +1331,7 @@ impl EditorApp {
         ui.checkbox(&mut self.show_grid, tr("view-grid"));
         ui.checkbox(&mut self.show_wrap, tr("view-wrap"));
         ui.checkbox(&mut self.show_glyphs, tr("view-glyphs")).on_hover_text(tr("view-glyphs-hint"));
+        ui.checkbox(&mut self.bold_ascii, tr("view-bold-ascii")).on_hover_text(tr("view-bold-ascii-hint"));
         ui.checkbox(&mut self.side_collapsed, tr("view-thin-panel"));
         ui.menu_button(tr("view-status-bar"), |ui| {
           let st = &mut self.status;
@@ -1817,12 +1823,15 @@ impl EditorApp {
     let key = hint.as_deref().map(|k| format!("  ({k})")).unwrap_or_default();
     let name = if split { format!("{text} – {}", px_name(px)) } else { px_name(px) };
     let lit = doc::resel_of(px).wire_state() == Some(true);
+    // Its character in ASCII boards, for palette colors only
+    let resel = doc::resel_of(px);
+    let ascii = if doc::px_of(resel) == px { theme::Ascii { text: doc::ascii_of(resel), bold: self.bold_ascii } } else { theme::Ascii::NONE };
     let r = if split {
       theme::split_swatch_button(ui, px.0, &px_name(px), width, selected, if self.side_collapsed { 6.0 } else { f32::INFINITY })
     } else if self.side_collapsed {
-      theme::swatch_only(ui, color32(px), &px_name(px), width, selected, lit)
+      theme::swatch_only(ui, color32(px), &px_name(px), width, selected, lit, ascii)
     } else {
-      theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected, lit)
+      theme::swatch_button(ui, color32(px), text, hint.as_deref(), width, selected, lit, ascii)
     }
     .on_hover_text(format!("{name}{key}\n{}", tr("palette-hint")));
     if r.clicked() {
@@ -3914,6 +3923,11 @@ mod tests {
     harness.state_mut().pan = Vec2::new(300.0, 200.0);
     harness.run_steps(3);
     harness.render().expect("render").save(path.replace(".png", "-minimap.png")).expect("save");
+    // The palette's ASCII characters made easy to read (View menu)
+    harness.state_mut().bold_ascii = true;
+    harness.run_steps(2);
+    harness.render().expect("render").save(path.replace(".png", "-ascii.png")).expect("save");
+    harness.state_mut().bold_ascii = false;
     let st = harness.state_mut();
     st.tool = Tool::Cursor;
     st.zoom = 1.0;
@@ -4061,6 +4075,7 @@ mod tests {
     h.app.brush = 5;
     h.app.brush_round = true;
     h.app.show_glyphs = false;
+    h.app.bold_ascii = true;
     h.app.status.stats = true;
     h.app.status.pixel = false;
     let s = h.app.settings_string();
@@ -4072,6 +4087,7 @@ mod tests {
     assert_eq!(other.brush, 5);
     assert!(other.brush_round);
     assert!(!other.show_glyphs);
+    assert!(other.bold_ascii);
     assert_eq!(other.status, StatusParts { stats: true, pixel: false, ..StatusParts::default() });
     assert!(!StatusParts::default().stats, "wire stats are off until turned on");
     other.load_settings("status=Z");

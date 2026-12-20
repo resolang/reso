@@ -620,24 +620,43 @@ pub fn side_tab(ui: &mut egui::Ui, icon: Icon, label: &str) -> Response {
 }
 
 /// A palette key with no text (the thin side panel): the whole key is the color.
-pub fn swatch_only(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool, lit: bool) -> Response {
-  keycap_button(ui, swatch, ("", label), None, width, selected, lit)
+pub fn swatch_only(ui: &mut egui::Ui, swatch: Color32, label: &str, width: f32, selected: bool, lit: bool, ascii: Ascii) -> Response {
+  keycap_button(ui, swatch, ("", label), None, width, selected, lit, ascii)
+}
+
+/// A class's ASCII character on its palette key, and how strongly it shows:
+/// faint (`bold` false) or easy to read
+#[derive(Clone, Copy)]
+pub struct Ascii<'a> {
+  pub text: &'a str,
+  pub bold: bool,
+}
+
+impl Ascii<'_> {
+  pub const NONE: Ascii<'static> = Ascii { text: "", bold: false };
+
+  /// How much of the key's ink color it gets
+  pub fn alpha(&self) -> f32 {
+    if self.bold { 0.85 } else { 0.22 }
+  }
 }
 
 /// A palette key: a keycap made of the color itself (lighter at the top,
 /// darker at the bottom, glossy), its text dark or white, whichever reads
 /// better on it. `selected` presses it in and rings it; `lit` (an "on" wire)
 /// gives it a faint glow.
-pub fn swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, hint: Option<&str>, width: f32, selected: bool, lit: bool) -> Response {
-  keycap_button(ui, swatch, (text, text), hint, width, selected, lit)
+#[allow(clippy::too_many_arguments)]
+pub fn swatch_button(ui: &mut egui::Ui, swatch: Color32, text: &str, hint: Option<&str>, width: f32, selected: bool, lit: bool, ascii: Ascii) -> Response {
+  keycap_button(ui, swatch, (text, text), hint, width, selected, lit, ascii)
 }
 
-fn keycap_button(ui: &mut egui::Ui, swatch: Color32, (text, label): (&str, &str), hint: Option<&str>, width: f32, selected: bool, lit: bool) -> Response {
+#[allow(clippy::too_many_arguments)]
+fn keycap_button(ui: &mut egui::Ui, swatch: Color32, (text, label): (&str, &str), hint: Option<&str>, width: f32, selected: bool, lit: bool, ascii: Ascii) -> Response {
   let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h(ui)), Sense::click());
   resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
   if ui.is_rect_visible(rect) {
     let state = KeyState { selected, hovered: resp.hovered(), down: resp.is_pointer_button_down_on(), lit };
-    paint_keycap(ui.painter(), rect, swatch, text, hint, state);
+    paint_keycap(ui.painter(), rect, swatch, text, hint, state, ascii);
     focus_ring(ui, &resp, rect, 6.0);
   }
   resp
@@ -651,7 +670,7 @@ struct KeyState {
   lit: bool,
 }
 
-fn paint_keycap(painter: &egui::Painter, rect: Rect, color: Color32, text: &str, hint: Option<&str>, s: KeyState) {
+fn paint_keycap(painter: &egui::Painter, rect: Rect, color: Color32, text: &str, hint: Option<&str>, s: KeyState, ascii: Ascii) {
   let radius = 6.0;
   let pressed = s.selected || s.down;
   // Pressed in, the key sits 1px lower and casts no shadow
@@ -697,9 +716,17 @@ fn paint_keycap(painter: &egui::Painter, rect: Rect, color: Color32, text: &str,
   if !text.is_empty() {
     let font = FontId::new(14.0, FontFamily::Name(BOLD.into()));
     let right = if hint.is_some() { 14.0 } else { 4.0 };
-    let pos = Rect::from_min_max(rect.min + Vec2::new(4.0, 0.0), rect.max - Vec2::new(right, 0.0)).center() + nudge;
+    // Clear of the ASCII character at the left, if there is one
+    let left = if ascii.text.is_empty() { 4.0 } else { 16.0 };
+    let pos = Rect::from_min_max(rect.min + Vec2::new(left, 0.0), rect.max - Vec2::new(right, 0.0)).center() + nudge;
     painter.text(pos + Vec2::new(0.0, dy), Align2::CENTER_CENTER, text, font.clone(), shadow);
     painter.text(pos, Align2::CENTER_CENTER, text, font, ink);
+  }
+  if !ascii.text.is_empty() {
+    // At the left of a named key; in the middle of a bare swatch
+    let font = FontId::new(14.0, FontFamily::Name(BOLD.into()));
+    let (pos, align) = if text.is_empty() { (rect.center(), Align2::CENTER_CENTER) } else { (rect.left_center() + Vec2::new(8.0, 0.0), Align2::LEFT_CENTER) };
+    painter.text(pos + nudge, align, ascii.text, font, ink.gamma_multiply(ascii.alpha()));
   }
   if let Some(hint) = hint {
     let pos = rect.right_center() + Vec2::new(-8.0, 0.0) + nudge;

@@ -392,7 +392,9 @@ use super::*;
     }
 
     let (a, b, lamp, carry) = ((12, 3), (16, 10), (35, 6), (35, 16));
-    let gates: [(&str, Vec<((usize, usize), fn(bool, bool) -> bool)>); 4] = [
+    // Each example, with the lamps to check: where, and what they should show
+    type Lamps = Vec<((usize, usize), fn(bool, bool) -> bool)>;
+    let gates: [(&str, Lamps); 4] = [
       ("or_gate", vec![(lamp, |a, b| a || b)]),
       ("and_gate", vec![(lamp, |a, b| a && b)]),
       ("xor_gate", vec![(lamp, |a, b| a ^ b)]),

@@ -84,7 +84,7 @@ fn run(args: Args) -> Result<(), String> {
   let start_time = SystemTime::now();
 
   if args.verbose {
-    println!("Simulating {} iterations on {}", args.numiter, &args.input);
+    println!("Simulating {} iterations on {}", args.numiter, args.input);
   }
 
   // Index from 1 to N, inclusive. "0" is the input image

@@ -107,6 +107,8 @@ Since regions are the unit of meaning, a modifier on Fill (or Cmd+click with the
 
 ### 13. Run bar
 
+**Done (2026-12-19):** Run N steps (field + Run beside Reset, 1 to 100000), speed presets on right-click of the speed field, and Back's tooltip gives the reason it is unavailable. (Typed speed and the measured rate were done earlier.)
+
 - **Done (2026-12-18):** Live compile is a toggle button, and Compile is an icon button beside it (a 1 in a circular arrow, tooltip "Compile once"), enabled only while edits wait.
 - ~~**Compile** is shown even with Live compile on, where it is always disabled. Hide it (and the checkbox's neighbor space) when Live is on; with Live off, its `Compile*` state is the useful signal.~~
 - **Speed** is a log slider from 0.5 to 1000. Add preset clicks (1, 8, 60, max) or let the number box take typed input with steps/s, and show when the measured rate falls short of the set speed (the measured rate exists, but sits away from the slider).

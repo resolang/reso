@@ -163,16 +163,26 @@ run-play = Play
 run-pause = Pause
 run-back = Back
 run-back-hint = Step back (,)
+# Second line of Back's tooltip, when Back is unavailable: why.
+run-back-too-big = The board is too large to keep earlier steps.
+run-back-stale = Edits are waiting to be compiled.
+run-back-none = No earlier step since the last edit or reset.
+# A field (a number of steps) and a button beside Step: run that many steps, then pause.
+run-n = Run
+run-n-hint = Run this many steps at once, then pause
 run-step = Step
 run-reset = Reset
 run-reset-hint = Back to the image as it was when the run started
 run-speed = Speed
 # Tooltip on the speed slider and the speed field beside it.
-run-speed-hint = Steps per second. The slider goes up to 240; type in the field for 0.01 to 1200.
+run-speed-hint = Steps per second. The slider goes up to 240; type in the field for 0.01 to 1200, or right-click it for presets.
+# In the speed field's right-click menu, e.g. "60 steps/s".
+run-rate-preset = { $rate } steps/s
 # Unit after the speed slider, and after the measured speed, e.g. "12 steps/s".
 unit-steps-per-s = steps/s
 # Shorter unit, after the player's speed slider, e.g. "16/s".
 unit-per-s = /s
+unit-steps = steps
 # A toggle button: on (highlighted) or off.
 run-live = Live compile
 run-live-hint = Recompile after every edit. When off, edits wait for Compile once or Reset.

@@ -232,6 +232,8 @@ pub struct EditorApp {
   clipboard: Option<RgbaImage>,
   clip_texture: Option<TextureHandle>,
   pasting: bool,
+  /// How many steps "Run" takes at once
+  run_n: u32,
   /// Arrow-key nudges of the paste preview, from where the pointer puts it
   paste_nudge: (i64, i64),
   region_anchor: Option<(usize, usize)>,
@@ -418,6 +420,7 @@ impl EditorApp {
       clip_texture: None,
       pasting: false,
       paste_nudge: (0, 0),
+      run_n: 10,
       region_anchor: None,
       moved_xys: None,
       region_sel: None,
@@ -770,6 +773,19 @@ impl EditorApp {
   }
 
   /// (Not while edits wait for a compile: going back recompiles from the image.)
+  /// Why Back is unavailable, if it is.
+  fn back_unavailable(&self) -> Option<String> {
+    if self.can_step_back() {
+      None
+    } else if self.img.as_raw().len() > Self::BACK_BUDGET / 8 {
+      Some(tr("run-back-too-big"))
+    } else if self.stale() {
+      Some(tr("run-back-stale"))
+    } else {
+      Some(tr("run-back-none"))
+    }
+  }
+
   fn can_step_back(&self) -> bool {
     !self.stale() && self.run_back.back().is_some_and(|b| b.2 == self.edit_gen)
   }
@@ -1329,7 +1345,11 @@ impl EditorApp {
       if play_r.on_hover_text("Space").clicked() {
         self.toggle_run();
       }
-      if back_r.on_hover_text(tr("run-back-hint")).clicked() {
+      let back_r = match self.back_unavailable() {
+        Some(why) => back_r.on_disabled_hover_text(format!("{}\n{why}", tr("run-back-hint"))),
+        None => back_r.on_hover_text(tr("run-back-hint")),
+      };
+      if back_r.clicked() {
         self.step_back();
       }
       if step_r.on_hover_text(".").clicked() {
@@ -1338,6 +1358,16 @@ impl EditorApp {
       }
       if reset_r.on_hover_text(tr("run-reset-hint")).clicked() {
         self.reset();
+      }
+      // Run a number of steps at once, then pause
+      theme::lcd(ui, |ui| {
+        let suffix = format!(" {}", tr("unit-steps"));
+        ui.add(egui::DragValue::new(&mut self.run_n).range(1..=RUN_N_MAX).speed(0.5).suffix(suffix).min_size(Vec2::new(84.0, 22.0)))
+          .on_hover_text(tr("run-n-hint"))
+      });
+      if theme::button(ui, Icon::Step, &tr("run-n"), false, true).on_hover_text(tr("run-n-hint")).clicked() {
+        self.running = false;
+        self.step(self.run_n as u64);
       }
       ui.separator();
       let label = tr("run-speed");
@@ -1360,6 +1390,13 @@ impl EditorApp {
         let w = widest + 2.0 * ui.spacing().button_padding.x + 2.0;
         ui.add(egui::DragValue::new(&mut self.speed).range(sim::SPEED_TYPED).speed(0.2).max_decimals(2).suffix(suffix).min_size(Vec2::new(w, 22.0)))
           .on_hover_text(speed_hint)
+          .context_menu(|ui| {
+            for preset in SPEED_PRESETS {
+              if ui.button(tr!("run-rate-preset", rate = preset)).clicked() {
+                self.speed = preset as f32;
+              }
+            }
+          });
       });
       ui.separator();
       // Live compile: a toggle (accent while on); beside it, compile once
@@ -2706,6 +2743,12 @@ fn palette_key(resel: Resel) -> Option<String> {
   (i < 10).then(|| ((i + 1) % 10).to_string())
 }
 
+/// The most steps "Run" takes at once
+const RUN_N_MAX: u32 = 100_000;
+
+/// Speeds offered on a right click on the speed field, steps per second
+const SPEED_PRESETS: [u32; 4] = [1, 8, 60, 240];
+
 /// Width of the bezel around the board on the canvas, in screen pixels, at
 /// zooms where the pixel grid shows.
 const BEZEL: f32 = 10.0;
@@ -2958,6 +3001,22 @@ mod tests {
     app.replace_doc("blank".into(), doc::blank(4, 4));
     app.load_example(0);
     assert_eq!(app.recent.entries[0].name, EXAMPLES[0].0);
+  }
+
+  #[test]
+  fn run_takes_n_steps_and_back_says_why_not() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    assert_eq!(h.state().back_unavailable(), Some(tr("run-back-none")));
+    h.state_mut().run_n = 7;
+    h.get_by_label("Run").click();
+    h.run_steps(2);
+    assert_eq!(h.state().steps, 7);
+    assert!(!h.state().running);
+    assert_eq!(h.state().back_unavailable(), None);
   }
 
   #[test]

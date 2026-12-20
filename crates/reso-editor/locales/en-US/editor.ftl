@@ -47,6 +47,12 @@ tool-circle-help = Ellipse draw. Shift: 1:1. Cmd/Ctrl: From center.
 
 # Checkbox under the tools when the Rect tool is chosen.
 rect-filled = Filled
+# Fill's two modes, in the tool options. Pixels: touching pixels of one color.
+# Region: a whole region as the simulation sees it.
+fill-pixels = Pixels
+fill-pixels-hint = Fill touching pixels of the same color (Shift+click: by region)
+fill-region = Region
+fill-region-hint = Fill the whole region as the simulation sees it: wires join diagonally, and on and off wires of one color are one region. A wire color keeps each pixel on or off. (Shift+click: by pixels)
 # Which way the Flip and Rotate tools turn (buttons under the tools; short).
 flip-horizontal = Horizontal
 flip-horizontal-hint = Flip left to right
@@ -328,6 +334,11 @@ msg-restored = Restored autosaved { $name }
 msg-opened-example = Opened example { $name }
 msg-example-failed = Could not open example { $name }: { $error }
 msg-opened = Opened { $name }
+# After Fill in Region mode.
+msg-filled-region = Filled a region of { $pixels ->
+        [one] 1 pixel
+       *[other] { $pixels } pixels
+    }
 # After [ or ] changes the brush size.
 msg-brush-size = Brush: { $size } px
 # After Alt+click picks a color; $color is its name.
@@ -430,6 +441,7 @@ help-circle = Circle, ellipse
 help-shift-drag = Rect, Circle: square, circle
 help-cmd-drag = Rect, Circle: draw from the center
 help-shift-click = Flip, Rotate: turn the other way
+help-shift-click-fill = Fill: by region instead of by pixels, or back
 help-palette = Palette colors
 help-empty = Empty
 help-palette-secondary = Palette colors, as the secondary color

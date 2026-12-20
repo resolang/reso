@@ -604,6 +604,24 @@ pub fn recolor_wires(img: &mut RgbaImage, xys: &[(usize, usize)], color: WireCol
   changed
 }
 
+/// Fill a region's pixels with `px` (Fill in Region mode). A wire color on
+/// wire pixels changes only their color: each keeps its own on or off state,
+/// so the circuit's state survives. Anything else is painted exactly.
+pub fn recolor_region(img: &mut RgbaImage, xys: &[(usize, usize)], px: Px) -> bool {
+  let to = resel_of(px);
+  let wire_color = WireColor::of(to).filter(|_| px_of(to) == px);
+  let mut changed = false;
+  for &(x, y) in xys {
+    let here = resel_of(*img.get_pixel(x as u32, y as u32));
+    let new = match (wire_color, here.wire_state()) {
+      (Some(color), Some(on)) => px_of(color.resel(on)),
+      _ => px,
+    };
+    changed |= put(img, x as i64, y as i64, new);
+  }
+  changed
+}
+
 pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
   let mut bytes = Vec::new();
   image::DynamicImage::ImageRgba8(img.clone())
@@ -626,6 +644,25 @@ pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn recolor_region_keeps_wire_states() {
+    let on = px_of(Resel::WireOrangeOn);
+    let off = px_of(Resel::WireOrangeOff);
+    let mut img = RgbaImage::from_pixel(2, 1, on);
+    img.put_pixel(1, 0, off);
+    let xys = [(0, 0), (1, 0)];
+    // A wire color: same states, new color (the picked state does not matter)
+    assert!(recolor_region(&mut img, &xys, px_of(Resel::WireLimeOff)));
+    assert_eq!((resel_of(*img.get_pixel(0, 0)), resel_of(*img.get_pixel(1, 0))), (Resel::WireLimeOn, Resel::WireLimeOff));
+    // Anything else paints exactly
+    assert!(recolor_region(&mut img, &xys, px_of(Resel::AND)));
+    assert!(img.pixels().all(|p| *p == px_of(Resel::AND)));
+    // A wire color on a node region paints exactly too
+    assert!(recolor_region(&mut img, &xys, on));
+    assert!(img.pixels().all(|p| *p == on));
+    assert!(!recolor_region(&mut img, &xys, px_of(Resel::WireOrangeOff)), "already orange: nothing changes");
+  }
 
   #[test]
   fn ascii_of_reads_back() {

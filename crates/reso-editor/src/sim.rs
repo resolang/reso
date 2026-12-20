@@ -134,6 +134,17 @@ pub fn selectable_id(rc: &ResoCircuit, x: usize, y: usize) -> Option<SelId> {
   }
 }
 
+/// The region at (x, y) as the simulation sees it (wires 8-connected, on and
+/// off of one color together; nodes 4-connected; wrapping). None for Empty
+/// and decoration pixels, which form no region.
+pub fn region_at(rc: &ResoCircuit, x: usize, y: usize) -> Option<usize> {
+  if x >= rc.rm.width || y >= rc.rm.height {
+    return None;
+  }
+  let region = rc.rm.xy_to_region[x][y];
+  (region != 0 && rc.rm.region_to_resel[region] != Resel::Empty).then_some(region)
+}
+
 /// The pixels of a wire group or region, by `selectable_id`
 pub fn selectable_xys(rc: &ResoCircuit, (group, i): SelId) -> Vec<(usize, usize)> {
   if group {

@@ -188,6 +188,9 @@ pub struct EditorApp {
   custom: Px,
   /// Rect and Circle draw filled shapes
   rect_filled: bool,
+  /// Fill a whole region (as the simulation sees it), not touching pixels;
+  /// Shift flips it for one click
+  fill_region: bool,
   /// Flip goes top to bottom (else left to right)
   flip_vertical: bool,
   /// Rotate goes counterclockwise (else clockwise)
@@ -398,6 +401,7 @@ impl EditorApp {
       secondary: EMPTY,
       custom: Rgba([0x8a, 0x6f, 0xb0, 0xff]),
       rect_filled: false,
+      fill_region: false,
       flip_vertical: false,
       rotate_ccw: false,
       brush: 1,
@@ -1539,6 +1543,8 @@ impl EditorApp {
     fixed_height(ui, row, |ui| {
       if self.tool.has_fill() {
         ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+      } else if self.tool == Tool::Fill {
+        self.fill_mode(ui, half, false);
       } else if self.tool.is_turn() {
         self.turn_options(ui, half);
       } else if self.tool.has_brush() {
@@ -1685,10 +1691,36 @@ impl EditorApp {
       });
     } else if self.tool.has_fill() {
       ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+    } else if self.tool == Tool::Fill {
+      ui.vertical(|ui| self.fill_mode(ui, w, true));
     } else if self.tool.is_turn() {
       let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
       self.turn_options(ui, half);
     }
+  }
+
+  /// Fill's two modes, side by side, or `stacked` (the thin panel)
+  fn fill_mode(&mut self, ui: &mut egui::Ui, width: f32, stacked: bool) {
+    let mut row = |ui: &mut egui::Ui| {
+      for (region, id) in [(false, "fill-pixels"), (true, "fill-region")] {
+        if theme::button_wide(ui, Icon::None, &tr(id), None, width, self.fill_region == region, true)
+          .on_hover_text(tr(&format!("{id}-hint")))
+          .clicked()
+        {
+          self.fill_region = region;
+        }
+      }
+    };
+    if stacked {
+      row(ui);
+    } else {
+      ui.horizontal(|ui| row(ui));
+    }
+  }
+
+  /// Whether a Fill click now fills a region: the mode, flipped while Shift is held
+  fn fills_region(&self, ui: &egui::Ui) -> bool {
+    self.fill_region != ui.input(|i| i.modifiers.shift)
   }
 
   /// The brush, as set for Pencil and Line
@@ -2141,13 +2173,18 @@ impl EditorApp {
         self.sel_outline = Some(Outline::new(self.img.width(), self.img.height(), &sel.xys));
       }
     }
-    // What a Cursor click would select, outlined when zoomed in
+    // What a Cursor click would select, or a Fill click fill by region,
+    // outlined when zoomed in
+    let region_fill = self.tool == Tool::Fill && self.fills_region(ui);
     let hover_key = match (&self.rc, self.hover) {
       (Some(rc), Some((x, y)))
         if self.tool == Tool::Cursor && !self.pasting && self.move_drag.is_none() && !pan_drag && self.zoom >= outline::MIN_EDGE_ZOOM =>
       {
         let selected = self.region_sel.as_ref().map(|s| s.group.map_or((false, s.region), |g| (true, g.0)));
         sim::selectable_id(rc, x as usize, y as usize).filter(|id| Some(*id) != selected).map(|id| (self.compile_gen, id))
+      }
+      (Some(rc), Some((x, y))) if region_fill && !self.stale() && !pan_drag && self.zoom >= outline::MIN_EDGE_ZOOM => {
+        sim::region_at(rc, x as usize, y as usize).map(|r| (self.compile_gen, (false, r)))
       }
       _ => None,
     };
@@ -2488,7 +2525,25 @@ impl EditorApp {
       }
       Tool::Fill => {
         if resp.clicked() || resp.secondary_clicked() {
-          self.edit(|img| doc::flood_fill(img, q.0, q.1, color));
+          let region = if self.fills_region(ui) && q.0 >= 0 && q.1 >= 0 {
+            // The region as the simulation sees it, after any edits not yet compiled
+            if self.stale() || self.rc.is_none() {
+              self.compile();
+            }
+            self.rc.as_ref().and_then(|rc| sim::region_at(rc, q.0 as usize, q.1 as usize).map(|r| sim::selectable_xys(rc, (false, r))))
+          } else {
+            None
+          };
+          match region {
+            Some(xys) => {
+              self.edit(|img| doc::recolor_region(img, &xys, color));
+              self.message = tr!("msg-filled-region", pixels = xys.len());
+            }
+            // Empty and decoration pixels form no region: fill pixels
+            None => {
+              self.edit(|img| doc::flood_fill(img, q.0, q.1, color));
+            }
+          }
         }
       }
       Tool::Eyedropper => {
@@ -2779,6 +2834,7 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Words("help-key-shift-drag"), "help-shift-drag"),
     (Words("help-key-cmd-drag"), "help-cmd-drag"),
     (Words("help-key-shift-click"), "help-shift-click"),
+    (Words("help-key-shift-click"), "help-shift-click-fill"),
   ]),
   ("heading-colors", &[
     (Plain("1 … 0"), "help-palette"),
@@ -3236,6 +3292,73 @@ mod tests {
     let (w, hh) = h.app.img.dimensions();
     let board_at_center = Vec2::new(w as f32, hh as f32) / 2.0 - h.app.pan / h.app.zoom;
     assert!(board_at_center.x > w as f32 * 0.7 && board_at_center.y > hh as f32 * 0.7, "{board_at_center:?}");
+  }
+
+  /// A board from ASCII rows (`doc::ascii_of`), with `#` a decoration pixel
+  fn ascii_board(rows: &[&str]) -> RgbaImage {
+    let deco = image::Rgba([200, 30, 120, 255]);
+    let mut img = RgbaImage::new(rows[0].len() as u32, rows.len() as u32);
+    for (y, row) in rows.iter().enumerate() {
+      for (x, c) in row.chars().enumerate() {
+        let px = if c == '#' { deco } else { doc::px_of(Resel::from(c.to_string().as_str())) };
+        img.put_pixel(x as u32, y as u32, px);
+      }
+    }
+    img
+  }
+
+  #[test]
+  fn fill_by_region_reaches_diagonals_and_keeps_states() {
+    let board = ascii_board(&[
+      "........",
+      ".oO.....",
+      "...o#...",
+      "....O...",
+      ".++.....",
+      "........",
+    ]);
+    let mut h = Harness::new();
+    h.app.replace_doc("t".into(), board.clone());
+    h.app.zoom = 16.0;
+    h.frame(vec![]);
+    h.frame(vec![]);
+    h.key(Key::F, Modifiers::NONE);
+    h.app.primary = doc::px_of(Resel::WireLimeOff);
+    // By pixels, only the touching off pixels change
+    h.click(1, 1);
+    assert_eq!(doc::resel_of(h.px(1, 1)), Resel::WireLimeOff);
+    assert_eq!(doc::resel_of(h.px(3, 2)), Resel::WireOrangeOff, "pixel fill stops at the diagonal");
+    h.app.undo();
+    // By region: the whole diagonal wire, each pixel keeping on or off
+    h.app.fill_region = true;
+    h.frame(vec![]);
+    h.click(1, 1);
+    let got: Vec<Resel> = [(1, 1), (2, 1), (3, 2), (4, 3)].iter().map(|&(x, y)| doc::resel_of(h.px(x, y))).collect();
+    assert_eq!(got, [Resel::WireLimeOff, Resel::WireLimeOn, Resel::WireLimeOff, Resel::WireLimeOn]);
+    assert_eq!(h.px(4, 2), board.get_pixel(4, 2).to_owned(), "decoration stays");
+    assert_eq!(h.app.message, tr!("msg-filled-region", pixels = 4));
+    // One undo brings it all back
+    h.app.undo();
+    assert_eq!(h.app.img, board);
+    // In Pixels mode, Shift+click fills by region
+    h.app.fill_region = false;
+    h.app.primary = doc::px_of(Resel::WireSapphireOn);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::SHIFT)]);
+    let pos = h.at(1, 1);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    h.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::SHIFT }]);
+    h.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::SHIFT }]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert_eq!(doc::resel_of(h.px(4, 3)), Resel::WireSapphireOn, "the far end of the diagonal");
+    assert_eq!(doc::resel_of(h.px(3, 2)), Resel::WireSapphireOff);
+    // A wire color on a node region paints it exactly
+    h.app.fill_region = true;
+    h.click(1, 4);
+    assert_eq!((h.px(1, 4), h.px(2, 4)), (doc::px_of(Resel::WireSapphireOn), doc::px_of(Resel::WireSapphireOn)));
+    // Empty has no region: it fills by pixels
+    h.app.primary = doc::px_of(Resel::AND);
+    h.click(7, 5);
+    assert_eq!(doc::resel_of(h.px(0, 0)), Resel::AND);
   }
 
   #[test]
@@ -3930,6 +4053,19 @@ mod tests {
     harness.run_steps(2);
     harness.render().expect("render").save(path.replace(".png", "-ascii.png")).expect("save");
     harness.state_mut().bold_ascii = false;
+    // Fill's options, Region mode, in the wide and thin panels
+    let st = harness.state_mut();
+    st.tool = Tool::Fill;
+    st.fill_region = true;
+    st.fit_pending = true;
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-fill.png")).expect("save");
+    harness.state_mut().side_collapsed = true;
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-fill-thin.png")).expect("save");
+    let st = harness.state_mut();
+    st.side_collapsed = false;
+    st.tool = Tool::Cursor;
     let st = harness.state_mut();
     st.tool = Tool::Cursor;
     st.zoom = 1.0;

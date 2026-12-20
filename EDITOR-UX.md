@@ -90,6 +90,8 @@ The help says "(Does not wrap!)": everything else respects the torus (move, nudg
 
 ### 11. Fill by region
 
+**Done (2026-12-19):** Fill's Pixels / Region switch (Shift flips it per click), `doc::recolor_region` (a wire color keeps each pixel's on/off; anything else paints exactly), `sim::region_at`; compiles first if edits wait; Empty and decoration fall back to pixel fill; hover outline when zoomed in. Group recolor stays in the Selection panel.
+
 Since regions are the unit of meaning, a modifier on Fill (or Cmd+click with the Cursor + palette color) to recolor a whole *region*, including the 8-connected diagonal neighbors that pixel fill misses. Recolor already exists for wire groups; this generalizes it to nodes and single wire regions.
 
 ### 12. Smaller things

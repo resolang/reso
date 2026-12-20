@@ -94,6 +94,8 @@ Since regions are the unit of meaning, a modifier on Fill (or Cmd+click with the
 
 ### 12. Smaller things
 
+**Done (2026-12-19):** all six (Esc in two steps, paste centered and nudged with arrows + Enter, ` for Empty and Shift+number for the secondary, Alt+click picks, [ ] say the size in the status bar, Ctrl+Y shown off the Mac). Long-press to pick on touch is still in TODOs.md.
+
 - **Redo shortcut hint.** Tooltips say Shift+Z only; Cmd+Y also works (`handle_shortcuts`). Fine as is, but Windows users expect Ctrl+Y in the Edit menu.
 - **Escape** clears every selection at once. Consider: first Esc cancels a paste or a drag in progress, second clears the selection.
 - **Paste** follows the pointer but snaps to the pointer's top-left; place it centered on the pointer, and allow arrows to nudge it before placing.

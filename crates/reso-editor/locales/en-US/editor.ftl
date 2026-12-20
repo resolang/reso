@@ -299,6 +299,10 @@ msg-restored = Restored autosaved { $name }
 msg-opened-example = Opened example { $name }
 msg-example-failed = Could not open example { $name }: { $error }
 msg-opened = Opened { $name }
+# After [ or ] changes the brush size.
+msg-brush-size = Brush: { $size } px
+# After Alt+click picks a color; $color is its name.
+msg-picked = Picked { $color }
 msg-open-failed = Could not open { $name }: { $error }
 msg-read-failed = Could not read { $name }: { $error }
 msg-watch-tripped = Paused at step { $steps }: a watched wire turned { $on ->
@@ -374,6 +378,8 @@ help-notes = Reset returns to the image as it was when the run started. Live com
 help-run = Run
 # Left column: keys or gestures. Plain key names (Cmd+Z, Esc, Space) are not translated.
 help-key-right-click = Right click
+# Alt+click; on a Mac the key is called Option.
+help-key-alt-click = Alt+click
 help-key-finger-tap = Two-, three-finger tap
 help-key-drop = Drop a PNG
 help-key-scroll = Scroll, two fingers
@@ -396,6 +402,9 @@ help-shift-drag = Rect, Circle: square, circle
 help-cmd-drag = Rect, Circle: draw from the center
 help-shift-click = Flip, Rotate: turn the other way
 help-palette = Palette colors
+help-empty = Empty
+help-palette-secondary = Palette colors, as the secondary color
+help-alt-click = Pick the color under the pointer, with any tool
 help-swap = Swap primary and secondary
 help-secondary = Draw with the secondary color
 help-brush = Smaller, bigger brush (Pencil and Line, 1 to 60 px)
@@ -408,7 +417,8 @@ help-finger-tap = Undo, redo (touch screens; View menu)
 help-copy = Copy, cut, paste
 help-delete = Clear the selection
 help-select-all = Select all
-help-esc = Deselect, cancel paste
+help-esc = Cancel a paste or a drag; again: deselect
+help-paste-nudge = While pasting: move the paste, place it
 help-nudge = Nudge the selection (or the whole board) one pixel, wrapping
 help-open = Open a PNG
 help-save = Save as PNG

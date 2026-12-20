@@ -232,6 +232,8 @@ pub struct EditorApp {
   clipboard: Option<RgbaImage>,
   clip_texture: Option<TextureHandle>,
   pasting: bool,
+  /// Arrow-key nudges of the paste preview, from where the pointer puts it
+  paste_nudge: (i64, i64),
   region_anchor: Option<(usize, usize)>,
   /// After moving a region selection: the pixels moved, which stay the
   /// selection even if they now touch (and merge with) other regions
@@ -415,6 +417,7 @@ impl EditorApp {
       clipboard: None,
       clip_texture: None,
       pasting: false,
+      paste_nudge: (0, 0),
       region_anchor: None,
       moved_xys: None,
       region_sel: None,
@@ -893,6 +896,7 @@ impl EditorApp {
   fn start_paste(&mut self) {
     if self.clipboard.is_some() {
       self.pasting = true;
+      self.paste_nudge = (0, 0);
       self.tool = Tool::Select;
       self.message = tr("msg-paste");
     }
@@ -938,6 +942,52 @@ impl EditorApp {
       Some(3) => self.redo(),
       _ => {}
     }
+  }
+
+  /// Escape: first stop what is under way (a paste, a drag, a move), then,
+  /// pressed again, clear the selection.
+  fn escape(&mut self) {
+    if self.pasting {
+      self.pasting = false;
+      return;
+    }
+    if self.drag.is_some() {
+      self.cancel_drag();
+      return;
+    }
+    if let Some(m) = self.move_drag.take() {
+      // Put back what was being moved; the region selection no longer fits it
+      self.img = m.before;
+      self.region_anchor = None;
+      self.moved_xys = None;
+      self.after_edit();
+      self.compile();
+      self.refresh_region_selection();
+      return;
+    }
+    self.sel_rect = None;
+    self.region_anchor = None;
+    self.moved_xys = None;
+    self.refresh_region_selection();
+  }
+
+  /// Where a paste goes with the pointer over pixel `p`: centered on it, then
+  /// moved by the arrow-key nudges.
+  fn paste_origin(&self, p: (i64, i64)) -> (i64, i64) {
+    let Some(clip) = &self.clipboard else { return p };
+    let (w, h) = (clip.width() as i64, clip.height() as i64);
+    (p.0 - (w - 1) / 2 + self.paste_nudge.0, p.1 - (h - 1) / 2 + self.paste_nudge.1)
+  }
+
+  /// Place the clipboard with the pointer over pixel `p`, and select it.
+  fn place_paste(&mut self, p: (i64, i64)) {
+    if let Some(clip) = self.clipboard.clone() {
+      let o = self.paste_origin(p);
+      let wrap = self.show_wrap;
+      self.edit(|img| if wrap { doc::paste_wrapped(img, &clip, o.0, o.1) } else { doc::paste(img, &clip, o.0, o.1) });
+      self.sel_rect = self.make_sel(o, (o.0 + clip.width() as i64 - 1, o.1 + clip.height() as i64 - 1));
+    }
+    self.pasting = false;
   }
 
   /// Drop a drag in progress, and the pencil's marks from it.
@@ -1004,11 +1054,7 @@ impl EditorApp {
         self.step(1);
       }
       if i.consume_key(egui::Modifiers::NONE, Key::Escape) {
-        self.pasting = false;
-        self.sel_rect = None;
-        self.region_anchor = None;
-        self.moved_xys = None;
-        self.refresh_region_selection();
+        self.escape();
       }
       if i.consume_key(egui::Modifiers::NONE, Key::Delete) || i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
         self.delete_selection();
@@ -1017,15 +1063,26 @@ impl EditorApp {
         if i.consume_key(egui::Modifiers::SHIFT, key) {
           self.nudge(dx, dy);
         }
+        // While pasting, the arrows move the preview before it is placed
+        if self.pasting && i.consume_key(egui::Modifiers::NONE, key) {
+          self.paste_nudge = (self.paste_nudge.0 + dx, self.paste_nudge.1 + dy);
+        }
+      }
+      if self.pasting && i.consume_key(egui::Modifiers::NONE, Key::Enter) {
+        if let Some(p) = self.hover {
+          self.place_paste(p);
+        }
       }
       if i.consume_key(egui::Modifiers::NONE, Key::X) {
         std::mem::swap(&mut self.primary, &mut self.secondary);
       }
       if i.consume_key(egui::Modifiers::NONE, Key::OpenBracket) {
         self.brush = (self.brush - 1).max(1);
+        self.message = tr!("msg-brush-size", size = self.brush);
       }
       if i.consume_key(egui::Modifiers::NONE, Key::CloseBracket) {
         self.brush = (self.brush + 1).min(doc::MAX_BRUSH);
+        self.message = tr!("msg-brush-size", size = self.brush);
       }
       for tool in Tool::ALL {
         if tool.key().is_some_and(|k| i.consume_key(egui::Modifiers::NONE, k)) {
@@ -1034,7 +1091,20 @@ impl EditorApp {
         }
       }
       let num_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0];
-      for (k, resel) in num_keys.iter().zip(reso::resel::PALETTE_RESEL) {
+      // Shift with a number key sets the secondary color; ` is Empty
+      let keys = num_keys.iter().zip(reso::resel::PALETTE_RESEL).chain([(&Key::Backtick, Resel::Empty)]);
+      for (k, resel) in keys {
+        // Shift first: a key without modifiers also matches with Shift held.
+        // With Shift, keyboards send the shifted symbol (! for 1), so match
+        // the physical key too
+        let shifted = i.events.iter().any(|e| {
+          matches!(e, egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+            if modifiers.shift && !modifiers.command && !modifiers.alt && (key == k || physical_key.as_ref() == Some(k)))
+        });
+        if shifted {
+          i.consume_key(egui::Modifiers::SHIFT, *k);
+          self.secondary = doc::px_of(resel);
+        }
         if i.consume_key(egui::Modifiers::NONE, *k) {
           self.primary = doc::px_of(resel);
         }
@@ -1164,7 +1234,7 @@ impl EditorApp {
         if ui.add_enabled(self.history.can_undo(), egui::Button::new(tr("edit-undo")).shortcut_text(sc("Z"))).clicked() {
           self.undo();
         }
-        if ui.add_enabled(self.history.can_redo(), egui::Button::new(tr("edit-redo")).shortcut_text(sc("Shift+Z"))).clicked() {
+        if ui.add_enabled(self.history.can_redo(), egui::Button::new(tr("edit-redo")).shortcut_text(redo_shortcut(&ctx))).clicked() {
           self.redo();
         }
         ui.separator();
@@ -1325,7 +1395,7 @@ impl EditorApp {
           self.undo();
         }
         if theme::icon_button(ui, Icon::Redo, &tr("edit-redo"), w, false, self.history.can_redo())
-          .on_hover_text(tr!("edit-redo-hint", key = shortcut(&ctx, "Shift+Z")))
+          .on_hover_text(tr!("edit-redo-hint", key = redo_shortcut(&ctx)))
           .clicked()
         {
           self.redo();
@@ -1341,7 +1411,7 @@ impl EditorApp {
         self.undo();
       }
       if theme::button_wide(ui, Icon::Redo, &tr("edit-redo"), None, w, false, self.history.can_redo())
-        .on_hover_text(tr!("edit-redo-hint", key = shortcut(&ctx, "Shift+Z")))
+        .on_hover_text(tr!("edit-redo-hint", key = redo_shortcut(&ctx)))
         .clicked()
       {
         self.redo();
@@ -1667,7 +1737,7 @@ impl EditorApp {
         }
         ui.end_row();
       }
-      self.pick(ui, EMPTY, &tr("palette-empty"), None, half);
+      self.pick(ui, EMPTY, &tr("palette-empty"), key_of(Resel::Empty), half);
       self.pick_other(ui, half);
       ui.end_row();
     });
@@ -2114,6 +2184,7 @@ impl EditorApp {
         if self.clip_texture.is_none() {
           self.clip_texture = Some(ui.ctx().load_texture("clipboard", color_image(clip), TextureOptions::NEAREST));
         }
+        let (x, y) = self.paste_origin((x, y));
         let r = Rect::from_min_size(px_rect(x, y).min, Vec2::new(clip.width() as f32, clip.height() as f32) * self.zoom);
         painter.image(self.clip_texture.as_ref().unwrap().id(), r, uv, Color32::from_white_alpha(200));
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
@@ -2169,13 +2240,22 @@ impl EditorApp {
       if resp.secondary_clicked() {
         self.pasting = false;
       } else if resp.clicked() {
-        if let Some(clip) = self.clipboard.clone() {
-          let wrap = self.show_wrap;
-          self.edit(|img| if wrap { doc::paste_wrapped(img, &clip, p.0, p.1) } else { doc::paste(img, &clip, p.0, p.1) });
-          self.sel_rect = self.make_sel(p, (p.0 + clip.width() as i64 - 1, p.1 + clip.height() as i64 - 1));
-        }
-        self.pasting = false;
+        self.place_paste(p);
       }
+      return;
+    }
+
+    // Alt+click (Option on a Mac) picks the color under the pointer with any
+    // tool, as the eyedropper would, without switching to it
+    if ui.input(|i| i.modifiers.alt) && (resp.clicked() || resp.secondary_clicked() || resp.drag_started()) {
+      let q = if self.show_wrap { doc::wrap_point(&self.img, p) } else { p };
+      if let Some(px) = (q.0 >= 0 && q.1 >= 0).then(|| self.img.get_pixel_checked(q.0 as u32, q.1 as u32).copied()).flatten() {
+        if resp.secondary_clicked() || pointer.secondary_down() { self.secondary = px } else { self.primary = px }
+        self.message = tr!("msg-picked", color = px_name(px));
+      }
+      return;
+    }
+    if ui.input(|i| i.modifiers.alt) && self.drag.is_none() {
       return;
     }
 
@@ -2531,6 +2611,9 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
   ]),
   ("heading-colors", &[
     (Plain("1 … 0"), "help-palette"),
+    (Plain("`"), "help-empty"),
+    (Plain("Shift+1 … 0"), "help-palette-secondary"),
+    (Words("help-key-alt-click"), "help-alt-click"),
     (Plain("X"), "help-swap"),
     (Words("help-key-right-click"), "help-secondary"),
     (Plain("[ ]"), "help-brush"),
@@ -2542,13 +2625,14 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
   ]),
   ("menu-edit", &[
     (Plain("Cmd+Z"), "help-undo"),
-    (Plain("Cmd+Shift+Z"), "help-redo"),
+    (Plain("Cmd+Shift+Z, Cmd+Y"), "help-redo"),
     (Words("help-key-finger-tap"), "help-finger-tap"),
     (Plain("Cmd+C / X / V"), "help-copy"),
     (Plain("Delete"), "help-delete"),
     (Plain("Cmd+A"), "help-select-all"),
     (Plain("Esc"), "help-esc"),
     (Plain("Shift+Arrows"), "help-nudge"),
+    (Plain("Arrows, Enter"), "help-paste-nudge"),
   ]),
   ("menu-file", &[
     (Plain("Cmd+O"), "help-open"),
@@ -2615,6 +2699,9 @@ const GLYPH_ZOOM: f32 = 14.0;
 
 /// The number key that picks a palette color, if any.
 fn palette_key(resel: Resel) -> Option<String> {
+  if resel == Resel::Empty {
+    return Some("`".into());
+  }
   let i = reso::resel::PALETTE_RESEL.iter().position(|&r| r == resel)?;
   (i < 10).then(|| ((i + 1) % 10).to_string())
 }
@@ -2642,6 +2729,12 @@ fn key_name(key: Key) -> &'static str {
 fn shape_corners(ui: &egui::Ui, d: &Drag) -> ((i64, i64), (i64, i64)) {
   let m = ui.input(|i| i.modifiers);
   doc::shape_corners(d.start, d.last, m.shift, m.command)
+}
+
+/// Redo's shortcut as each system shows it: Cmd+Shift+Z on a Mac, Ctrl+Y
+/// elsewhere (both work everywhere).
+fn redo_shortcut(ctx: &egui::Context) -> String {
+  shortcut(ctx, if ctx.os() == egui::os::OperatingSystem::Mac { "Shift+Z" } else { "Y" })
 }
 
 fn shortcut(ctx: &egui::Context, key: &str) -> String {
@@ -3174,10 +3267,70 @@ mod tests {
     h.app.copy();
     assert_eq!(h.app.clipboard.as_ref().unwrap().dimensions(), (3, 1));
     h.app.start_paste();
-    h.click(10, 16);
+    // Centered on the pointer: a 3-wide paste clicked at x = 11 covers 10 to 12
+    h.click(11, 16);
     assert_eq!(h.px(10, 16), h.px(1, 1));
     assert_eq!(h.px(12, 16), h.px(3, 1));
     assert!(!h.app.pasting);
+  }
+
+  #[test]
+  fn arrows_move_a_paste_and_enter_places_it() {
+    let mut h = Harness::new();
+    h.key(Key::M, Modifiers::NONE);
+    h.drag((1, 1), (3, 1));
+    h.app.copy();
+    h.app.start_paste();
+    let pos = h.at(11, 16);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    h.key(Key::ArrowDown, Modifiers::NONE);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    h.key(Key::Enter, Modifiers::NONE);
+    assert!(!h.app.pasting);
+    assert_eq!(h.px(11, 17), h.px(1, 1));
+    assert_eq!(h.px(13, 17), h.px(3, 1));
+  }
+
+  #[test]
+  fn escape_cancels_first_then_deselects() {
+    let mut h = Harness::new();
+    h.key(Key::M, Modifiers::NONE);
+    h.drag((1, 1), (3, 1));
+    h.app.copy();
+    h.app.start_paste();
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(!h.app.pasting);
+    assert!(h.app.sel_rect.is_some(), "the first Esc only cancels the paste");
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.sel_rect.is_none());
+  }
+
+  #[test]
+  fn number_keys_alt_click_and_brush_size() {
+    let mut h = Harness::new();
+    h.key(Key::Backtick, Modifiers::NONE);
+    assert_eq!(h.app.primary, EMPTY);
+    h.key(Key::Num8, Modifiers::SHIFT);
+    assert_eq!(h.app.secondary, doc::px_of(Resel::XOR));
+    // As a keyboard sends it: the shifted symbol, with the physical key
+    let shifted = |pressed| Event::Key { key: Key::Exclamationmark, physical_key: Some(Key::Num1), pressed, repeat: false, modifiers: Modifiers::SHIFT };
+    h.frame(vec![shifted(true)]);
+    h.frame(vec![shifted(false)]);
+    assert_eq!(h.app.secondary, doc::px_of(Resel::WireOrangeOff));
+    // Alt+click picks without switching tools, and draws nothing
+    h.key(Key::B, Modifiers::NONE);
+    let before = h.app.img.clone();
+    let pos = h.at(1, 1);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::ALT), Event::PointerMoved(pos)]);
+    h.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::ALT }]);
+    h.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::ALT }]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert_eq!(h.app.primary, h.px(1, 1));
+    assert_eq!(h.app.tool, Tool::Pencil);
+    assert_eq!(h.app.img, before);
+    // [ and ] say the new size
+    h.key(Key::CloseBracket, Modifiers::NONE);
+    assert_eq!(h.app.message, tr!("msg-brush-size", size = h.app.brush));
   }
 
   #[test]

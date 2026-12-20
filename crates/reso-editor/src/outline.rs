@@ -124,18 +124,21 @@ impl Outline {
 
   /// Draw the outline on the board drawn at `img_rect` (and at each of
   /// `offsets` from it, for the wrap-around copies), within `clip`.
-  pub fn paint(&mut self, painter: &egui::Painter, img_rect: Rect, zoom: f32, offsets: &[Vec2], clip: Rect, style: Style) {
+  /// True if marching ants were drawn (`style.ants`, as edges, some in
+  /// view), so they need the next frames to march.
+  pub fn paint(&mut self, painter: &egui::Painter, img_rect: Rect, zoom: f32, offsets: &[Vec2], clip: Rect, style: Style) -> bool {
     if self.border.is_empty() {
-      return;
+      return false;
     }
     if zoom >= MIN_EDGE_ZOOM {
       if let Some(mesh) = self.edge_mesh(img_rect, zoom, offsets, clip, style) {
+        let drawn = !mesh.is_empty();
         painter.add(mesh);
-        return;
+        return drawn && style.ants.is_some();
       }
     }
     if !style.texture_fallback {
-      return;
+      return false;
     }
     let tex = self.texture.get_or_insert_with(|| {
       let mut mask = RgbaImage::new(self.width, self.height);
@@ -149,6 +152,7 @@ impl Outline {
     for &off in offsets {
       painter.image(tex.id(), img_rect.translate(off), uv, Color32::WHITE);
     }
+    false
   }
 
   /// The edges in view as one mesh, or None if there are too many to draw
@@ -198,6 +202,28 @@ impl Outline {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn paint_says_when_ants_are_drawn() {
+    let ctx = egui::Context::default();
+    let mut drawn = Vec::new();
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+      let painter = ui.painter().clone();
+      let mut o = Outline::new(8, 8, &[(2, 2), (3, 2)]);
+      let view = Rect::from_min_size(Pos2::ZERO, Vec2::splat(800.0));
+      let ants = Style { ants: Some(0.0), ..SELECTED };
+      let at = |zoom: f32| Rect::from_min_size(Pos2::ZERO, Vec2::splat(8.0 * zoom));
+      drawn.push(o.paint(&painter, at(16.0), 16.0, &[Vec2::ZERO], view, ants));
+      drawn.push(o.paint(&painter, at(16.0), 16.0, &[Vec2::ZERO], view, SELECTED));
+      // Zoomed out: drawn as an image, without ants
+      drawn.push(o.paint(&painter, at(2.0), 2.0, &[Vec2::ZERO], view, ants));
+      // Out of view
+      let far = at(16.0).translate(Vec2::splat(5000.0));
+      drawn.push(o.paint(&painter, far, 16.0, &[Vec2::ZERO], view, ants));
+    });
+    out.textures_delta.clear();
+    assert_eq!(drawn, vec![true, false, false, false]);
+  }
 
   #[test]
   fn ant_dashes_alternate_and_march() {

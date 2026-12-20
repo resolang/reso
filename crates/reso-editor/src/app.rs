@@ -2562,8 +2562,11 @@ impl EditorApp {
     }
     // Marching ants on the selection
     let ants = (self.sel_outline.is_some() || self.sel_rect.is_some()).then(|| ants_phase(ui));
+    // They march only while some are drawn: not drawn as an image (zoomed
+    // out, or too many edges) or out of view
+    let mut ants_drawn = false;
     if let Some(o) = &mut self.sel_outline {
-      o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::Style { ants, ..outline::SELECTED });
+      ants_drawn |= o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::Style { ants, ..outline::SELECTED });
     }
 
     // Previews
@@ -2606,8 +2609,12 @@ impl EditorApp {
         let l = r.expand(0.75);
         let path = [l.left_top(), l.right_top(), l.right_bottom(), l.left_bottom(), l.left_top()];
         let phase = ants.unwrap_or(0.0);
+        ants_drawn |= ants.is_some() && r.expand(3.0).intersects(area);
         painter.extend(egui::Shape::dashed_line_with_offset(&path, Stroke::new(1.5, Color32::WHITE), &[4.0], &[4.0], outline::ANTS_PERIOD - phase));
       }
+    }
+    if ants_drawn && !theme::reduced_motion() {
+      ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.0 / ANTS_STEPS_PER_SECOND));
     }
     if self.pasting {
       if let (Some(clip), Some((x, y))) = (&self.clipboard, resp.hover_pos().map(to_px)) {
@@ -2637,7 +2644,7 @@ impl EditorApp {
       // any color; the Eraser and the picker in white
       let ink = match self.tool {
         Tool::Eraser | Tool::Eyedropper => Color32::WHITE,
-        _ => Color32::from_rgb(self.primary[0], self.primary[1], self.primary[2]),
+        _ => brush_ink(self.primary),
       };
       let halo = Stroke::new(3.0, Color32::from_black_alpha(170));
       let line = Stroke::new(1.0, ink);
@@ -2812,6 +2819,7 @@ impl EditorApp {
       let q = if self.show_wrap { doc::wrap_point(&self.img, p) } else { p };
       if let Some(px) = (q.0 >= 0 && q.1 >= 0).then(|| self.img.get_pixel_checked(q.0 as u32, q.1 as u32).copied()).flatten() {
         if resp.secondary_clicked() || pointer.secondary_down() { self.secondary = px } else { self.primary = px }
+        self.remember_color(px);
         self.message = tr!("msg-picked", color = px_name(px));
       }
       return;
@@ -3198,19 +3206,32 @@ fn parse_hex_rgba(s: &str) -> Option<Px> {
   Some(Rgba([byte(0)?, byte(2)?, byte(4)?, byte(6)?]))
 }
 
+/// The color of the brush outline for drawing with `px`: the color itself,
+/// opaque, but white when that is too dark to see over the outline's dark
+/// line (Empty, black, dark decoration) or see-through
+fn brush_ink(px: Px) -> Color32 {
+  if px[3] < 0x80 || px[0].max(px[1]).max(px[2]) < 0x60 {
+    Color32::WHITE
+  } else {
+    Color32::from_rgb(px[0], px[1], px[2])
+  }
+}
+
 /// From this zoom up, see-through board pixels show gray checks
 const CHECKS_ZOOM: f32 = 4.0;
 
+/// How often the marching ants take a step
+const ANTS_STEPS_PER_SECOND: f64 = 12.0;
+
 /// How far the marching ants have marched, in points: a step every 1/12 s,
-/// round and round one dash and gap. Asks for the frame of the next step.
-/// Standing still when the system asks for reduced motion.
+/// round and round one dash and gap. Standing still when the system asks
+/// for reduced motion. (The canvas asks for the next step's frame only
+/// when some ants are drawn.)
 fn ants_phase(ui: &egui::Ui) -> f32 {
   if theme::reduced_motion() {
     return 0.0;
   }
-  const STEPS_PER_SECOND: f64 = 12.0;
-  ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.0 / STEPS_PER_SECOND));
-  let steps = (ui.input(|i| i.time) * STEPS_PER_SECOND).floor();
+  let steps = (ui.input(|i| i.time) * ANTS_STEPS_PER_SECOND).floor();
   (steps % outline::ANTS_PERIOD as f64) as f32
 }
 
@@ -4081,6 +4102,32 @@ mod tests {
     assert_eq!(again.recent_colors, h.app.recent_colors);
     assert_eq!(parse_hex_rgba("0a141eff"), Some(deco));
     assert_eq!(parse_hex_rgba("nope"), None);
+  }
+
+  #[test]
+  fn brush_outline_is_white_for_dark_colors() {
+    assert_eq!(brush_ink(EMPTY), Color32::WHITE, "Empty would vanish on its dark line");
+    assert_eq!(brush_ink(doc::CLEAR), Color32::WHITE);
+    assert_eq!(brush_ink(Rgba([0x20, 0x10, 0x30, 0xff])), Color32::WHITE);
+    // Wires, even off, keep their color
+    let off = doc::px_of(Resel::WireOrangeOff);
+    assert_eq!(brush_ink(off), Color32::from_rgb(off[0], off[1], off[2]));
+  }
+
+  #[test]
+  fn alt_click_pick_keeps_the_color_among_recent_colors() {
+    let mut h = Harness::new();
+    h.app.set_image(doc::blank(16, 12));
+    h.frame(vec![]);
+    h.frame(vec![]);
+    let deco = Rgba([10, 200, 30, 255]);
+    h.app.img.put_pixel(4, 4, deco);
+    h.hold(Modifiers::ALT);
+    h.click(4, 4);
+    h.hold(Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Pencil, "picked without switching tools");
+    assert_eq!(h.app.primary, deco);
+    assert_eq!(h.app.recent_colors, vec![deco]);
   }
 
   #[test]

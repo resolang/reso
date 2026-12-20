@@ -44,10 +44,35 @@ pub struct Style {
   pub halo: bool,
   /// Use the texture when edges can't be drawn; otherwise draw nothing then
   pub texture_fallback: bool,
+  /// Marching ants: the light line in dashes, shifted by this many points
+  /// (moving it over time makes them march); None for a solid line
+  pub ants: Option<f32>,
 }
 
-pub const SELECTED: Style = Style { color: Color32::WHITE, width: 1.5, halo: true, texture_fallback: true };
-pub const HOVERED: Style = Style { color: Color32::from_rgba_premultiplied(150, 150, 150, 150), width: 1.0, halo: false, texture_fallback: false };
+/// Marching ants: a dash and a gap, in points
+pub const ANTS_PERIOD: f32 = 8.0;
+const ANTS_DASH: f32 = 4.0;
+
+/// The dashes of marching ants along a line from `start` (its position along
+/// the ants' pattern) for `len` points: (from, to) within 0..len.
+fn ant_dashes(start: f32, len: f32, phase: f32) -> Vec<(f32, f32)> {
+  let mut out = Vec::new();
+  let mut t = 0.0;
+  while t < len {
+    let m = (start + t - phase).rem_euclid(ANTS_PERIOD);
+    if m < ANTS_DASH {
+      let end = (t + ANTS_DASH - m).min(len);
+      out.push((t, end));
+      t = end;
+    } else {
+      t += ANTS_PERIOD - m;
+    }
+  }
+  out
+}
+
+pub const SELECTED: Style = Style { color: Color32::WHITE, width: 1.5, halo: true, texture_fallback: true, ants: None };
+pub const HOVERED: Style = Style { color: Color32::from_rgba_premultiplied(150, 150, 150, 150), width: 1.0, halo: false, texture_fallback: false, ants: None };
 
 impl Outline {
   /// The outline of `xys` on a `width`×`height` torus: pixels across an edge
@@ -145,19 +170,27 @@ impl Outline {
       }
     }
     let mut mesh = Mesh::default();
-    let mut add = |width: f32, color: Color32| {
+    let mut add = |width: f32, color: Color32, ants: Option<f32>| {
       for &(e, origin) in &visible {
         let a = origin + Vec2::new(e.x as f32, e.y as f32) * zoom;
-        let b = a + if e.horizontal { Vec2::new(zoom, 0.0) } else { Vec2::new(0.0, zoom) };
-        // Reach half a width past each end, so the corners close
-        let r = Rect::from_two_pos(a, b).expand(width / 2.0);
-        mesh.add_colored_rect(r, color);
+        let dir = if e.horizontal { Vec2::new(1.0, 0.0) } else { Vec2::new(0.0, 1.0) };
+        match ants {
+          // Reach half a width past each end, so the corners close
+          None => mesh.add_colored_rect(Rect::from_two_pos(a, a + dir * zoom).expand(width / 2.0), color),
+          // Dashes placed by their position on screen (x + y), so they line up
+          // where edges meet, and march diagonally
+          Some(phase) => {
+            for (t0, t1) in ant_dashes(a.x + a.y, zoom, phase) {
+              mesh.add_colored_rect(Rect::from_two_pos(a + dir * t0, a + dir * t1).expand(width / 2.0), color);
+            }
+          }
+        }
       }
     };
     if style.halo {
-      add(style.width + 2.0, Color32::from_black_alpha(200));
+      add(style.width + 2.0, Color32::from_black_alpha(200), None);
     }
-    add(style.width, style.color);
+    add(style.width, style.color, style.ants);
     Some(mesh)
   }
 }
@@ -165,6 +198,15 @@ impl Outline {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn ant_dashes_alternate_and_march() {
+    assert_eq!(ant_dashes(0.0, 16.0, 0.0), vec![(0.0, 4.0), (8.0, 12.0)]);
+    // Shifted by 2: the dashes move along by 2
+    assert_eq!(ant_dashes(0.0, 16.0, 2.0), vec![(2.0, 6.0), (10.0, 14.0)]);
+    // A line starting partway through the pattern
+    assert_eq!(ant_dashes(5.0, 6.0, 0.0), vec![(3.0, 6.0)]);
+  }
 
   fn sorted(o: &Outline) -> Vec<Edge> {
     let mut e = o.edges().unwrap().to_vec();

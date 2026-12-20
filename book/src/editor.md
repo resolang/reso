@@ -101,6 +101,8 @@ In the File menu:
 
 The theme, in the View menu, follows your system's light or dark setting by default, or can be set to light or dark.
 
+Below those, pick a look: **Aqua** (glossy, with blue highlights), **Chrome** (white metal highlights), or **OLED** (black, with red lines and text, in light and dark mode alike). <!-- Claude-written -->
+
 The rest of the View menu turns parts of the window on and off: the minimap, the pixel grid, wrap-around, node symbols, bold ASCII on the palette, the thin side panel, and (under **Status bar**) each part of the status bar. <!-- Claude-written -->
 
 ## The player

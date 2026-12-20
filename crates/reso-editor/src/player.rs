@@ -28,13 +28,15 @@ pub struct PlayerOptions {
   pub controls: bool,
   /// Light, dark, or follow the system
   pub theme: egui::ThemePreference,
+  /// Aqua, Chrome or OLED colors
+  pub look: theme::Look,
   /// A board inside the link (`#png=`, base64url), instead of `src`
   pub png: Option<String>,
 }
 
 impl Default for PlayerOptions {
   fn default() -> Self {
-    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System, png: None }
+    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System, look: theme::Look::Aqua, png: None }
   }
 }
 
@@ -53,17 +55,18 @@ impl PlayerOptions {
       speed: get("speed").and_then(|s| s.parse().ok()).map(sim::clamp_speed).unwrap_or(d.speed),
       controls: flag("controls", d.controls),
       theme: get("theme").map(|t| theme::parse_preference(&t)).unwrap_or(d.theme),
+      look: get("look").map(|t| theme::Look::parse(&t)).unwrap_or(d.look),
       png: get("png").filter(|s| !s.is_empty()),
     }
   }
 
-  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1&theme=light|dark`,
+  /// From the page URL: `?src=…&autoplay=0|1&speed=N&controls=0|1&theme=light|dark&look=aqua|chrome|oled`,
   /// or a board inside the link, `#png=…` (as the editor's File > Copy share link makes)
   pub fn from_query() -> Self {
     Self::from_lookup(io::page_param)
   }
 
-  /// From arguments: `[--paused] [--speed N] [--no-controls] [--theme light|dark] [path or URL]`
+  /// From arguments: `[--paused] [--speed N] [--no-controls] [--theme light|dark] [--look aqua|chrome|oled] [path or URL]`
   pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
     let mut map = std::collections::HashMap::new();
     let mut args = args.into_iter();
@@ -73,6 +76,7 @@ impl PlayerOptions {
         "--no-controls" => drop(map.insert("controls", "0".to_string())),
         "--speed" => drop(map.insert("speed", args.next().unwrap_or_default())),
         "--theme" => drop(map.insert("theme", args.next().unwrap_or_default())),
+        "--look" => drop(map.insert("look", args.next().unwrap_or_default())),
         _ => drop(map.insert("src", a)),
       }
     }
@@ -192,7 +196,7 @@ impl Player {
   pub fn show(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     if !self.themed {
-      theme::install(&ctx, self.opts.theme);
+      theme::install(&ctx, self.opts.theme, self.opts.look);
       self.themed = true;
     }
     theme::sync(&ctx);

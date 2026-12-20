@@ -268,6 +268,8 @@ pub struct EditorApp {
   sel_rect: Option<((i64, i64), (i64, i64))>,
   clipboard: Option<RgbaImage>,
   clip_texture: Option<TextureHandle>,
+  /// Gray checks, repeated under the board where its pixels are see-through
+  checks: Option<TextureHandle>,
   pasting: bool,
   /// How many steps "Run" takes at once
   run_n: u32,
@@ -303,6 +305,8 @@ pub struct EditorApp {
   tile_dialog: Option<(u32, u32)>,
   /// Light, dark, or follow the system
   theme_pref: egui::ThemePreference,
+  /// The family of colors: Aqua, Chrome or OLED
+  look: theme::Look,
   /// Recent (time, steps) samples while running, for the measured rate
   rate_samples: std::collections::VecDeque<(f64, u64)>,
   /// Earlier states of this run, for stepping back: (steps, image, edit_gen)
@@ -472,6 +476,7 @@ impl EditorApp {
       sel_rect: None,
       clipboard: None,
       clip_texture: None,
+      checks: None,
       pasting: false,
       paste_nudge: (0, 0),
       run_n: 10,
@@ -495,6 +500,7 @@ impl EditorApp {
       resize_dialog: None,
       tile_dialog: None,
       theme_pref: egui::ThemePreference::System,
+      look: theme::Look::Aqua,
       rate_samples: Default::default(),
       run_back: Default::default(),
       watches: Vec::new(),
@@ -578,6 +584,7 @@ impl EditorApp {
         Some(("side", v)) => self.side_collapsed = v == "thin",
         Some(("taps", v)) => self.finger_taps = v == "1",
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
+        Some(("look", v)) => self.look = theme::Look::parse(v),
         Some(("brush", v)) => self.brush = v.parse().unwrap_or(self.brush).clamp(1, doc::MAX_BRUSH),
         Some(("round", v)) => self.brush_round = v == "1",
         Some(("glyphs", v)) => self.show_glyphs = v == "1",
@@ -591,12 +598,13 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};brush={};round={};side={};taps={};glyphs={};ascii={};minimap={};status={}",
+      "live={};speed={};grid={};wrap={};theme={};look={};brush={};round={};side={};taps={};glyphs={};ascii={};minimap={};status={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
       self.show_wrap as u8,
       theme::preference_name(self.theme_pref),
+      self.look.name(),
       self.brush,
       self.brush_round as u8,
       if self.side_collapsed { "thin" } else { "full" },
@@ -1500,6 +1508,14 @@ impl EditorApp {
           ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Dark, tr("view-theme-dark"));
           if self.theme_pref != before {
             ui.ctx().set_theme(self.theme_pref);
+          }
+          ui.separator();
+          let before = self.look;
+          for (look, id) in [(theme::Look::Aqua, "view-look-aqua"), (theme::Look::Chrome, "view-look-chrome"), (theme::Look::Oled, "view-look-oled")] {
+            ui.radio_value(&mut self.look, look, tr(id)).on_hover_text(tr(&format!("{id}-hint")));
+          }
+          if self.look != before {
+            theme::set_look(ui.ctx(), self.look);
           }
         });
         ui.menu_button(tr("view-status-bar"), |ui| {
@@ -2448,7 +2464,7 @@ impl EditorApp {
         }
       }
     }
-    painter.image(tex, img_rect, uv, Color32::WHITE);
+    self.paint_board(ui, &painter, img_rect, img_rect);
     // With wrap-around shown, the selection shows on the copies too
     let tiles: Vec<Vec2> = if self.show_wrap {
       (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| Vec2::new(dx as f32 * size.x, dy as f32 * size.y))).collect()
@@ -2478,8 +2494,10 @@ impl EditorApp {
     if let Some(HoverOutline { outline: o, .. }) = &mut self.hover_outline {
       o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::HOVERED);
     }
+    // Marching ants on the selection
+    let ants = (self.sel_outline.is_some() || self.sel_rect.is_some()).then(|| ants_phase(ui));
     if let Some(o) = &mut self.sel_outline {
-      o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::SELECTED);
+      o.paint(&painter, img_rect, self.zoom, &tiles, area, outline::Style { ants, ..outline::SELECTED });
     }
 
     // Previews
@@ -2516,8 +2534,13 @@ impl EditorApp {
       let r = px_rect(x0, y0).union(px_rect(x1, y1));
       for &off in &tiles {
         let r = r.translate(off);
-        painter.rect_stroke(r, 0.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
+        painter.rect_stroke(r, 0.0, Stroke::new(1.5, Color32::BLACK), egui::StrokeKind::Outside);
         painter.rect_stroke(r.expand(1.5), 0.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
+        // White dashes on the black line, marching clockwise
+        let l = r.expand(0.75);
+        let path = [l.left_top(), l.right_top(), l.right_bottom(), l.left_bottom(), l.left_top()];
+        let phase = ants.unwrap_or(0.0);
+        painter.extend(egui::Shape::dashed_line_with_offset(&path, Stroke::new(1.5, Color32::WHITE), &[4.0], &[4.0], outline::ANTS_PERIOD - phase));
       }
     }
     if self.pasting {
@@ -2527,6 +2550,11 @@ impl EditorApp {
         }
         let (x, y) = self.paste_origin((x, y));
         let r = Rect::from_min_size(px_rect(x, y).min, Vec2::new(clip.width() as f32, clip.height() as f32) * self.zoom);
+        // Floating over the board: a soft shadow below it, and the board
+        // under it painted again, so the shadow falls only around it
+        let shadow = egui::Shadow { offset: [4, 6], blur: 14, spread: 0, color: Color32::from_black_alpha(150) };
+        painter.add(shadow.as_shape(r, 0.0));
+        self.paint_board(ui, &painter, img_rect, r.intersect(img_rect));
         painter.image(self.clip_texture.as_ref().unwrap().id(), r, uv, Color32::from_white_alpha(200));
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
       }
@@ -2560,6 +2588,29 @@ impl EditorApp {
       }
     }
     self.minimap(ui, area, img_rect);
+  }
+
+  /// Paint the part of the board drawn at `img_rect` that falls in `part`:
+  /// zoomed in, see-through pixels show gray checks, so they don't look
+  /// like Empty (black).
+  fn paint_board(&mut self, ui: &egui::Ui, painter: &egui::Painter, img_rect: Rect, part: Rect) {
+    if !part.is_positive() {
+      return;
+    }
+    let (w, h) = (self.img.width() as f32, self.img.height() as f32);
+    let t = |p: Pos2| ((p - img_rect.min) / img_rect.size()).to_pos2();
+    let uv = Rect::from_min_max(t(part.min), t(part.max));
+    if self.zoom >= CHECKS_ZOOM {
+      let checks = self.checks.get_or_insert_with(|| {
+        let (a, b) = (Color32::from_gray(0x34), Color32::from_gray(0x44));
+        let image = egui::ColorImage::new([2, 2], vec![a, b, b, a]);
+        ui.ctx().load_texture("checks", image, TextureOptions::NEAREST_REPEAT)
+      });
+      // One whole 2x2 texture per board pixel: four checks to a pixel
+      let reps = Rect::from_min_max(Pos2::new(uv.min.x * w, uv.min.y * h), Pos2::new(uv.max.x * w, uv.max.y * h));
+      painter.image(checks.id(), part, reps, Color32::WHITE);
+    }
+    painter.image(self.texture.as_ref().unwrap().id(), part, uv, Color32::WHITE);
   }
 
   /// The level and buttons to change it, in the status bar: - 8× +; clicking
@@ -2972,7 +3023,7 @@ impl EditorApp {
   fn show(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     if !self.themed {
-      theme::install(&ctx, self.theme_pref);
+      theme::install(&ctx, self.theme_pref, self.look);
       // Cmd+= / Cmd+- / Cmd+0 zoom the board, not the whole interface
       ctx.options_mut(|o| o.zoom_with_keyboard = false);
       self.themed = true;
@@ -3044,6 +3095,22 @@ impl EditorApp {
 }
 
 // -------------------------------------------------------------------- helpers
+
+/// From this zoom up, see-through board pixels show gray checks
+const CHECKS_ZOOM: f32 = 4.0;
+
+/// How far the marching ants have marched, in points: a step every 1/12 s,
+/// round and round one dash and gap. Asks for the frame of the next step.
+/// Standing still when the system asks for reduced motion.
+fn ants_phase(ui: &egui::Ui) -> f32 {
+  if theme::reduced_motion() {
+    return 0.0;
+  }
+  const STEPS_PER_SECOND: f64 = 12.0;
+  ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.0 / STEPS_PER_SECOND));
+  let steps = (ui.input(|i| i.time) * STEPS_PER_SECOND).floor();
+  (steps % outline::ANTS_PERIOD as f64) as f32
+}
 
 /// A key or gesture in the help window: plain key names stay as they are,
 /// words are messages.
@@ -4506,6 +4573,54 @@ mod tests {
     harness.state_mut().tool = Tool::Line;
     harness.run_steps(3);
     harness.render().expect("render").save(path.replace(".png", "-dark-thin.png")).expect("save");
+    harness.state_mut().side_collapsed = false;
+    harness.state_mut().tool = Tool::Pencil;
+    // The other looks: Chrome (dark, then light) and OLED
+    for (look, pref, name) in [
+      (theme::Look::Chrome, egui::ThemePreference::Dark, "chrome-dark"),
+      (theme::Look::Chrome, egui::ThemePreference::Light, "chrome"),
+      (theme::Look::Oled, egui::ThemePreference::Light, "oled"),
+    ] {
+      harness.ctx.set_theme(pref);
+      harness.state_mut().look = look;
+      theme::set_look(&harness.ctx.clone(), look);
+      harness.run_steps(3);
+      harness.render().expect("render").save(path.replace(".png", &format!("-{name}.png"))).expect("save");
+    }
+    harness.state_mut().look = theme::Look::Aqua;
+    theme::set_look(&harness.ctx.clone(), theme::Look::Aqua);
+    harness.ctx.set_theme(egui::ThemePreference::Dark);
+    // Zoomed in: see-through pixels on checks, a selection's ants, and a
+    // paste floating over the board
+    {
+      let mut img = doc::blank(24, 16);
+      let orange = doc::px_of(Resel::WireOrangeOn);
+      for x in 0..24 {
+        for y in 0..16 {
+          if x < 8 {
+            img.put_pixel(x, y, doc::CLEAR);
+          } else if (x + y) % 5 == 0 {
+            img.put_pixel(x, y, orange);
+          }
+        }
+      }
+      let st = harness.state_mut();
+      st.running = false;
+      st.set_image(img);
+      st.sel_rect = Some(((2, 2), (6, 6)));
+      st.tool = Tool::Select;
+      st.clipboard = Some(RgbaImage::from_fn(4, 3, |x, _| if x % 2 == 0 { doc::px_of(Resel::Output) } else { doc::px_of(Resel::Input) }));
+      st.pasting = true;
+      st.fit_pending = true;
+    }
+    harness.run_steps(3);
+    let target = harness.state().last_img_rect.min + Vec2::new(15.0, 9.0) * harness.state().zoom;
+    harness.input_mut().events.push(egui::Event::PointerMoved(target));
+    harness.run_steps(2);
+    harness.render().expect("render").save(path.replace(".png", "-checks.png")).expect("save");
+    let st = harness.state_mut();
+    st.pasting = false;
+    st.sel_rect = None;
 
     // Touch sizing (as on an iPad), at 2x
     let mut app = EditorApp::with_storage(None);
@@ -4626,6 +4741,7 @@ mod tests {
     h.app.speed = 42.0;
     h.app.show_wrap = true;
     h.app.theme_pref = egui::ThemePreference::Dark;
+    h.app.look = theme::Look::Oled;
     h.app.brush = 5;
     h.app.brush_round = true;
     h.app.show_glyphs = false;
@@ -4639,6 +4755,8 @@ mod tests {
     assert!(!other.live && other.show_wrap);
     assert_eq!(other.speed, 42.0);
     assert_eq!(other.theme_pref, egui::ThemePreference::Dark);
+    assert_eq!(other.look, theme::Look::Oled);
+    assert_eq!(EditorApp::with_storage(None).look, theme::Look::Aqua, "Aqua by default");
     assert_eq!(other.brush, 5);
     assert!(other.brush_round);
     assert!(!other.show_glyphs);

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Editor: three looks in View > Theme, below Follow system / Light / Dark: Aqua (glossy with blue highlights, as before, and the default), Chrome (the highlights white metal; polished silver with steel lines in light mode), and OLED (black everywhere, flat, with red lines and text; the same in light and dark mode). The player takes `look=aqua|chrome|oled` (or `--look`).
+- Editor: zoomed in (4× and up), see-through pixels on the board show gray checks, so they no longer look like Empty (black).
+- Editor: selections show marching ants (white dashes moving along a black line). They stand still when the system asks for reduced motion.
+- Editor: a paste being placed floats over the board, with a soft shadow under it.
+
 ## 0.1.1 (2026-12-20)
 
 ### Added

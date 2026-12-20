@@ -11,7 +11,7 @@ use eframe::egui::{
   Response, Sense, Shape, Stroke, TextStyle, Vec2,
 };
 use eframe::epaint::{tessellator::path, Mesh, RoundedRect};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 pub const BOLD: &str = "nunito-bold";
 pub const HEAVY: &str = "nunito-heavy";
@@ -76,6 +76,22 @@ pub struct Palette {
   /// Readouts of live numbers (the speed): a small LCD
   pub LCD: Color32,
   pub LCD_TEXT: Color32,
+  /// Lines that mark focus, hover and the current tool (the accent, for lines)
+  pub FOCUS: Color32,
+  /// Text and icons on accent (selected) buttons
+  pub ACCENT_INK: Color32,
+  /// How much of the white gloss and sheen on keys and the bezel shows, 0 to 1
+  pub SHEEN: f32,
+  /// The cutting mat's marks (drawn faint)
+  pub MAT: Color32,
+  /// The board's bezel, top to bottom
+  pub BEZEL: (Color32, Color32),
+  /// The outline of wells and status segments; transparent: a faint shadow line
+  pub WELL_EDGE: Color32,
+  /// The status light, lit
+  pub LED: Color32,
+  /// Lines in egui's own widgets (check marks, slider rails); None: egui's
+  pub FG: Option<Color32>,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
@@ -126,6 +142,14 @@ pub const LIGHT: Palette = Palette {
   WELL_LIP: Color32::from_rgba_premultiplied(0x50, 0x50, 0x50, 0x50),
   LCD: rgb(0xd3, 0xdf, 0xc9),
   LCD_TEXT: rgb(0x22, 0x30, 0x1c),
+  FOCUS: rgb(0x2a, 0x79, 0xd1),
+  ACCENT_INK: Color32::WHITE,
+  SHEEN: 1.0,
+  MAT: Color32::WHITE,
+  BEZEL: (rgb(0x34, 0x3a, 0x42), rgb(0x15, 0x18, 0x1c)),
+  WELL_EDGE: Color32::TRANSPARENT,
+  LED: LED_GREEN,
+  FG: None,
 };
 
 pub const DARK: Palette = Palette {
@@ -174,13 +198,166 @@ pub const DARK: Palette = Palette {
   WELL_LIP: Color32::from_rgba_premultiplied(0x12, 0x12, 0x12, 0x12),
   LCD: rgb(0x13, 0x1a, 0x15),
   LCD_TEXT: rgb(0x8c, 0xf0, 0x9a),
+  FOCUS: rgb(0x1f, 0x62, 0xb0),
+  ACCENT_INK: Color32::WHITE,
+  SHEEN: 1.0,
+  MAT: Color32::WHITE,
+  BEZEL: (rgb(0x34, 0x3a, 0x42), rgb(0x15, 0x18, 0x1c)),
+  WELL_EDGE: Color32::TRANSPARENT,
+  LED: LED_GREEN,
+  FG: None,
 };
+
+/// Chrome, light: Aqua with the blue taken out. Selected keys are polished
+/// white metal with dark text; lines that were blue are steel (white would
+/// vanish on the light panel).
+pub const CHROME_LIGHT: Palette = Palette {
+  BUTTON_HOVER: (rgb(0xff, 0xff, 0xff), rgb(0xe6, 0xea, 0xee)),
+  // Polished silver: white at the top, so it reads as metal beside the
+  // flatter white keys, and a steel edge
+  ACCENT: (rgb(0xff, 0xff, 0xff), rgb(0xae, 0xb7, 0xc1)),
+  ACCENT_HOVER: (rgb(0xff, 0xff, 0xff), rgb(0xbd, 0xc5, 0xce)),
+  ACCENT_BORDER: rgb(0x4a, 0x53, 0x5d),
+  ICON: rgb(0x2f, 0x38, 0x42),
+  ENGRAVE_DARK: Color32::from_rgba_premultiplied(0xc0, 0xc0, 0xc0, 0xc0),
+  KEY_HOVER: (rgb(0x8c, 0x96, 0xa2), rgb(0x5c, 0x64, 0x6e)),
+  FOCUS: rgb(0x56, 0x60, 0x6b),
+  ACCENT_INK: rgb(0x2f, 0x38, 0x42),
+  ..LIGHT
+};
+
+/// Chrome, dark: the blue highlight becomes white.
+pub const CHROME_DARK: Palette = Palette {
+  BUTTON_HOVER: (rgb(0x5c, 0x63, 0x6c), rgb(0x31, 0x36, 0x3d)),
+  ACCENT: (rgb(0xf6, 0xf8, 0xfa), rgb(0xbf, 0xc6, 0xce)),
+  ACCENT_HOVER: (rgb(0xff, 0xff, 0xff), rgb(0xcd, 0xd3, 0xda)),
+  ACCENT_BORDER: rgb(0x7a, 0x83, 0x8e),
+  ICON: rgb(0xf4, 0xf6, 0xf8),
+  ENGRAVE_DARK: Color32::from_rgba_premultiplied(0x80, 0x80, 0x80, 0x80),
+  KEY_HOVER: (rgb(0x6c, 0x73, 0x7c), rgb(0x3a, 0x40, 0x47)),
+  FOCUS: rgb(0xf0, 0xf3, 0xf6),
+  ACCENT_INK: rgb(0x1c, 0x20, 0x26),
+  ..DARK
+};
+
+const RED: Color32 = rgb(0xff, 0x00, 0x00);
+
+/// OLED: black everywhere, drawn in red lines and red text, flat (no gloss,
+/// no shadows). The same in light and dark mode.
+pub const OLED: Palette = Palette {
+  PANEL: (Color32::BLACK, Color32::BLACK),
+  BAR: (Color32::BLACK, Color32::BLACK),
+  STATUS: (Color32::BLACK, Color32::BLACK),
+  CANVAS: (Color32::BLACK, Color32::BLACK),
+  BUTTON: (Color32::BLACK, Color32::BLACK),
+  BUTTON_HOVER: (rgb(0x24, 0x00, 0x00), rgb(0x24, 0x00, 0x00)),
+  BUTTON_DOWN: (rgb(0x40, 0x00, 0x00), rgb(0x40, 0x00, 0x00)),
+  ACCENT: (RED, RED),
+  ACCENT_HOVER: (rgb(0xff, 0x30, 0x30), rgb(0xff, 0x30, 0x30)),
+  BORDER: rgb(0x6a, 0x00, 0x00),
+  ACCENT_BORDER: RED,
+  RULE: rgb(0x50, 0x00, 0x00),
+  RULE_LIGHT: Color32::TRANSPARENT,
+  TEXT: RED,
+  TEXT_WEAK: rgb(0xc0, 0x00, 0x00),
+  TEXT_DISABLED: rgb(0x60, 0x00, 0x00),
+  HINT: rgb(0x90, 0x00, 0x00),
+  ICON: RED,
+  WARN: rgb(0xff, 0x60, 0x30),
+  ENGRAVE_LIGHT: Color32::TRANSPARENT,
+  ENGRAVE_DY: 0.0,
+  ENGRAVE_DARK: Color32::TRANSPARENT,
+  GLOSS: 0,
+  SHADOW: 0,
+  RIM: Color32::TRANSPARENT,
+  FIELD_BG: Color32::BLACK,
+  FAINT_BG: rgb(0x10, 0x00, 0x00),
+  WIDGET_BG: rgb(0x30, 0x00, 0x00),
+  INSET: Color32::TRANSPARENT,
+  INSET_SHADOW: 0,
+  INSET_LIGHT: Color32::TRANSPARENT,
+  INSET_EDGE: rgb(0x40, 0x00, 0x00),
+  KEY: (Color32::BLACK, Color32::BLACK),
+  KEY_HOVER: (rgb(0x24, 0x00, 0x00), rgb(0x24, 0x00, 0x00)),
+  KEY_DOWN: (rgb(0x40, 0x00, 0x00), rgb(0x40, 0x00, 0x00)),
+  KEY_BORDER: rgb(0x8a, 0x00, 0x00),
+  KEY_TEXT: RED,
+  KEY_TEXT_DISABLED: rgb(0x60, 0x00, 0x00),
+  WELL: Color32::TRANSPARENT,
+  WELL_SHADOW: 0,
+  WELL_LIP: Color32::TRANSPARENT,
+  LCD: Color32::BLACK,
+  LCD_TEXT: RED,
+  FOCUS: RED,
+  ACCENT_INK: Color32::BLACK,
+  SHEEN: 0.0,
+  MAT: RED,
+  BEZEL: (Color32::BLACK, Color32::BLACK),
+  WELL_EDGE: rgb(0x40, 0x00, 0x00),
+  LED: RED,
+  FG: Some(RED),
+};
+
+/// The family of colors (light and dark come from the system or View > Theme)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+  Aqua,
+  Chrome,
+  Oled,
+}
+
+impl Look {
+  pub const ALL: [Look; 3] = [Look::Aqua, Look::Chrome, Look::Oled];
+
+  /// From a word ("aqua", "chrome", "oled"); anything else is Aqua
+  pub fn parse(s: &str) -> Look {
+    match s {
+      "chrome" => Look::Chrome,
+      "oled" => Look::Oled,
+      _ => Look::Aqua,
+    }
+  }
+
+  pub fn name(self) -> &'static str {
+    match self {
+      Look::Aqua => "aqua",
+      Look::Chrome => "chrome",
+      Look::Oled => "oled",
+    }
+  }
+
+  /// The palette for light or dark mode
+  pub fn palette(self, dark: bool) -> &'static Palette {
+    match (self, dark) {
+      (Look::Aqua, false) => &LIGHT,
+      (Look::Aqua, true) => &DARK,
+      (Look::Chrome, false) => &CHROME_LIGHT,
+      (Look::Chrome, true) => &CHROME_DARK,
+      (Look::Oled, _) => &OLED,
+    }
+  }
+
+  fn index(self) -> u8 {
+    self as u8
+  }
+}
+
+static LOOK: AtomicU8 = AtomicU8::new(0);
+
+fn look() -> Look {
+  Look::ALL[LOOK.load(Ordering::Relaxed) as usize % 3]
+}
 
 static DARK_MODE: AtomicBool = AtomicBool::new(false);
 
-/// The current palette (see `sync`).
+/// The current palette (see `sync` and `install`).
 pub fn c() -> &'static Palette {
-  if DARK_MODE.load(Ordering::Relaxed) { &DARK } else { &LIGHT }
+  look().palette(DARK_MODE.load(Ordering::Relaxed))
+}
+
+/// White at `alpha`, scaled by the palette's `SHEEN` (gloss and sheen on keys)
+fn sheen(alpha: u8) -> Color32 {
+  Color32::from_white_alpha((alpha as f32 * c().SHEEN) as u8)
 }
 
 /// Follow the context's theme (light or dark), and notice touch screens. Call at the start of each frame.
@@ -222,6 +399,24 @@ fn coarse_pointer() -> bool {
   false
 }
 
+/// Whether the system asks for less motion (the browser's
+/// prefers-reduced-motion); then nothing moves on its own, such as the
+/// selection's marching ants.
+#[cfg(target_arch = "wasm32")]
+pub fn reduced_motion() -> bool {
+  static REDUCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+  *REDUCED.get_or_init(|| {
+    web_sys::window()
+      .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
+      .is_some_and(|m| m.matches())
+  })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reduced_motion() -> bool {
+  false
+}
+
 /// Height of the side panel's buttons: taller on touch screens.
 pub fn row_h(ui: &egui::Ui) -> f32 {
   if touch(ui.ctx()) { 36.0 } else { 26.0 }
@@ -244,16 +439,22 @@ pub fn preference_name(p: egui::ThemePreference) -> &'static str {
   }
 }
 
-/// Install fonts, text sizes, and visuals for both themes. `preference`
-/// picks one, or follows the system's light or dark mode.
-pub fn install(ctx: &egui::Context, preference: egui::ThemePreference) {
+/// Install fonts, text sizes, and visuals for both themes, in `look`'s
+/// colors. `preference` picks light or dark, or follows the system's mode.
+pub fn install(ctx: &egui::Context, preference: egui::ThemePreference, look: Look) {
   ctx.set_fonts(fonts());
-  ctx.style_mut_of(egui::Theme::Light, |s| style(s, &LIGHT));
-  ctx.style_mut_of(egui::Theme::Dark, |s| style(s, &DARK));
+  set_look(ctx, look);
   // When the system's mode is unknown, be light
   ctx.options_mut(|o| o.fallback_theme = egui::Theme::Light);
   ctx.set_theme(preference);
   sync(ctx);
+}
+
+/// Switch to `look`'s colors (fonts and sizes stay).
+pub fn set_look(ctx: &egui::Context, look: Look) {
+  LOOK.store(look.index(), Ordering::Relaxed);
+  ctx.style_mut_of(egui::Theme::Light, |s| style(s, look.palette(false)));
+  ctx.style_mut_of(egui::Theme::Dark, |s| style(s, look.palette(true)));
 }
 
 fn fonts() -> FontDefinitions {
@@ -298,8 +499,12 @@ fn style(style: &mut egui::Style, c: &Palette) {
   v.extreme_bg_color = c.FIELD_BG;
   v.faint_bg_color = c.FAINT_BG;
   v.selection.bg_fill = c.ACCENT.1;
-  v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-  v.hyperlink_color = c.ACCENT.1;
+  v.selection.stroke = Stroke::new(1.0, c.ACCENT_INK);
+  v.hyperlink_color = c.FOCUS;
+  if c.SHADOW == 0 {
+    v.window_shadow = egui::Shadow::NONE;
+    v.popup_shadow = egui::Shadow::NONE;
+  }
   let r = CornerRadius::same(6);
   let w = &mut v.widgets;
   w.noninteractive.bg_stroke = Stroke::new(1.0, c.RULE);
@@ -310,7 +515,7 @@ fn style(style: &mut egui::Style, c: &Palette) {
   w.inactive.corner_radius = r;
   w.hovered.weak_bg_fill = c.BUTTON_HOVER.1;
   w.hovered.bg_fill = c.BUTTON_HOVER.1;
-  w.hovered.bg_stroke = Stroke::new(1.0, c.ACCENT.1);
+  w.hovered.bg_stroke = Stroke::new(1.0, c.FOCUS);
   w.hovered.corner_radius = r;
   w.active.weak_bg_fill = c.ACCENT.1;
   w.active.bg_fill = c.ACCENT.1;
@@ -318,6 +523,12 @@ fn style(style: &mut egui::Style, c: &Palette) {
   w.active.corner_radius = r;
   w.open.weak_bg_fill = c.BUTTON_HOVER.1;
   w.open.corner_radius = r;
+  if let Some(fg) = c.FG {
+    for w in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+      w.fg_stroke.color = fg;
+    }
+    w.active.fg_stroke.color = c.ACCENT_INK;
+  }
 }
 
 fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -414,7 +625,7 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32)
 fn paint_icon_embossed(painter: &egui::Painter, icon: Icon, center: Pos2, color: Color32, selected: bool, enabled: bool) {
   if selected {
     paint_icon(painter, icon, center - Vec2::new(0.0, 1.0), c().ENGRAVE_DARK);
-    paint_icon(painter, icon, center, Color32::WHITE);
+    paint_icon(painter, icon, center, c().ACCENT_INK);
   } else {
     paint_icon(painter, icon, center + Vec2::new(0.0, c().ENGRAVE_DY), c().ENGRAVE_LIGHT);
     paint_icon(painter, icon, center, if enabled { color } else { c().TEXT_DISABLED });
@@ -707,16 +918,16 @@ fn paint_keycap(painter: &egui::Painter, rect: Rect, color: Color32, text: &str,
   } else {
     let gloss_alpha = if s.hovered { 70 } else { 50 };
     let gloss = Rect::from_min_max(body.min + Vec2::splat(1.5), Pos2::new(body.max.x - 1.5, body.center().y - 3.0));
-    painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(gloss_alpha), Color32::from_white_alpha(0))));
+    painter.add(vgradient(gloss, radius - 1.5, (sheen(gloss_alpha), sheen(0))));
     // A rim of light along the top, so dark keys (Empty) still show their edge
     let rim = [body.left_top() + Vec2::new(radius, 1.0), body.right_top() + Vec2::new(-radius, 1.0)];
-    painter.line_segment(rim, Stroke::new(1.0, Color32::from_white_alpha(60)));
+    painter.line_segment(rim, Stroke::new(1.0, sheen(60)));
   }
-  let edge = if s.hovered && !s.selected { c().ACCENT.1 } else { lerp(solid, Color32::BLACK, 0.45) };
+  let edge = if s.hovered && !s.selected { c().FOCUS } else { lerp(solid, Color32::BLACK, 0.45) };
   painter.rect_stroke(body, radius, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
   if s.selected {
     // an accent ring with a white ring inside it shows on any color
-    painter.rect_stroke(body.expand(1.0), radius + 1.0, Stroke::new(2.5, c().ACCENT.1), egui::StrokeKind::Inside);
+    painter.rect_stroke(body.expand(1.0), radius + 1.0, Stroke::new(2.5, c().FOCUS), egui::StrokeKind::Inside);
     painter.rect_stroke(body.shrink(1.5), radius - 1.5, Stroke::new(1.0, Color32::from_white_alpha(220)), egui::StrokeKind::Inside);
   }
 
@@ -808,14 +1019,16 @@ pub fn bezel(painter: &egui::Painter, board: Rect, width: f32) {
   let outer = board.expand(width);
   let radius = (width + 2.0).min(8.0);
   painter.rect_filled(outer.translate(Vec2::new(0.0, 2.0)).expand(1.0), radius + 1.0, Color32::from_black_alpha(70));
-  painter.add(vgradient(outer, radius, (Color32::from_rgb(0x34, 0x3a, 0x42), Color32::from_rgb(0x15, 0x18, 0x1c))));
+  painter.add(vgradient(outer, radius, c().BEZEL));
   // The sheen: lighter at the top of the bezel, fading out before the board
   let band = Rect::from_min_max(outer.min, Pos2::new(outer.max.x, board.min.y));
-  painter.add(vgradient(band, radius, (Color32::from_white_alpha(26), Color32::from_white_alpha(4))));
-  painter.rect_stroke(outer, radius, Stroke::new(1.0, Color32::from_black_alpha(160)), egui::StrokeKind::Inside);
+  painter.add(vgradient(band, radius, (sheen(26), sheen(4))));
+  // The edge: dark, or in OLED a dim line of the theme's color
+  let edge = if c().SHEEN > 0.0 { Color32::from_black_alpha(160) } else { c().BORDER };
+  painter.rect_stroke(outer, radius, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
   painter.line_segment(
     [outer.left_top() + Vec2::new(radius, 1.5), outer.right_top() + Vec2::new(-radius, 1.5)],
-    Stroke::new(1.0, Color32::from_white_alpha(40)),
+    Stroke::new(1.0, sheen(40)),
   );
   // Where the board meets the bezel: a dark recess line, just outside the board
   painter.rect_stroke(board.expand(1.0), 1.0, Stroke::new(1.0, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
@@ -830,7 +1043,7 @@ pub fn mat(painter: &egui::Painter, rect: Rect, origin: Pos2, zoom: f32) {
   let step = zoom * (MAT_STEP / zoom).ceil().max(1.0);
   let first = |o: f32, lo: f32| ((lo - o) / step).ceil() as i64;
   let (i0, j0) = (first(origin.x, rect.min.x), first(origin.y, rect.min.y));
-  let (minor, major) = (Color32::from_white_alpha(14), Color32::from_white_alpha(26));
+  let (minor, major) = (c().MAT.gamma_multiply(14.0 / 255.0), c().MAT.gamma_multiply(26.0 / 255.0));
   let mut j = j0;
   loop {
     let y = origin.y + j as f32 * step;
@@ -965,23 +1178,23 @@ pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
       paint_pressed(&p, pill, radius);
     } else {
       let gloss = Rect::from_min_max(pill.min + Vec2::splat(1.5), Pos2::new(pill.max.x - 1.5, pill.center().y - 2.0));
-      p.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(if hovered { 60 } else { 45 }), Color32::from_white_alpha(0))));
+      p.add(vgradient(gloss, radius - 1.5, (sheen(if hovered { 60 } else { 45 }), sheen(0))));
       paint_rim(&p, pill, radius);
     }
     if i > 0 {
       // A divider: a dark groove with a light edge after it
       let x = r.left();
       painter.line_segment([Pos2::new(x - 0.5, r.top() + 1.0), Pos2::new(x - 0.5, r.bottom() - 1.0)], Stroke::new(1.0, c().KEY_BORDER));
-      painter.line_segment([Pos2::new(x + 0.5, r.top() + 2.0), Pos2::new(x + 0.5, r.bottom() - 2.0)], Stroke::new(1.0, Color32::from_white_alpha(28)));
+      painter.line_segment([Pos2::new(x + 0.5, r.top() + 2.0), Pos2::new(x + 0.5, r.bottom() - 2.0)], Stroke::new(1.0, sheen(28)));
     }
     let nudge = Vec2::new(0.0, if down { 1.0 } else { 0.0 });
     let mut left = r.left() + 12.0;
     if let Some(lit) = k.led {
-      paint_led(painter, Pos2::new(left + 3.0, r.center().y) + nudge, 3.5, LED_GREEN, if lit { 1.0 } else { 0.0 });
+      paint_led(painter, Pos2::new(left + 3.0, r.center().y) + nudge, 3.5, c().LED, if lit { 1.0 } else { 0.0 });
       left += led_w;
     }
     let color = if k.enabled { c().KEY_TEXT } else { c().KEY_TEXT_DISABLED };
-    let shadow = Color32::from_black_alpha(if k.enabled { 110 } else { 50 });
+    let shadow = Color32::from_black_alpha(if c().SHEEN == 0.0 { 0 } else if k.enabled { 110 } else { 50 });
     if k.icon != Icon::None {
       let center = Pos2::new(left + ICON_W / 2.0, r.center().y) + nudge;
       for s in icon_shapes(k.icon, center - Vec2::new(0.0, 1.0), shadow) {
@@ -1048,7 +1261,7 @@ pub fn badge(ui: &mut egui::Ui, text: &str, led: Option<bool>) -> Response {
     painter.rect_stroke(rect, radius, Stroke::new(1.0, c().BORDER), egui::StrokeKind::Inside);
     let mut left = rect.left() + 7.0;
     if let Some(lit) = led {
-      paint_led(painter, Pos2::new(left + 3.0, rect.center().y), 3.0, LED_GREEN, if lit { 1.0 } else { 0.0 });
+      paint_led(painter, Pos2::new(left + 3.0, rect.center().y), 3.0, c().LED, if lit { 1.0 } else { 0.0 });
       left += led_w;
     }
     engraved(painter, Pos2::new(left, rect.center().y), Align2::LEFT_CENTER, text, font, c().TEXT);
@@ -1115,12 +1328,12 @@ pub fn knurled_slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::Range
     for dx in [-3.0, 0.0, 3.0] {
       let gx = body.center().x + dx;
       painter.line_segment([Pos2::new(gx - 0.5, body.top() + 5.0), Pos2::new(gx - 0.5, body.bottom() - 5.0)], Stroke::new(1.0, Color32::from_black_alpha(90)));
-      painter.line_segment([Pos2::new(gx + 0.5, body.top() + 5.0), Pos2::new(gx + 0.5, body.bottom() - 5.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
+      painter.line_segment([Pos2::new(gx + 0.5, body.top() + 5.0), Pos2::new(gx + 0.5, body.bottom() - 5.0)], Stroke::new(1.0, sheen(120)));
     }
-    let edge = if resp.hovered() || resp.dragged() { c().ACCENT.1 } else { c().BORDER };
+    let edge = if resp.hovered() || resp.dragged() { c().FOCUS } else { c().BORDER };
     painter.rect_stroke(body, 3.0, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     if resp.has_focus() {
-      painter.rect_stroke(body.expand(2.5), 5.0, Stroke::new(2.0, c().ACCENT.1), egui::StrokeKind::Outside);
+      painter.rect_stroke(body.expand(2.5), 5.0, Stroke::new(2.0, c().FOCUS), egui::StrokeKind::Outside);
     }
   }
   resp
@@ -1151,8 +1364,8 @@ pub fn lcd<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) 
       w.expansion = 0.0;
     }
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, c().BORDER);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, c().ACCENT.1);
-    v.widgets.active.bg_stroke = Stroke::new(1.0, c().ACCENT.1);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, c().FOCUS);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, c().FOCUS);
     let out = add_contents(ui);
     // An inner shadow along the top makes it a screen set into the bar
     let r = ui.min_rect();
@@ -1193,7 +1406,7 @@ pub fn color_pair(ui: &mut egui::Ui, primary: [u8; 4], secondary: [u8; 4], size:
     let painter = ui.painter();
     paint_color_well(painter, back, secondary, secondary_r.hovered() && !primary_r.hovered());
     paint_color_well(painter, front, primary, primary_r.hovered());
-    let color = if swap.hovered() { c().ACCENT.1 } else { c().TEXT_WEAK };
+    let color = if swap.hovered() { c().FOCUS } else { c().TEXT_WEAK };
     let nudge = Vec2::new(0.0, if swap.is_pointer_button_down_on() { 1.0 } else { 0.0 });
     for s in swap_arrow_shapes(arrow.shrink(1.0).translate(nudge), color) {
       painter.add(s);
@@ -1217,9 +1430,9 @@ fn paint_color_well(painter: &egui::Painter, rect: Rect, [r, g, b, a]: [u8; 4], 
   }
   painter.rect_filled(inner, 1.0, Color32::from_rgba_unmultiplied(r, g, b, a));
   let gloss = Rect::from_min_max(inner.min, Pos2::new(inner.max.x, inner.center().y));
-  painter.add(vgradient(gloss, 1.0, (Color32::from_white_alpha(55), Color32::from_white_alpha(0))));
+  painter.add(vgradient(gloss, 1.0, (sheen(55), sheen(0))));
   painter.rect_stroke(inner, 1.0, Stroke::new(1.0, Color32::from_black_alpha(50)), egui::StrokeKind::Inside);
-  let edge = if hovered { c().ACCENT.1 } else { Color32::from_black_alpha(150) };
+  let edge = if hovered { c().FOCUS } else if c().SHEEN == 0.0 { c().BORDER } else { Color32::from_black_alpha(150) };
   painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
 }
 
@@ -1262,10 +1475,10 @@ pub fn split_swatch_button(ui: &mut egui::Ui, rgba: [u8; 4], label: &str, width:
     paint_split(painter, body, radius, rgba);
     if selected {
       // as on the keys: an accent ring with a white ring inside it
-      painter.rect_stroke(body, radius, Stroke::new(3.0, c().ACCENT.1), egui::StrokeKind::Inside);
+      painter.rect_stroke(body, radius, Stroke::new(3.0, c().FOCUS), egui::StrokeKind::Inside);
       painter.rect_stroke(body.shrink(3.0), radius - 3.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
     } else if resp.hovered() {
-      painter.rect_stroke(body, radius, Stroke::new(1.0, c().ACCENT.1), egui::StrokeKind::Inside);
+      painter.rect_stroke(body, radius, Stroke::new(1.0, c().FOCUS), egui::StrokeKind::Inside);
     }
   }
   focus_ring(ui, &resp, rect, radius.min(rect.height() / 2.0));
@@ -1379,7 +1592,7 @@ fn wide_button(ui: &mut egui::Ui, lead: Lead, (text, label): (&str, &str), hint:
       let pos = rect.right_center() + Vec2::new(-8.0, 0.0) + nudge;
       let small = FontId::new(10.5, FontFamily::Name(BOLD.into()));
       if selected {
-        ui.painter().text(pos, Align2::RIGHT_CENTER, hint, small, Color32::from_white_alpha(150));
+        ui.painter().text(pos, Align2::RIGHT_CENTER, hint, small, c().ACCENT_INK.gamma_multiply(0.6));
       } else {
         engraved(ui.painter(), pos, Align2::RIGHT_CENTER, hint, small, c().HINT);
       }
@@ -1408,7 +1621,7 @@ pub fn tool_button(ui: &mut egui::Ui, icon: Icon, text: &str, label: &str, hint:
     let body = rect.translate(nudge);
     painter.add(vgradient(body, radius, c().BUTTON_DOWN));
     paint_pressed(painter, body, radius);
-    painter.rect_stroke(body, radius, Stroke::new(1.5, c().ACCENT.1), egui::StrokeKind::Inside);
+    painter.rect_stroke(body, radius, Stroke::new(1.5, c().FOCUS), egui::StrokeKind::Inside);
   } else {
     paint_button(painter, rect, rect, "", FontId::default(), false, true, hovered, pressed);
   }
@@ -1446,8 +1659,10 @@ fn paint_pressed(painter: &egui::Painter, body: Rect, radius: f32) {
 pub fn focus_ring(ui: &egui::Ui, resp: &Response, rect: Rect, radius: f32) {
   if resp.has_focus() {
     let p = ui.painter();
-    p.rect_stroke(rect, radius, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
-    p.rect_stroke(rect.expand(1.0), radius + 1.0, Stroke::new(2.0, c().ACCENT.1), egui::StrokeKind::Outside);
+    // The gap is white, or black in the flat OLED look
+    let gap = if c().SHEEN > 0.0 { Color32::WHITE } else { Color32::BLACK };
+    p.rect_stroke(rect, radius, Stroke::new(1.0, gap), egui::StrokeKind::Outside);
+    p.rect_stroke(rect.expand(1.0), radius + 1.0, Stroke::new(2.0, c().FOCUS), egui::StrokeKind::Outside);
   }
 }
 
@@ -1508,7 +1723,7 @@ fn paint_button(
     (true, _, true) => (c().ACCENT_HOVER, c().ACCENT_BORDER),
     (true, _, _) => (c().ACCENT, c().ACCENT_BORDER),
     (false, true, _) => (c().BUTTON_DOWN, c().BORDER),
-    (false, false, true) => (c().BUTTON_HOVER, c().ACCENT.1),
+    (false, false, true) => (c().BUTTON_HOVER, c().FOCUS),
     _ => (c().BUTTON, c().BORDER),
   };
   if down {
@@ -1523,7 +1738,7 @@ fn paint_button(
     painter.add(vgradient(rect, radius, fill));
     let gloss = Rect::from_min_max(rect.min + Vec2::splat(1.5), Pos2::new(rect.max.x - 1.5, rect.center().y));
     let alpha = if selected { 90 } else { c().GLOSS };
-    painter.add(vgradient(gloss, radius - 1.5, (Color32::from_white_alpha(alpha), Color32::from_white_alpha(0))));
+    painter.add(vgradient(gloss, radius - 1.5, (sheen(alpha), sheen(0))));
     painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     paint_rim(painter, rect, radius);
   }
@@ -1532,7 +1747,7 @@ fn paint_button(
   if selected {
     // light text, embossed with a dark shadow above
     painter.text(pos - Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, text, font.clone(), c().ENGRAVE_DARK);
-    painter.text(pos, Align2::CENTER_CENTER, text, font, Color32::WHITE);
+    painter.text(pos, Align2::CENTER_CENTER, text, font, c().ACCENT_INK);
   } else {
     let color = if enabled { c().TEXT } else { c().TEXT_DISABLED };
     engraved(painter, pos, Align2::CENTER_CENTER, text, font, color);
@@ -1595,7 +1810,8 @@ fn soft_recess(ui: &egui::Ui, rect: Rect, radius: f32, shadow: u8) {
   let depth = (rect.height() / 2.0).min(7.0);
   let band = Rect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.min.y + depth));
   painter.add(vgradient(band, radius, (Color32::from_black_alpha(shadow), Color32::from_black_alpha(0))));
-  painter.rect_stroke(rect, radius, Stroke::new(1.0, Color32::from_black_alpha(shadow / 3)), egui::StrokeKind::Inside);
+  let edge = if c().WELL_EDGE.a() > 0 { c().WELL_EDGE } else { Color32::from_black_alpha(shadow / 3) };
+  painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
   let lip = ui.painter().with_clip_rect(Rect::from_min_max(Pos2::new(rect.left(), rect.center().y), rect.max + Vec2::new(0.0, 1.5)).intersect(ui.clip_rect()));
   lip.rect_stroke(rect.translate(Vec2::new(0.0, 1.0)), radius, Stroke::new(1.0, c().WELL_LIP), egui::StrokeKind::Inside);
 }

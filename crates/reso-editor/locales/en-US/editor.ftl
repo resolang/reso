@@ -198,6 +198,15 @@ view-theme = Theme
 view-theme-system = Follow system
 view-theme-light = Light
 view-theme-dark = Dark
+# The family of colors, below Follow system / Light / Dark in View > Theme.
+# Aqua: glossy, with blue highlights. Chrome: the highlights are white metal.
+# OLED: a black screen with red lines and text. Names; keep them short.
+view-look-aqua = Aqua
+view-look-aqua-hint = Glossy, with blue highlights
+view-look-chrome = Chrome
+view-look-chrome-hint = Glossy, with white metal highlights
+view-look-oled = OLED
+view-look-oled-hint = Black, with red lines and text. The same in light and dark mode.
 
 ## Run bar (top of the window; the player uses Play, Pause, Step, Reset, Speed too)
 

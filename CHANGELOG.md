@@ -31,7 +31,7 @@
 - Editor: tool buttons show their shortcut on a tiny keycap; the current tool stays pressed in, with a blue edge and icon, instead of turning blue.
 - Player: the board sits in a dark bezel like a small screen, and the controls are the editor's run keys (with the status light on Play), a ridged speed slider, and LCD readouts for the speed and step count.
 - Editor and player, dark theme: cooler graphite panels, keys of darker "smoked glass" with a crisp highlight along their top edge, and a darker canvas.
-- Editor: the board sits in a dark bezel like a screen set into the desk, and the canvas darkens toward its corners (with wrap-around shown, the plain outline stays).
+- Editor: the board sits in a dark bezel like a screen set into the desk, and the canvas darkens toward its corners (with wrap-around shown, the plain outline stays); zoomed out past the pixel grid, the bezel shrinks with the board.
 - Editor: the step count is an LCD readout, shown from the start; the measured rate (or "Paused") is in the speed field's tooltip.
 - Editor and player: every button and key presses the same way (1px down, no gloss, a shadow inside its top edge), and keyboard focus (Tab) shows a white gap and a blue ring around it.
 - Editor: menus open at once, without fading in.

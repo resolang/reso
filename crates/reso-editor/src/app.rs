@@ -1972,8 +1972,9 @@ impl EditorApp {
     theme::vignette(&painter, area, 90);
     // The board as a screen set into the desk. Not with wrap-around shown:
     // the copies sit right against the board
-    if !self.show_wrap {
-      theme::bezel(&painter, img_rect, BEZEL);
+    let bezel = bezel_width(self.zoom);
+    if !self.show_wrap && bezel >= 1.0 {
+      theme::bezel(&painter, img_rect, bezel);
     }
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let tex = self.texture.as_ref().unwrap().id();
@@ -1997,7 +1998,7 @@ impl EditorApp {
     if self.show_glyphs && self.zoom >= GLYPH_ZOOM {
       self.paint_glyphs(&painter, img_rect.intersect(area), &to_px, &px_rect);
     }
-    if self.show_grid && self.zoom >= 8.0 {
+    if self.show_grid && self.zoom >= GRID_ZOOM {
       let stroke = Stroke::new(1.0, Color32::from_white_alpha(18));
       let vis = img_rect.intersect(area);
       let (x0, y0) = to_px(vis.min);
@@ -2565,8 +2566,18 @@ fn palette_key(resel: Resel) -> Option<String> {
   (i < 10).then(|| ((i + 1) % 10).to_string())
 }
 
-/// Width of the bezel around the board on the canvas, in screen pixels.
+/// Width of the bezel around the board on the canvas, in screen pixels, at
+/// zooms where the pixel grid shows.
 const BEZEL: f32 = 10.0;
+
+/// The smallest zoom that shows the pixel grid.
+const GRID_ZOOM: f32 = 8.0;
+
+/// The bezel's width at `zoom`: the full width while the grid shows; zoomed
+/// out further, it shrinks with the board, so it does not look heavier.
+fn bezel_width(zoom: f32) -> f32 {
+  BEZEL * (zoom / GRID_ZOOM).min(1.0)
+}
 
 fn key_name(key: Key) -> &'static str {
   key.symbol_or_name()
@@ -2774,6 +2785,14 @@ mod tests {
     let at = h.state().message_at;
     h.run_steps(2);
     assert_eq!(h.state().message_at, at);
+  }
+
+  #[test]
+  fn the_bezel_shrinks_with_the_board_once_the_grid_is_gone() {
+    assert_eq!(bezel_width(GRID_ZOOM), BEZEL);
+    assert_eq!(bezel_width(32.0), BEZEL);
+    assert_eq!(bezel_width(GRID_ZOOM / 2.0), BEZEL / 2.0);
+    assert!(bezel_width(0.5) < 1.0);
   }
 
   #[test]

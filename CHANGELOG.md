@@ -21,7 +21,7 @@
 - Editor: the thin side panel shows tools and palette colors two per row, with the current tool's options (brush size and shape, Filled, Flip and Rotate direction) in one row under the tools, and the primary and secondary colors side by side.
 - Editor: the tools are reordered (Pencil beside Line, Fill beside Pick), and their descriptions are shorter. The tool description and options keep the same space for every tool, so the side panel no longer shifts when you switch tools. They sit in a lighter, inset section that divides the tools from the colors, in place of the separator lines.
 - Editor: a selected region or wire group is outlined, instead of darkening the rest of the board (which made "on" wires look off). Outlines stay fast on big boards: only the edges in view are drawn, and zoomed out they are drawn as one image.
-- Editor: the "other" palette button (a color of your choice) has no button around it or text: a bar the size of a palette key with round ends (a circle in the thin side panel), split along the diagonal: the top-left half at full opacity, the bottom-right half as the color really is, over a checkerboard.
+- Editor: the "other" palette button (a color of your choice) has no button around it or text: a bar the size of a palette key with round ends (in the thin side panel, a rounded square like the other colors), split along the diagonal: the top-left half at full opacity, the bottom-right half as the color really is, over a checkerboard.
 - Editor: palette buttons are keycaps in their own color (dark or white text, whichever reads better), the selected one pressed in and ringed, the "on" wire keys with a faint glow.
 - Editor: the primary and secondary colors overlap as in a paint program, primary in front; a curved arrow between them swaps them (as does X, or clicking either color). The Swap button is gone.
 - Editor: Play, Back, Step and Reset are one row of darker "hardware" keys, with a status light on Play that is lit while running; the speed slider has a recessed groove and a ridged thumb (arrow keys, Home and End move it when focused), and the speed reads out in a small LCD.
@@ -34,6 +34,8 @@
 - Editor: the board sits in a dark bezel like a screen set into the desk, and the canvas darkens toward its corners (with wrap-around shown, the plain outline stays).
 - Editor: the step count is an LCD readout, shown from the start; the measured rate (or "Paused") is in the speed field's tooltip.
 - Editor and player: every button and key presses the same way (1px down, no gloss, a shadow inside its top edge), and keyboard focus (Tab) shows a white gap and a blue ring around it.
+- Editor: menus open at once, without fading in.
+- Editor: zoomed in past 2x, the round brush's outline follows the pixels it really covers instead of a circle.
 - Editor: Fill spreads across the board's edges, like everything else on the torus.
 - Editor: Live compile is a toggle button, and Compile is a small "Compile once" button beside it (a 1 in a circular arrow), enabled while edits wait to be compiled.
 - Editor: the side panel drops its headings (Tools, Colors, Wires, Nodes, Selection), so the selection details fit on smaller screens, and no longer names the primary color under the color chips. The panel collapses and expands with a small tab on its edge, over the canvas's top left, instead of a button inside it.

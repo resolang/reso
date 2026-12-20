@@ -164,6 +164,29 @@ impl Brush {
   }
 }
 
+/// The outline of a set of pixels: each pixel side with no pixel of the set
+/// beyond it, as a segment between two pixel corners (corner (x, y) is the
+/// top left of pixel (x, y)).
+pub fn outline_edges(points: &[(i64, i64)]) -> Vec<[(i64, i64); 2]> {
+  let set: std::collections::HashSet<(i64, i64)> = points.iter().copied().collect();
+  let mut edges = Vec::new();
+  for &(x, y) in points {
+    if !set.contains(&(x, y - 1)) {
+      edges.push([(x, y), (x + 1, y)]);
+    }
+    if !set.contains(&(x, y + 1)) {
+      edges.push([(x, y + 1), (x + 1, y + 1)]);
+    }
+    if !set.contains(&(x - 1, y)) {
+      edges.push([(x, y), (x, y + 1)]);
+    }
+    if !set.contains(&(x + 1, y)) {
+      edges.push([(x + 1, y), (x + 1, y + 1)]);
+    }
+  }
+  edges
+}
+
 /// The top-left corner and side of the box a brush of `size` covers at `p`. The box is
 /// centered on `p` for odd sizes; for even sizes `p` is the pixel up and left of its center.
 /// `size` is clamped to 1..=MAX_BRUSH.
@@ -585,6 +608,20 @@ pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn outline_of_pixels() {
+    // One pixel: its four sides
+    assert_eq!(outline_edges(&[(0, 0)]).len(), 4);
+    // Two side by side: the shared side is not on the outline
+    assert_eq!(outline_edges(&[(0, 0), (1, 0)]).len(), 6);
+    // A round brush's outline is its perimeter: as many sides as a square's
+    // when its rows step evenly (each step adds a side down and one across)
+    let foot = Brush::round(5).footprint();
+    let edges = outline_edges(&foot);
+    assert!(edges.iter().all(|[a, b]| (a.0 - b.0).abs() + (a.1 - b.1).abs() == 1));
+    assert_eq!(edges.len(), 20);
+  }
 
   fn ascii(img: &RgbaImage) -> Vec<String> {
     (0..img.height())

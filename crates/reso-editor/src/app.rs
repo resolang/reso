@@ -1059,6 +1059,16 @@ impl EditorApp {
   // ---------------------------------------------------------------- panels
 
   fn menu_bar(&mut self, ui: &mut egui::Ui) {
+    // Menus open at once, without egui's fade-in: it uses the style's
+    // animation time, so set that to zero while the menus are shown
+    let ctx = ui.ctx().clone();
+    let animation_time = ctx.global_style().animation_time;
+    ctx.global_style_mut(|s| s.animation_time = 0.0);
+    self.menu_bar_inner(ui);
+    ctx.global_style_mut(|s| s.animation_time = animation_time);
+  }
+
+  fn menu_bar_inner(&mut self, ui: &mut egui::Ui) {
     egui::MenuBar::new().ui(ui, |ui| {
       let (rect, _) = ui.allocate_exact_size(Vec2::new(54.0, 22.0), Sense::hover());
       let font = egui::FontId::new(19.0, egui::FontFamily::Name(theme::HEAVY.into()));
@@ -1627,7 +1637,7 @@ impl EditorApp {
     let name = if split { format!("{text} – {}", px_name(px)) } else { px_name(px) };
     let lit = doc::resel_of(px).wire_state() == Some(true);
     let r = if split {
-      theme::split_swatch_button(ui, px.0, &px_name(px), width, selected, !self.side_collapsed)
+      theme::split_swatch_button(ui, px.0, &px_name(px), width, selected, if self.side_collapsed { 6.0 } else { f32::INFINITY })
     } else if self.side_collapsed {
       theme::swatch_only(ui, color32(px), &px_name(px), width, selected, lit)
     } else {
@@ -2071,7 +2081,14 @@ impl EditorApp {
         // The brush's footprint
         let ((x0, y0), n) = doc::brush_square((x, y), self.brush);
         let r = px_rect(x0, y0).union(px_rect(x0 + n - 1, y0 + n - 1));
-        if self.brush_round && n > 2 {
+        if self.brush_round && n > 2 && self.zoom > 2.0 {
+          // Zoomed in, the pixels it really covers
+          let origin = px_rect(x, y).min;
+          let corner = |(cx, cy): (i64, i64)| origin + Vec2::new(cx as f32, cy as f32) * self.zoom;
+          for [a, b] in doc::outline_edges(&self.brush().footprint()) {
+            painter.line_segment([corner(a), corner(b)], Stroke::new(1.0, Color32::WHITE));
+          }
+        } else if self.brush_round && n > 2 {
           painter.circle_stroke(r.center(), r.width() / 2.0 - 0.5, Stroke::new(1.0, Color32::WHITE));
         } else {
           painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
@@ -3368,6 +3385,24 @@ mod tests {
     }
     harness.run_steps(2);
     harness.render().expect("render").save(path.replace(".png", "-focus.png")).expect("save");
+
+    // A round brush, zoomed in: its outline follows the pixels it covers
+    let st = harness.state_mut();
+    st.tool = Tool::Pencil;
+    st.brush = 7;
+    st.brush_round = true;
+    st.zoom = 16.0;
+    harness.run_steps(1);
+    let center = harness.state().last_img_rect.min + Vec2::splat(16.0 * 10.5);
+    harness.event(egui::Event::PointerMoved(center));
+    harness.run_steps(2);
+    harness.render().expect("render").save(path.replace(".png", "-brush.png")).expect("save");
+    let st = harness.state_mut();
+    st.tool = Tool::Cursor;
+    st.zoom = 1.0;
+    st.fit_pending = true;
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(2);
 
     // The help window, and the player
     harness.state_mut().show_help = true;

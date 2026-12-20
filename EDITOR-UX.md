@@ -121,6 +121,8 @@ Watched groups have a ring on one pixel, which is easy to miss on big boards. Li
 
 ## P3: navigation
 
+**Done (2026-12-19):** all four: status-bar zoom (- level +, the level cycles fit/1×/8×; View > Status bar > Zoom), Cmd+= / - / 0 (egui's own UI zoom turned off; `index.html` keeps the browser from zooming the page), Shift+wheel (egui already turns it sideways; now tested), and a minimap (View > Minimap, on by default).
+
 - **Zoom controls you can see**: +/- buttons and the zoom level in the status bar (clicking it cycles fit / 1× / 8×). Today zoom is pinch or Ctrl+scroll only, and Fit/Actual pixels are in the View menu.
 - **Keyboard zoom**: Cmd+= / Cmd+- / Cmd+0 (fit), as everywhere else. Check that the browser's own page zoom doesn't take them first.
 - **Scroll to pan** on a mouse wheel pans vertically, which is right, but Shift+wheel should pan horizontally.

@@ -136,6 +136,9 @@ board-turn-hint = Turns the selection, or the whole board if nothing is selected
 board-tile-hint = Repeat the board in a grid, e.g. to grow one cell into a field of them
 
 # View menu.
+# View menu: zoom the board one level in or out (the shortcut shows beside them).
+view-zoom-in = Zoom in
+view-zoom-out = Zoom out
 view-fit = Fit to window
 view-actual-pixels = Actual pixels ×1
 view-grid = Pixel grid
@@ -151,6 +154,12 @@ view-status-stats = Wire stats
 view-status-watches = Watched wires
 view-status-pixel = Pixel under the mouse
 view-status-message = Messages
+view-status-zoom = Zoom
+# View menu: a small copy of the board in the canvas corner, shown when the
+# board is bigger than the window.
+view-minimap = Minimap
+view-minimap-hint = When the board is bigger than the window, show all of it in a corner
+minimap-hint = The whole board; the outline is the part in view. Click or drag to move there.
 # Only on touch screens.
 view-finger-taps = Two-finger tap: undo, three: redo
 view-theme-system = Theme: follow system
@@ -297,6 +306,12 @@ status-clear = Clear
 status-clear-hint = Stop watching all wires
 # The pixel under the mouse, e.g. "(3, 4) #ff8000 orange wire (on)".
 status-hover = ({ $x }, { $y }) { $pixel }
+# Status bar: the zoom level, as screen pixels per board pixel ("8×"), with
+# buttons either side. The hint is the level's tooltip.
+status-zoom = { $zoom }×
+status-zoom-hint = Zoom: click for fit, 1×, 8×
+status-zoom-in = Zoom in ({ $key })
+status-zoom-out = Zoom out ({ $key })
 
 ## Messages in the status bar. $error is an error message, often in English.
 
@@ -434,6 +449,8 @@ help-open = Open a PNG
 help-save = Save as PNG
 help-drop = Open it (asks first)
 help-pan = Pan
+help-zoom-keys = Zoom in, zoom out, fit
+help-pan-sideways = Pan sideways
 help-zoom = Zoom
 help-middle-drag = Pan (any tool)
 

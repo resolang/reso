@@ -222,6 +222,10 @@ pub struct EditorApp {
   hover: Option<(i64, i64)>,
   /// Where the board was drawn last frame (screen coordinates)
   last_img_rect: Rect,
+  /// The canvas area last frame (keyboard and button zoom keep its center still)
+  last_canvas: Rect,
+  /// Show the minimap when the board is bigger than the window
+  show_minimap: bool,
 
   // Canvas interaction
   drag: Option<Drag>,
@@ -412,6 +416,8 @@ impl EditorApp {
       status: StatusParts::default(),
       hover: None,
       last_img_rect: Rect::NOTHING,
+      last_canvas: Rect::NOTHING,
+      show_minimap: true,
       drag: None,
       move_drag: None,
       cursor_pan: false,
@@ -1054,6 +1060,15 @@ impl EditorApp {
       if i.consume_key(cmd, Key::V) {
         paste = true;
       }
+      if i.consume_key(cmd, Key::Equals) || i.consume_key(cmd, Key::Plus) {
+        self.zoom_step(true);
+      }
+      if i.consume_key(cmd, Key::Minus) {
+        self.zoom_step(false);
+      }
+      if i.consume_key(cmd, Key::Num0) {
+        self.fit_pending = true;
+      }
       if i.consume_key(cmd, Key::A) {
         let (w, h) = self.img.dimensions();
         self.tool = Tool::Select;
@@ -1293,12 +1308,21 @@ impl EditorApp {
         }
       });
       ui.menu_button(tr("menu-view"), |ui| {
-        if ui.button(tr("view-fit")).clicked() {
+        let ctx = ui.ctx().clone();
+        let sc = |k: &str| shortcut(&ctx, k);
+        if ui.add(egui::Button::new(tr("view-zoom-in")).shortcut_text(sc("="))).clicked() {
+          self.zoom_step(true);
+        }
+        if ui.add(egui::Button::new(tr("view-zoom-out")).shortcut_text(sc("-"))).clicked() {
+          self.zoom_step(false);
+        }
+        if ui.add(egui::Button::new(tr("view-fit")).shortcut_text(sc("0"))).clicked() {
           self.fit_pending = true;
         }
         if ui.button(tr("view-actual-pixels")).clicked() {
-          self.zoom = 1.0;
+          self.zoom_to(1.0, self.last_canvas.center());
         }
+        ui.checkbox(&mut self.show_minimap, tr("view-minimap")).on_hover_text(tr("view-minimap-hint"));
         ui.checkbox(&mut self.show_grid, tr("view-grid"));
         ui.checkbox(&mut self.show_wrap, tr("view-wrap"));
         ui.checkbox(&mut self.show_glyphs, tr("view-glyphs")).on_hover_text(tr("view-glyphs-hint"));
@@ -1309,6 +1333,7 @@ impl EditorApp {
           ui.checkbox(&mut st.stats, tr("view-status-stats"));
           ui.checkbox(&mut st.watches, tr("view-status-watches"));
           ui.checkbox(&mut st.pixel, tr("view-status-pixel"));
+          ui.checkbox(&mut st.zoom, tr("view-status-zoom"));
           ui.checkbox(&mut st.message, tr("view-status-message"));
         });
         if theme::touch(ui.ctx()) {
@@ -1849,6 +1874,9 @@ impl EditorApp {
       ui.spacing_mut().item_spacing.x = 6.0;
       let s = self.stats;
       let parts = self.status;
+      if parts.zoom {
+        self.zoom_segment(ui);
+      }
       if parts.board {
         theme::segment(ui, false, |ui| {
           ui.label(tr!("status-file", name = self.shown_name(), w = self.img.width(), h = self.img.height()));
@@ -2020,10 +2048,11 @@ impl EditorApp {
   fn canvas(&mut self, ui: &mut egui::Ui) {
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let area = resp.rect;
+    self.last_canvas = area;
     let (w, h) = (self.img.width() as f32, self.img.height() as f32);
 
     if self.fit_pending {
-      self.zoom = ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(0.25, 64.0);
+      self.zoom = ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(MIN_ZOOM, 64.0);
       if self.zoom >= 1.0 {
         self.zoom = self.zoom.floor();
       }
@@ -2036,10 +2065,7 @@ impl EditorApp {
       let (zoom_delta, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta()));
       if zoom_delta != 1.0 {
         if let Some(p) = resp.hover_pos() {
-          let new_zoom = (self.zoom * zoom_delta).clamp(0.25, 128.0);
-          let center = area.center() + self.pan;
-          self.pan += (p - center) * (1.0 - new_zoom / self.zoom);
-          self.zoom = new_zoom;
+          self.zoom_to(self.zoom * zoom_delta, p);
         }
       }
       self.pan += scroll;
@@ -2255,6 +2281,92 @@ impl EditorApp {
         painter.rect_stroke(px_rect(x, y), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
       }
     }
+    self.minimap(ui, area, img_rect);
+  }
+
+  /// The level and buttons to change it, in the status bar: - 8× +; clicking
+  /// the level goes from fit to 1× to 8× and back to fit.
+  fn zoom_segment(&mut self, ui: &mut egui::Ui) {
+    theme::segment(ui, false, |ui| {
+      ui.spacing_mut().item_spacing.x = 2.0;
+      let ctx = ui.ctx().clone();
+      if ui.small_button("–").on_hover_text(tr!("status-zoom-out", key = shortcut(&ctx, "-"))).clicked() {
+        self.zoom_step(false);
+      }
+      let level = tr!("status-zoom", zoom = zoom_label(self.zoom));
+      let font = egui::TextStyle::Button.resolve(ui.style());
+      let w = ui.painter().layout_no_wrap("0.25×".into(), font, Color32::WHITE).size().x + 8.0;
+      let b = egui::Button::new(level).frame(false).min_size(Vec2::new(w, 0.0));
+      if ui.add(b).on_hover_text(tr("status-zoom-hint")).clicked() {
+        self.zoom_cycle();
+      }
+      if ui.small_button("+").on_hover_text(tr!("status-zoom-in", key = shortcut(&ctx, "="))).clicked() {
+        self.zoom_step(true);
+      }
+    });
+  }
+
+  /// Set the zoom, keeping the board point under screen point `about` still.
+  fn zoom_to(&mut self, zoom: f32, about: Pos2) {
+    let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    if self.last_canvas.is_positive() {
+      let center = self.last_canvas.center() + self.pan;
+      self.pan += (about - center) * (1.0 - zoom / self.zoom);
+    }
+    self.zoom = zoom;
+  }
+
+  /// To the next zoom level up or down (the canvas center stays still).
+  fn zoom_step(&mut self, up: bool) {
+    let z = self.zoom;
+    let next = if up {
+      ZOOM_LEVELS.iter().copied().find(|&l| l > z * 1.01).unwrap_or(MAX_ZOOM)
+    } else {
+      ZOOM_LEVELS.iter().rev().copied().find(|&l| l < z / 1.01).unwrap_or(MIN_ZOOM)
+    };
+    self.zoom_to(next, self.last_canvas.center());
+  }
+
+  /// Fit, then 1×, then 8×, then fit again.
+  fn zoom_cycle(&mut self) {
+    let center = self.last_canvas.center();
+    if self.zoom == 1.0 {
+      self.zoom_to(8.0, center);
+    } else if self.zoom == 8.0 {
+      self.fit_pending = true;
+    } else {
+      self.zoom_to(1.0, center);
+    }
+  }
+
+  /// When the board is bigger than the canvas: a small copy of it in the
+  /// corner, with the part in view outlined; click or drag on it to move there.
+  fn minimap(&mut self, ui: &mut egui::Ui, area: Rect, img_rect: Rect) {
+    if !self.show_minimap || self.show_wrap || area.contains_rect(img_rect) {
+      return;
+    }
+    let Some(tex) = self.texture.as_ref().map(|t| t.id()) else { return };
+    let (w, h) = (self.img.width() as f32, self.img.height() as f32);
+    let scale = (MINIMAP_SIZE / w).min(MINIMAP_SIZE / h);
+    let size = Vec2::new(w, h) * scale;
+    let rect = Rect::from_min_size(area.right_bottom() - size - Vec2::splat(12.0), size);
+    let resp = ui.interact(rect, ui.make_persistent_id("minimap"), Sense::click_and_drag()).on_hover_text(tr("minimap-hint"));
+    if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on() || resp.clicked()) {
+      // Put that board point at the canvas center
+      let board = (p - rect.min) / scale;
+      let board = Vec2::new(board.x.clamp(0.0, w), board.y.clamp(0.0, h));
+      self.pan = (Vec2::new(w, h) / 2.0 - board) * self.zoom;
+    }
+    let painter = ui.painter_at(area);
+    theme::bezel(&painter, rect, 4.0);
+    painter.image(tex, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    // The part in view
+    let seen = area.intersect(img_rect);
+    let to_map = |p: Pos2| rect.min + (p - img_rect.min) / self.zoom * scale;
+    let view = Rect::from_min_max(to_map(seen.min), to_map(seen.max));
+    painter.rect_filled(rect, 0.0, Color32::from_black_alpha(60));
+    painter.image(tex, view, Rect::from_min_max(((view.min - rect.min) / size).to_pos2(), ((view.max - rect.min) / size).to_pos2()), Color32::WHITE);
+    painter.rect_stroke(view, 0.0, Stroke::new(1.5, theme::c().ACCENT_BORDER), egui::StrokeKind::Outside);
   }
 
   fn canvas_input(&mut self, ui: &egui::Ui, resp: &egui::Response, to_px: impl Fn(Pos2) -> (i64, i64)) {
@@ -2519,19 +2631,21 @@ struct StatusParts {
   watches: bool,
   pixel: bool,
   message: bool,
+  zoom: bool,
 }
 
 impl Default for StatusParts {
   /// All but the wire stats
   fn default() -> Self {
-    StatusParts { board: true, stats: false, watches: true, pixel: true, message: true }
+    StatusParts { board: true, stats: false, watches: true, pixel: true, message: true, zoom: true }
   }
 }
 
 impl StatusParts {
-  /// One letter per part shown, for the settings: b s w p m
+  /// One letter per part shown, for the settings: b s w p m; and Z when the
+  /// zoom is hidden (it came later, so settings without it show it)
   fn letters(&self) -> String {
-    [(self.board, 'b'), (self.stats, 's'), (self.watches, 'w'), (self.pixel, 'p'), (self.message, 'm')]
+    [(self.board, 'b'), (self.stats, 's'), (self.watches, 'w'), (self.pixel, 'p'), (self.message, 'm'), (!self.zoom, 'Z')]
       .iter()
       .filter(|(on, _)| *on)
       .map(|(_, c)| *c)
@@ -2539,11 +2653,18 @@ impl StatusParts {
   }
 
   fn from_letters(s: &str) -> Self {
-    StatusParts { board: s.contains('b'), stats: s.contains('s'), watches: s.contains('w'), pixel: s.contains('p'), message: s.contains('m') }
+    StatusParts {
+      board: s.contains('b'),
+      stats: s.contains('s'),
+      watches: s.contains('w'),
+      pixel: s.contains('p'),
+      message: s.contains('m'),
+      zoom: !s.contains('Z'),
+    }
   }
 
   fn any(&self) -> bool {
-    self.board || self.stats || self.watches || self.pixel || self.message
+    self.board || self.stats || self.watches || self.pixel || self.message || self.zoom
   }
 }
 
@@ -2553,6 +2674,8 @@ impl EditorApp {
     let ctx = ui.ctx().clone();
     if !self.themed {
       theme::install(&ctx, self.theme_pref);
+      // Cmd+= / Cmd+- / Cmd+0 zoom the board, not the whole interface
+      ctx.options_mut(|o| o.zoom_with_keyboard = false);
       self.themed = true;
     }
     theme::sync(&ctx);
@@ -2677,6 +2800,8 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Words("help-key-drop"), "help-drop"),
   ]),
   ("menu-view", &[
+    (Plain("Cmd+= / - / 0"), "help-zoom-keys"),
+    (Plain("Shift+Scroll"), "help-pan-sideways"),
     (Words("help-key-scroll"), "help-pan"),
     (Words("help-key-pinch"), "help-zoom"),
     (Words("help-key-middle-drag"), "help-middle-drag"),
@@ -2741,6 +2866,22 @@ fn palette_key(resel: Resel) -> Option<String> {
   }
   let i = reso::resel::PALETTE_RESEL.iter().position(|&r| r == resel)?;
   (i < 10).then(|| ((i + 1) % 10).to_string())
+}
+
+/// The zoom limits, screen pixels per board pixel
+const MIN_ZOOM: f32 = 0.25;
+const MAX_ZOOM: f32 = 128.0;
+
+/// Where the zoom buttons and keys stop
+const ZOOM_LEVELS: [f32; 16] = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0];
+
+/// The minimap's longer side, in screen pixels
+const MINIMAP_SIZE: f32 = 140.0;
+
+/// The zoom as the status bar shows it: 8, 1.5, 0.25
+fn zoom_label(zoom: f32) -> String {
+  let s = format!("{zoom:.2}");
+  s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// The most steps "Run" takes at once
@@ -3020,6 +3161,73 @@ mod tests {
   }
 
   #[test]
+  fn zoom_keys_buttons_and_shift_wheel() {
+    let mut h = Harness::new();
+    h.key(Key::Num0, Modifiers::COMMAND);
+    let fit = h.app.zoom;
+    h.key(Key::Equals, Modifiers::COMMAND);
+    let up = h.app.zoom;
+    assert!(up > fit && ZOOM_LEVELS.contains(&up));
+    h.key(Key::Minus, Modifiers::COMMAND);
+    assert!(h.app.zoom < up);
+    // The canvas center stays put while zooming by key
+    let center = h.app.last_canvas.center();
+    let before = (center - h.app.last_img_rect.min) / h.app.zoom;
+    h.key(Key::Equals, Modifiers::COMMAND);
+    let after = (center - h.app.last_img_rect.min) / h.app.zoom;
+    assert!((before - after).length() < 0.01, "{before:?} {after:?}");
+    h.key(Key::Num0, Modifiers::COMMAND);
+    assert_eq!(h.app.zoom, fit);
+    // The level in the status bar cycles 1x, 8x, fit
+    h.app.zoom_cycle();
+    assert_eq!(h.app.zoom, 1.0);
+    h.app.zoom_cycle();
+    assert_eq!(h.app.zoom, 8.0);
+    h.app.zoom_cycle();
+    h.frame(vec![]);
+    assert_eq!(h.app.zoom, fit);
+    assert_eq!((zoom_label(8.0), zoom_label(0.25), zoom_label(1.5)), ("8".into(), "0.25".into(), "1.5".into()));
+    // Shift+wheel pans sideways
+    let pos = h.at(1, 1);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    let pan = h.app.pan;
+    let wheel = Event::MouseWheel {
+      unit: egui::MouseWheelUnit::Point,
+      delta: Vec2::new(0.0, -40.0),
+      phase: egui::TouchPhase::Move,
+      source: egui::MouseWheelSource::Unknown,
+      modifiers: Modifiers::SHIFT,
+    };
+    h.frame(vec![Event::ModifiersChanged(Modifiers::SHIFT), wheel]);
+    for _ in 0..30 {
+      h.frame(vec![]);
+    }
+    let moved = h.app.pan - pan;
+    assert!(moved.x.abs() > 1.0 && moved.y.abs() < 0.01, "{moved:?}");
+  }
+
+  #[test]
+  fn the_minimap_shows_and_moves_the_view() {
+    let mut h = Harness::new();
+    h.frame(vec![]);
+    let at_minimap = |h: &Harness| h.app.last_canvas.right_bottom() - Vec2::splat(20.0);
+    // The board fits: no minimap, a click there draws as usual
+    h.app.zoom = 64.0;
+    h.frame(vec![]);
+    h.frame(vec![]);
+    let pan = h.app.pan;
+    let pos = at_minimap(&h);
+    h.frame(vec![Event::PointerMoved(pos)]);
+    h.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    h.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert_ne!(h.app.pan, pan, "a click on the minimap moves the view");
+    // Its bottom-right corner is near the board's bottom-right corner
+    let (w, hh) = h.app.img.dimensions();
+    let board_at_center = Vec2::new(w as f32, hh as f32) / 2.0 - h.app.pan / h.app.zoom;
+    assert!(board_at_center.x > w as f32 * 0.7 && board_at_center.y > hh as f32 * 0.7, "{board_at_center:?}");
+  }
+
+  #[test]
   fn a_typed_speed_may_go_past_the_slider() {
     let mut app = EditorApp::with_storage(None);
     for (saved, loaded) in [("0.01", 0.01), ("1000", 1000.0), ("5000", 1200.0), ("0.001", 0.01)] {
@@ -3084,6 +3292,7 @@ mod tests {
     h.run_steps(2);
     let (w, hh) = h.state().img.dimensions();
     h.state_mut().resize_dialog = Some((w, hh));
+    h.state_mut().status.zoom = false; // its + and - are not the dialog's
     h.run_steps(2);
     // Width row first, then height
     h.get_all_by_label("+").next().unwrap().click();
@@ -3700,6 +3909,11 @@ mod tests {
     harness.event(egui::Event::PointerMoved(center));
     harness.run_steps(2);
     harness.render().expect("render").save(path.replace(".png", "-brush.png")).expect("save");
+    // Zoomed past the window: the minimap in the corner
+    harness.state_mut().zoom = 64.0;
+    harness.state_mut().pan = Vec2::new(300.0, 200.0);
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-minimap.png")).expect("save");
     let st = harness.state_mut();
     st.tool = Tool::Cursor;
     st.zoom = 1.0;
@@ -3860,8 +4074,11 @@ mod tests {
     assert!(!other.show_glyphs);
     assert_eq!(other.status, StatusParts { stats: true, pixel: false, ..StatusParts::default() });
     assert!(!StatusParts::default().stats, "wire stats are off until turned on");
-    other.load_settings("status=");
+    other.load_settings("status=Z");
     assert!(!other.status.any());
+    // Saved before the zoom part existed: it shows
+    other.load_settings("status=bwpm");
+    assert_eq!(other.status, StatusParts::default());
     other.load_settings("brush=200");
     assert_eq!(other.brush, doc::MAX_BRUSH);
   }

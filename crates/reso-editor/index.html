@@ -39,6 +39,13 @@
 </head>
 <body>
   <canvas id="reso_canvas"></canvas>
+  <script>
+    // Cmd/Ctrl with = - 0 zooms the board in the editor: keep the browser
+    // from zooming the whole page first
+    addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ["=", "+", "-", "_", "0"].includes(e.key)) e.preventDefault();
+    }, true);
+  </script>
   <div id="loading"><h1>Reso</h1><p>Loading the editor…</p></div>
 </body>
 </html>

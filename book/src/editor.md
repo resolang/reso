@@ -68,7 +68,7 @@ A Reso board wraps around at its edges, so the right edge touches the left and t
 
 | Button | Key | |
 |--------|-----|-|
-| Play / Pause | Space | Run continuously. The run bar shows the step count. The speed field sets the steps per second (right-click it for presets), and its tooltip gives the measured rate. <!-- Claude-written --> |
+| Play / Pause | Space | Run continuously. The status bar shows the step count. The speed field sets the steps per second (right-click it for presets), and its tooltip gives the measured rate. <!-- Claude-written --> |
 | Step | . | Run one step. |
 | Back | , | Go back a step. While running fast, it goes back one frame's worth of steps. |
 | Reset | | Return to the image as it was when the run started. |

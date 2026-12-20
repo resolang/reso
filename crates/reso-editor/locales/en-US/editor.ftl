@@ -168,6 +168,7 @@ view-status-watches = Watched wires
 view-status-pixel = Pixel under the mouse
 view-status-message = Messages
 view-status-zoom = Zoom
+view-status-steps = Step count
 # View menu: a small copy of the board in the canvas corner, shown when the
 # board is bigger than the window.
 view-minimap = Minimap

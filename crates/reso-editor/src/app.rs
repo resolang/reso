@@ -1447,6 +1447,7 @@ impl EditorApp {
           ui.checkbox(&mut st.watches, tr("view-status-watches"));
           ui.checkbox(&mut st.pixel, tr("view-status-pixel"));
           ui.checkbox(&mut st.zoom, tr("view-status-zoom"));
+          ui.checkbox(&mut st.steps, tr("view-status-steps"));
           ui.checkbox(&mut st.message, tr("view-status-message"));
         });
       });
@@ -1539,8 +1540,6 @@ impl EditorApp {
       {
         self.compile();
       }
-      ui.separator();
-      theme::lcd_label(ui, &tr!("run-step-count", steps = self.steps), 96.0);
     });
   }
 
@@ -2007,6 +2006,13 @@ impl EditorApp {
       let parts = self.status;
       if parts.zoom {
         self.zoom_segment(ui);
+      }
+      if parts.steps {
+        // The step count of the run, kept one width as it grows
+        theme::segment(ui, false, |ui| {
+          ui.set_min_width(64.0);
+          ui.label(tr!("run-step-count", steps = self.steps));
+        });
       }
       if parts.board {
         theme::segment(ui, false, |ui| {
@@ -2787,20 +2793,22 @@ struct StatusParts {
   pixel: bool,
   message: bool,
   zoom: bool,
+  steps: bool,
 }
 
 impl Default for StatusParts {
   /// All but the wire stats
   fn default() -> Self {
-    StatusParts { board: true, stats: false, watches: true, pixel: true, message: true, zoom: true }
+    StatusParts { board: true, stats: false, watches: true, pixel: true, message: true, zoom: true, steps: true }
   }
 }
 
 impl StatusParts {
-  /// One letter per part shown, for the settings: b s w p m; and Z when the
-  /// zoom is hidden (it came later, so settings without it show it)
+  /// One letter per part shown, for the settings: b s w p m; and Z or T when
+  /// the zoom or the step count is hidden (they came later, so settings
+  /// without them show them)
   fn letters(&self) -> String {
-    [(self.board, 'b'), (self.stats, 's'), (self.watches, 'w'), (self.pixel, 'p'), (self.message, 'm'), (!self.zoom, 'Z')]
+    [(self.board, 'b'), (self.stats, 's'), (self.watches, 'w'), (self.pixel, 'p'), (self.message, 'm'), (!self.zoom, 'Z'), (!self.steps, 'T')]
       .iter()
       .filter(|(on, _)| *on)
       .map(|(_, c)| *c)
@@ -2815,11 +2823,12 @@ impl StatusParts {
       pixel: s.contains('p'),
       message: s.contains('m'),
       zoom: !s.contains('Z'),
+      steps: !s.contains('T'),
     }
   }
 
   fn any(&self) -> bool {
-    self.board || self.stats || self.watches || self.pixel || self.message || self.zoom
+    self.board || self.stats || self.watches || self.pixel || self.message || self.zoom || self.steps
   }
 }
 
@@ -4425,7 +4434,7 @@ mod tests {
     assert!(!other.show_minimap);
     assert_eq!(other.status, StatusParts { stats: true, pixel: false, ..StatusParts::default() });
     assert!(!StatusParts::default().stats, "wire stats are off until turned on");
-    other.load_settings("status=Z");
+    other.load_settings("status=ZT");
     assert!(!other.status.any());
     // Saved before the zoom part existed: it shows
     other.load_settings("status=bwpm");

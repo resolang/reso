@@ -172,9 +172,11 @@ view-minimap-hint = When the board is bigger than the window, show all of it in 
 minimap-hint = The whole board; the outline is the part in view. Click or drag to move there.
 # Only on touch screens.
 view-finger-taps = Two-finger tap: undo, three: redo
-view-theme-system = Theme: follow system
-view-theme-light = Theme: light
-view-theme-dark = Theme: dark
+# View menu: a submenu holding the three choices below.
+view-theme = Theme
+view-theme-system = Follow system
+view-theme-light = Light
+view-theme-dark = Dark
 
 ## Run bar (top of the window; the player uses Play, Pause, Step, Reset, Speed too)
 

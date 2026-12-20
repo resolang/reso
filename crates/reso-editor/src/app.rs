@@ -1356,12 +1356,26 @@ impl EditorApp {
         if ui.button(tr("view-actual-pixels")).clicked() {
           self.zoom_to(1.0, self.last_canvas.center());
         }
+        ui.separator();
         ui.checkbox(&mut self.show_minimap, tr("view-minimap")).on_hover_text(tr("view-minimap-hint"));
         ui.checkbox(&mut self.show_grid, tr("view-grid"));
         ui.checkbox(&mut self.show_wrap, tr("view-wrap"));
         ui.checkbox(&mut self.show_glyphs, tr("view-glyphs")).on_hover_text(tr("view-glyphs-hint"));
         ui.checkbox(&mut self.bold_ascii, tr("view-bold-ascii")).on_hover_text(tr("view-bold-ascii-hint"));
         ui.checkbox(&mut self.side_collapsed, tr("view-thin-panel"));
+        if theme::touch(ui.ctx()) {
+          ui.checkbox(&mut self.finger_taps, tr("view-finger-taps"));
+        }
+        ui.separator();
+        ui.menu_button(tr("view-theme"), |ui| {
+          let before = self.theme_pref;
+          ui.radio_value(&mut self.theme_pref, egui::ThemePreference::System, tr("view-theme-system"));
+          ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Light, tr("view-theme-light"));
+          ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Dark, tr("view-theme-dark"));
+          if self.theme_pref != before {
+            ui.ctx().set_theme(self.theme_pref);
+          }
+        });
         ui.menu_button(tr("view-status-bar"), |ui| {
           let st = &mut self.status;
           ui.checkbox(&mut st.board, tr("view-status-board"));
@@ -1371,17 +1385,6 @@ impl EditorApp {
           ui.checkbox(&mut st.zoom, tr("view-status-zoom"));
           ui.checkbox(&mut st.message, tr("view-status-message"));
         });
-        if theme::touch(ui.ctx()) {
-          ui.checkbox(&mut self.finger_taps, tr("view-finger-taps"));
-        }
-        ui.separator();
-        let before = self.theme_pref;
-        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::System, tr("view-theme-system"));
-        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Light, tr("view-theme-light"));
-        ui.radio_value(&mut self.theme_pref, egui::ThemePreference::Dark, tr("view-theme-dark"));
-        if self.theme_pref != before {
-          ui.ctx().set_theme(self.theme_pref);
-        }
       });
       if ui.button(tr("menu-help")).clicked() {
         self.show_help = !self.show_help;
@@ -4189,6 +4192,12 @@ mod tests {
       harness.get_by_label("Examples").hover();
       harness.run_steps(3);
       harness.render().expect("render").save(path.replace(".png", "-examples.png")).expect("save");
+      // The View menu, with its Theme submenu open
+      harness.get_by_label("View").hover();
+      harness.run_steps(2);
+      harness.get_by_label("Theme").hover();
+      harness.run_steps(3);
+      harness.render().expect("render").save(path.replace(".png", "-view.png")).expect("save");
     }
   }
 

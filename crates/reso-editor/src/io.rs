@@ -13,9 +13,15 @@ pub type Inbox = Arc<Mutex<Vec<Incoming>>>;
 
 /// Ask the user for a PNG to open. The result is pushed into `inbox`.
 pub fn open_png(inbox: Inbox, ctx: eframe::egui::Context) {
+  open_file(inbox, ctx, crate::i18n::tr("file-filter-png"), &["png"]);
+}
+
+/// Ask the user for a file to open, of a type named `filter` with one of
+/// these extensions. The result is pushed into `inbox`.
+pub fn open_file(inbox: Inbox, ctx: eframe::egui::Context, filter: String, exts: &'static [&'static str]) {
   #[cfg(not(target_arch = "wasm32"))]
   {
-    if let Some(path) = rfd::FileDialog::new().add_filter(crate::i18n::tr("file-filter-png"), &["png"]).pick_file() {
+    if let Some(path) = rfd::FileDialog::new().add_filter(filter, exts).pick_file() {
       let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
       inbox.lock().unwrap().push((name, std::fs::read(&path).map_err(|e| e.to_string())));
       ctx.request_repaint();
@@ -23,7 +29,7 @@ pub fn open_png(inbox: Inbox, ctx: eframe::egui::Context) {
   }
   #[cfg(target_arch = "wasm32")]
   wasm_bindgen_futures::spawn_local(async move {
-    if let Some(file) = rfd::AsyncFileDialog::new().add_filter(crate::i18n::tr("file-filter-png"), &["png"]).pick_file().await {
+    if let Some(file) = rfd::AsyncFileDialog::new().add_filter(filter, exts).pick_file().await {
       let bytes = file.read().await;
       inbox.lock().unwrap().push((file.file_name(), Ok(bytes)));
       ctx.request_repaint();

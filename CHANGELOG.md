@@ -13,6 +13,7 @@
 - Editor: the brush outline under the pointer is drawn in the color it will draw, over a dark line (white for the Eraser and Pick, and for colors too dark to show, like Empty).
 - Editor: a file dragged over the window lights up the board's frame, where it will open.
 - Editor and player: Play stays pressed in while the circuit runs.
+- Editor: a components panel on the right, shown and hidden by the tab on its edge (it starts hidden in narrow windows). Built-in components are tiny circuits in white boxes, their pins the wires through the box's edge (inputs left, outputs right, orange, so components placed side by side connect): NOT, AND, OR, XOR, NAND, a half adder, a full adder, a set/reset latch, oscillators (2 and 4 steps), a pulse every 4 steps, and a seven-segment display. Click one and click the board to place it, or drag it onto the board; the clipboard is left alone. Search by name at the top; Swap… changes the wire colors of what you place, as Board > Swap wire colors does. Your own components: Add selection… keeps the selected rectangle (kept with the settings; right-click to rename or delete), and Export… and Import… move them as a .zip of PNGs (Import also takes one PNG, and a .zip dropped on the window imports too).
 
 ## 0.1.1 (2026-12-20)
 

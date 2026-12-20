@@ -31,6 +31,8 @@ log    = "0.4"
 rfd    = "0.18"
 ehttp  = "0.8"
 fluent-templates = "0.15"
+crc32fast = "1.5"
+miniz_oxide = "0.8"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen         = "0.2"

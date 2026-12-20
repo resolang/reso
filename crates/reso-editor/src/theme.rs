@@ -817,17 +817,31 @@ pub fn icon_toggle(ui: &mut egui::Ui, icon: Icon, label: &str, width: f32) -> Re
 /// A small tab sticking out of the side panel's right edge (over the canvas),
 /// in the panel's color, with an icon: muted, brighter on hover.
 pub fn side_tab(ui: &mut egui::Ui, icon: Icon, label: &str) -> Response {
-  let size = if touch(ui.ctx()) { Vec2::new(24.0, 52.0) } else { Vec2::new(18.0, 40.0) };
+  edge_tab(ui, icon, label, false)
+}
+
+/// The size of a tab on a panel's edge (`side_tab`, `edge_tab`).
+pub fn edge_tab_size(ctx: &egui::Context) -> Vec2 {
+  if touch(ctx) { Vec2::new(24.0, 52.0) } else { Vec2::new(18.0, 40.0) }
+}
+
+/// A tab on a panel's edge: on the left panel's right edge, or (`on_right`)
+/// on the right panel's left edge, or the window's right edge when that
+/// panel is hidden.
+pub fn edge_tab(ui: &mut egui::Ui, icon: Icon, label: &str, on_right: bool) -> Response {
+  let size = edge_tab_size(ui.ctx());
   let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
   resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
   if ui.is_rect_visible(rect) {
     let p = ui.painter();
-    let radius = egui::CornerRadius { nw: 0, sw: 0, ne: 6, se: 6 };
-    p.rect_filled(rect.translate(Vec2::new(1.0, 1.0)), radius, Color32::from_black_alpha(c().SHADOW));
+    let radius = if on_right { egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 } } else { egui::CornerRadius { nw: 0, sw: 0, ne: 6, se: 6 } };
+    let shadow = if on_right { Vec2::new(-1.0, 1.0) } else { Vec2::new(1.0, 1.0) };
+    p.rect_filled(rect.translate(shadow), radius, Color32::from_black_alpha(c().SHADOW));
     p.rect_filled(rect, radius, if resp.hovered() { c().PANEL.1 } else { c().PANEL.0 });
     p.rect_stroke(rect, radius, Stroke::new(1.0, c().RULE), egui::StrokeKind::Inside);
-    // Cover the stroke's left side, so the tab joins the panel
-    p.line_segment([rect.left_top() + Vec2::new(0.5, 1.0), rect.left_bottom() + Vec2::new(0.5, -1.0)], Stroke::new(1.0, c().PANEL.0));
+    // Cover the stroke's side toward the panel, so the tab joins it
+    let (top, bottom) = if on_right { (rect.right_top() - Vec2::new(0.5, -1.0), rect.right_bottom() - Vec2::new(0.5, 1.0)) } else { (rect.left_top() + Vec2::new(0.5, 1.0), rect.left_bottom() + Vec2::new(0.5, -1.0)) };
+    p.line_segment([top, bottom], Stroke::new(1.0, c().PANEL.0));
     let color = if resp.hovered() { c().TEXT } else { c().TEXT_WEAK };
     let nudge = Vec2::new(0.0, if resp.is_pointer_button_down_on() { 1.0 } else { 0.0 });
     // The chevrons are drawn for a wider button: scale them down a little
@@ -1851,8 +1865,17 @@ fn soft_recess(ui: &egui::Ui, rect: Rect, radius: f32, shadow: u8) {
 /// A soft shadow cast to the right of `edge` (the side panel's edge, onto the
 /// canvas), so the panel reads as a slab above it.
 pub fn edge_shadow(painter: &egui::Painter, edge: Rect) {
+  edge_shadow_toward(painter, edge, 7.0);
+}
+
+/// A panel's shadow on the canvas, cast to the left of `edge` (a panel on the right).
+pub fn edge_shadow_left(painter: &egui::Painter, edge: Rect) {
+  edge_shadow_toward(painter, Rect::from_min_max(edge.right_top(), edge.right_bottom()), -7.0);
+}
+
+/// A shadow fading from `edge`'s right side over `w` points (to the left when `w` is negative).
+fn edge_shadow_toward(painter: &egui::Painter, edge: Rect, w: f32) {
   let mut mesh = Mesh::default();
-  let w = 7.0;
   let (dark, clear) = (Color32::from_black_alpha(c().SHADOW + 25), Color32::TRANSPARENT);
   mesh.colored_vertex(edge.right_top(), dark);
   mesh.colored_vertex(edge.right_top() + Vec2::new(w, 0.0), clear);
@@ -1900,6 +1923,11 @@ impl Backdrop {
         let x = Vec2::new(-1.0, 0.0);
         shapes.push(Shape::line_segment([rect.right_top() + x, rect.right_bottom() + x], light));
       }
+      Some(Edge::Left) => {
+        shapes.push(Shape::line_segment([rect.left_top(), rect.left_bottom()], stroke));
+        let x = Vec2::new(1.0, 0.0);
+        shapes.push(Shape::line_segment([rect.left_top() + x, rect.left_bottom() + x], light));
+      }
       None => {}
     }
     self.painter.set(self.idx, Shape::Vec(shapes));
@@ -1910,6 +1938,7 @@ impl Backdrop {
 pub enum Edge {
   Top,
   Bottom,
+  Left,
   Right,
 }
 

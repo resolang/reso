@@ -126,6 +126,8 @@ recent-days-ago = { $n ->
     }
 # File type in the open-file dialog.
 file-filter-png = PNG image
+# File type in the components panel's Import dialog.
+file-filter-components = Reso components (zip or PNG)
 # Name of a board that was never saved; also the default file name.
 file-untitled = untitled
 # Name of a board opened from a share link.
@@ -256,6 +258,72 @@ panel-collapse = Thin side panel
 panel-collapse-hint = Collapse to icons only
 panel-expand = Full side panel
 panel-expand-hint = Expand the side panel
+
+## Components panel (right side of the window): ready-made circuits to place
+## on the board. "Component" is a circuit part, like a gate or an adder.
+
+# The tab on the panel's edge that hides or shows it, and its tooltip.
+comp-show = Show components
+comp-show-hint = Show the components panel
+comp-hide = Hide components
+comp-hide-hint = Hide the components panel
+# Placeholder text in the search box at the top.
+comp-search = Search components
+# Before three color chips: what orange, sapphire and lime wires in a component
+# become when it is placed. Then a menu button to swap them.
+comp-wires = Wires
+comp-wire-becomes = { $from } wires are placed as { $to }
+comp-swap = Swap…
+comp-swap-hint = Swap the wire colors of components you place, as Board > Swap wire colors does for the board
+comp-swap-reset = Original colors
+# Headings: the components that come with the editor, and the user's own.
+comp-builtin = Built in
+comp-custom = Yours
+comp-custom-none = Select part of the board, then click Add selection to keep it here.
+comp-no-match = No match
+# Under a component's name: its size in pixels.
+comp-size = { $w }×{ $h }
+# Last line of the tooltip on every component.
+comp-place-hint = Click, then click the board to place it; or drag it onto the board.
+# Right-click menu on one of the user's components.
+comp-rename = Rename…
+comp-delete = Delete
+# Buttons at the bottom of the panel.
+comp-add = Add selection…
+comp-add-hint = Keep the selected rectangle as a component (select one with the Select tool first)
+# The name a new component starts with; $n counts the user's components.
+comp-default-name = Component { $n }
+comp-import = Import…
+comp-import-hint = Add components from a .zip of PNGs, or from one PNG. Dropping a .zip on the window works too.
+comp-export = Export…
+comp-export-hint = Save your components as a .zip of PNGs, one per component
+
+# The built-in components: names, and tooltips. Pins are the wires through
+# the white box's edge; steps are simulation steps.
+comp-not = NOT
+comp-not-hint = Output on while the input is off. One step.
+comp-and = AND
+comp-and-hint = Output on while both inputs are. One step.
+comp-or = OR
+comp-or-hint = Output on while either input is. One step.
+comp-xor = XOR
+comp-xor-hint = Output on while exactly one input is. One step.
+comp-nand = NAND
+comp-nand-hint = Output off only while both inputs are on. One step.
+comp-half-adder = Half adder
+comp-half-adder-hint = Adds two bits (left): sum top right, carry bottom right. One step.
+comp-full-adder = Full adder
+comp-full-adder-hint = Adds a, b and carry in (left, top to bottom): carry out middle right, sum bottom right. Two steps.
+comp-latch = Latch
+comp-latch-hint = Set (top left) turns the output on; reset (bottom left) turns it off; set wins. Set takes one step, reset two.
+comp-oscillator-2 = Oscillator, 2 steps
+comp-oscillator-2-hint = On one step, off the next.
+comp-oscillator-4 = Oscillator, 4 steps
+comp-oscillator-4-hint = On for two steps, off for two.
+comp-pulse-4 = Pulse every 4 steps
+comp-pulse-4-hint = On for one step in four.
+comp-seven-segment = Seven-segment display
+comp-seven-segment-hint = Each pin lights one segment. Pins top to bottom: b a f g e d c (a is the top segment, then clockwise; g is the middle).
 
 # Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)
@@ -401,6 +469,21 @@ msg-back-to = Back to step { $steps }
 msg-reset = Reset to the start of the run
 msg-copied = Copied { $w }x{ $h }
 msg-paste = Click to place. Esc or right-click to cancel.
+msg-component-place = Click to place { $name }. Esc or right-click to cancel.
+msg-component-added = Added { $name } to your components
+msg-component-deleted = Deleted { $name }
+msg-components-full = No room for more components (browser storage is small): delete some first
+msg-components-none = No components (PNGs) in { $name }
+msg-components-imported = { $count ->
+        [one] Imported 1 component
+       *[other] Imported { $count } components
+    } from { $name }
+msg-components-not-imported = Could not import { $name }: { $error }
+msg-components-exported = { $count ->
+        [one] Exported 1 component
+       *[other] Exported { $count } components
+    } to { $place }
+msg-components-not-exported = Components not exported: { $error }
 # $place is a file path, or msg-downloaded on the web.
 msg-saved = Saved: { $place }
 msg-not-saved = Not saved: { $error }
@@ -425,6 +508,11 @@ err-share-link = bad share link: { $error }
 
 dialog-new = New board
 dialog-create = Create
+# Naming a component in the components panel.
+dialog-component-new = New component
+dialog-component-rename = Rename component
+dialog-component-name = Name
+dialog-component-ok = OK
 dialog-resize = Resize board
 dialog-resize-note = Anchored at the top-left, with new areas empty. (Remember the board wraps around its edges!)
 dialog-resize-apply = Resize

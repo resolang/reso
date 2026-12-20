@@ -2,6 +2,7 @@
 //! simulator (`reso-player`) for Reso circuits, native and web.
 
 pub mod app;
+pub mod components;
 pub mod doc;
 pub mod gesture;
 pub mod history;

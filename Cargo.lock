@@ -3254,6 +3254,7 @@ name = "reso-editor"
 version = "0.1.1"
 dependencies = [
  "base64",
+ "crc32fast",
  "eframe",
  "egui_kittest",
  "ehttp",
@@ -3262,6 +3263,7 @@ dependencies = [
  "image",
  "js-sys",
  "log",
+ "miniz_oxide 0.8.9",
  "reso",
  "rfd",
  "wasm-bindgen",

@@ -187,6 +187,7 @@ for (x,y) in (width, height):
 | `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), "web 2.0" visuals in a light and a dark `Palette` (`c()` is the current one; `sync` follows the context's theme each frame, which follows the OS unless overridden), top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px shadow), vector icons (run controls, tools, undo/redo), and touch sizing (`touch`: a coarse pointer or a touch seen; taller side-panel buttons). |
 | `i18n.rs` | Interface text in Fluent (`fluent-templates`): `locales/<lang>/*.ftl` are compiled in (works the same on `file://`), `en-US` is the source and the fallback for missing messages. `tr("id")` and `tr!("id", name = value)` look up in the current language (`set_language`). Bidi-isolation marks are off (no glyphs for them). Tests check that every id used in code is in `en-US` and that translations add no ids of their own. |
 | `player.rs` | The player: loads `src` (URL query on the web, argument natively; else the bundled demo), fits the board, play/step/reset/speed. Options: `src`, `autoplay`, `speed`, `controls`, `theme`. |
+| `components.rs` | The components panel's contents: built-in circuits as ASCII art (each in a white box, its pins the wires through the box's edge, all checked by truth-table tests), `WireMap` (the panel's wire-color swaps), the user's own components (kept with the settings), and a minimal .zip writer (stored) and reader (stored or deflated) for Import and Export. |
 | `app.rs` | The UI: panels, canvas, tools, shortcuts, run loop, autosave. `EditorApp::show` is one frame; tests drive it headlessly with synthetic input. |
 
 Key rules:
@@ -200,4 +201,5 @@ Key rules:
 - **Runs.** The first Play or Step snapshots the image (`run_start`); Reset restores it and recompiles. Loading another document ends the run.
 - **Text.** New UI text goes in `locales/en-US/editor.ftl` with a `#` comment for translators saying where it appears, not in code. (In progress: most strings are still literals in code.)
 - **Glyphs.** Only bundled fonts exist, and they have no symbol glyphs, so UI strings stay ASCII (plus × – …); a test enforces it, and icons are painted as shapes. `screenshot` (ignored test) renders the whole UI offscreen to `$RESO_SCREENSHOT` with egui_kittest.
-- **Autosave.** eframe persistence: the PNG (base64) and a few settings, every 5 s, to localStorage on the web or the app's storage directory natively.
+- **Autosave.** eframe persistence: the PNG (base64) and a few settings, every 5 s, to localStorage on the web or the app's storage directory natively. Custom components are kept the same way, under their own key.
+- **Placing.** A paste floats `paste_img`, not the clipboard itself: Paste copies the clipboard into it, and picking a component (click, or drag onto the board) puts the component there, so the clipboard is left alone.

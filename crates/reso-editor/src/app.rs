@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, Key, Margin, Pos2, Rect, Sense, Stroke, Textur
 use image::{Rgba, RgbaImage};
 use reso::{Resel, ResoCircuit};
 
+use crate::components::{self, Component, WireMap};
 use crate::doc::{self, Px, WireColor, EMPTY};
 use crate::gesture;
 use crate::history::History;
@@ -23,6 +24,8 @@ const KEY_SETTINGS: &str = "reso-editor/settings";
 const KEY_UNSAVED: &str = "reso-editor/unsaved";
 /// The last few boards left behind (File > Recent), see `recent.rs`
 const KEY_RECENT: &str = "reso-editor/recent";
+/// The user's own components, see `components.rs`
+const KEY_COMPONENTS: &str = "reso-editor/components";
 
 /// Example circuits bundled with the editor: (name, PNG bytes)
 pub const EXAMPLES: &[(&str, &[u8])] = &[
@@ -271,7 +274,9 @@ pub struct EditorApp {
   cursor_pan: bool,
   sel_rect: Option<((i64, i64), (i64, i64))>,
   clipboard: Option<RgbaImage>,
-  clip_texture: Option<TextureHandle>,
+  /// What a paste places while `pasting`: the clipboard, or a component
+  paste_img: Option<RgbaImage>,
+  paste_texture: Option<TextureHandle>,
   /// Gray checks, repeated under the board where its pixels are see-through
   checks: Option<TextureHandle>,
   pasting: bool,
@@ -331,6 +336,24 @@ pub struct EditorApp {
   /// Small pictures of the boards in File > Examples and Recent, by key
   /// ("example:<i>", or "recent:<hash of the PNG>"); None if it would not decode
   thumbs: std::collections::HashMap<String, Option<TextureHandle>>,
+
+  // Components (the panel on the right)
+  show_components: bool,
+  builtin_components: Vec<Component>,
+  /// The user's own components, kept with the settings
+  custom_components: Vec<Component>,
+  /// Custom components changed since last written to storage
+  components_dirty: bool,
+  /// Bumped when the custom components change, so their pictures are made again
+  components_gen: u64,
+  component_search: String,
+  /// What the wire colors of placed components become
+  component_wires: WireMap,
+  /// Component files being imported, waiting to be read
+  component_inbox: Inbox,
+  component_dialog: Option<ComponentDialog>,
+  /// No saved setting says whether the components panel shows: decide by the window's width
+  components_auto: bool,
   /// The message as last shown, and when it changed (its light fades from then)
   message_seen: String,
   message_at: f64,
@@ -481,7 +504,8 @@ impl EditorApp {
       cursor_pan: false,
       sel_rect: None,
       clipboard: None,
-      clip_texture: None,
+      paste_img: None,
+      paste_texture: None,
       checks: None,
       pasting: false,
       paste_nudge: (0, 0),
@@ -520,6 +544,16 @@ impl EditorApp {
       message_at: f64::NEG_INFINITY,
       recent: recent::Recent::default(),
       thumbs: Default::default(),
+      show_components: true,
+      builtin_components: components::builtins(),
+      custom_components: Vec::new(),
+      components_dirty: false,
+      components_gen: 0,
+      component_search: String::new(),
+      component_wires: WireMap::default(),
+      component_inbox: Inbox::default(),
+      component_dialog: None,
+      components_auto: true,
       saved_gen: 0,
       file_gen: 0,
       title: String::new(),
@@ -528,6 +562,9 @@ impl EditorApp {
 
     if let Some(r) = storage.and_then(|s| s.get_string(KEY_RECENT)) {
       app.recent = recent::Recent::from_storage(&r);
+    }
+    if let Some(c) = storage.and_then(|s| s.get_string(KEY_COMPONENTS)) {
+      app.custom_components = components::from_storage(&c);
     }
     let restored = storage.and_then(|s| {
       let b64 = s.get_string(KEY_DOC)?;
@@ -588,6 +625,10 @@ impl EditorApp {
         Some(("grid", v)) => self.show_grid = v == "1",
         Some(("wrap", v)) => self.show_wrap = v == "1",
         Some(("side", v)) => self.side_collapsed = v == "thin",
+        Some(("parts", v)) => {
+          self.show_components = v == "1";
+          self.components_auto = false;
+        }
         Some(("taps", v)) => self.finger_taps = v == "1",
         Some(("theme", v)) => self.theme_pref = theme::parse_preference(v),
         Some(("look", v)) => self.look = theme::Look::parse(v),
@@ -607,7 +648,7 @@ impl EditorApp {
 
   fn settings_string(&self) -> String {
     format!(
-      "live={};speed={};grid={};wrap={};theme={};look={};brush={};round={};side={};taps={};glyphs={};ascii={};minimap={};status={};colors={}",
+      "live={};speed={};grid={};wrap={};theme={};look={};brush={};round={};side={};parts={};taps={};glyphs={};ascii={};minimap={};status={};colors={}",
       self.live as u8,
       self.speed,
       self.show_grid as u8,
@@ -617,6 +658,7 @@ impl EditorApp {
       self.brush,
       self.brush_round as u8,
       if self.side_collapsed { "thin" } else { "full" },
+      self.show_components as u8,
       self.finger_taps as u8,
       self.show_glyphs as u8,
       self.bold_ascii as u8,
@@ -991,7 +1033,6 @@ impl EditorApp {
   fn copy(&mut self) {
     if let Some((a, b)) = self.sel_rect {
       self.clipboard = Some(doc::copy_rect(&self.img, a, b));
-      self.clip_texture = None;
       if let Some(c) = &self.clipboard {
         self.message = tr!("msg-copied", w = c.width(), h = c.height());
       }
@@ -1012,11 +1053,264 @@ impl EditorApp {
   }
 
   fn start_paste(&mut self) {
-    if self.clipboard.is_some() {
-      self.pasting = true;
-      self.paste_nudge = (0, 0);
-      self.tool = Tool::Select;
+    if let Some(clip) = self.clipboard.clone() {
+      self.float(clip);
       self.message = tr("msg-paste");
+    }
+  }
+
+  /// Pick up `img` to place: it follows the pointer until a click places it.
+  fn float(&mut self, img: RgbaImage) {
+    self.paste_img = Some(img);
+    self.paste_texture = None;
+    self.pasting = true;
+    self.paste_nudge = (0, 0);
+    self.tool = Tool::Select;
+  }
+
+  // ---------------------------------------------------------------- components
+
+  /// A component's name as the panel shows it
+  fn component_name(c: &Component) -> String {
+    if c.builtin { tr(&c.name) } else { c.name.clone() }
+  }
+
+  /// Pick up component `i` (built-in first, then custom) to place, with the wire colors chosen.
+  fn pick_component(&mut self, i: usize) {
+    let all: Vec<&Component> = self.builtin_components.iter().chain(&self.custom_components).collect();
+    let Some(c) = all.get(i) else { return };
+    let (name, img) = (Self::component_name(c), self.component_wires.apply(&c.img));
+    self.float(img);
+    self.message = tr!("msg-component-place", name = name);
+  }
+
+  /// Keep `new` among the custom components, unless storage would be too full.
+  fn add_components(&mut self, new: Vec<Component>) -> bool {
+    let mut all = self.custom_components.clone();
+    all.extend(new);
+    if components::to_storage(&all).len() > components::MAX_STORED {
+      self.message = tr("msg-components-full");
+      return false;
+    }
+    self.custom_components = all;
+    self.components_dirty = true;
+    self.components_gen += 1;
+    self.show_components = true;
+    true
+  }
+
+  fn import_components(&mut self, name: &str, bytes: &[u8]) {
+    match components::import(name, bytes) {
+      Ok(found) if found.is_empty() => self.message = tr!("msg-components-none", name = name),
+      Ok(found) => {
+        let n = found.len();
+        if self.add_components(found) {
+          self.message = tr!("msg-components-imported", count = n, name = name);
+        }
+      }
+      Err(e) => self.message = tr!("msg-components-not-imported", name = name, error = e),
+    }
+  }
+
+  fn export_components(&mut self) {
+    self.message = match components::export_zip(&self.custom_components).and_then(|b| io::save_bytes("reso-components.zip", &b, "zip", "application/zip")) {
+      Ok(where_) => tr!("msg-components-exported", count = self.custom_components.len(), place = where_),
+      Err(e) => tr!("msg-components-not-exported", error = e),
+    };
+  }
+
+  /// The components panel (right): search, wire colors, then the components.
+  fn components_panel(&mut self, ui: &mut egui::Ui) {
+    let w = ui.available_width();
+    ui.add(egui::TextEdit::singleline(&mut self.component_search).hint_text(tr("comp-search")).desired_width(w));
+    ui.add_space(2.0);
+    self.component_wire_colors(ui);
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.component_list(ui));
+  }
+
+  /// What placed components' wires become: a chip for each, and the swaps (as in Board > Swap wire colors).
+  fn component_wire_colors(&mut self, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+      ui.label(tr("comp-wires"));
+      for c in WireColor::ALL {
+        let to = self.component_wires.get(c);
+        color_chip(ui, doc::px_of(to.resel(true)), 16.0).on_hover_text(tr!("comp-wire-becomes", from = c.name(), to = to.name()));
+      }
+      ui.menu_button(tr("comp-swap"), |ui| {
+        use WireColor::{Lime, Orange, Sapphire};
+        for (a, b) in [(Orange, Sapphire), (Orange, Lime), (Sapphire, Lime)] {
+          if ui.button(tr!("board-swap-pair", a = a.name(), b = b.name())).clicked() {
+            self.component_wires.swap(a, b);
+            self.pasting = false;
+          }
+        }
+        ui.separator();
+        if ui.add_enabled(!self.component_wires.is_identity(), egui::Button::new(tr("comp-swap-reset"))).clicked() {
+          self.component_wires = WireMap::default();
+          self.pasting = false;
+        }
+      })
+      .response
+      .on_hover_text(tr("comp-swap-hint"));
+    });
+  }
+
+  fn component_list(&mut self, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let map = self.component_wires;
+    let search = self.component_search.clone();
+    let builtin_n = self.builtin_components.len();
+    let keys: Vec<String> = (0..builtin_n)
+      .map(|i| format!("comp:b:{i}:{map:?}"))
+      .chain((0..self.custom_components.len()).map(|i| format!("comp:c:{}:{i}:{map:?}", self.components_gen)))
+      .collect();
+    // Forget the pictures of components gone, or in other colors
+    self.thumbs.retain(|k, _| !k.starts_with("comp:") || keys.contains(k));
+    let mut pick = None;
+    let mut drop_at = None;
+    let mut menu: Option<(usize, bool)> = None;
+    let w = ui.available_width();
+    let shown = |c: &Component| components::matches(&Self::component_name(c), &search);
+    for (custom, heading) in [(false, "comp-builtin"), (true, "comp-custom")] {
+      let list: Vec<(usize, Component)> = if custom {
+        self.custom_components.iter().cloned().enumerate().map(|(i, c)| (builtin_n + i, c)).collect()
+      } else {
+        self.builtin_components.iter().cloned().enumerate().collect()
+      };
+      let matching: Vec<_> = list.into_iter().filter(|(_, c)| shown(c)).collect();
+      theme::heading_compact(ui, &tr(heading));
+      if custom && self.custom_components.is_empty() {
+        ui.small(tr("comp-custom-none"));
+      } else if matching.is_empty() {
+        ui.small(tr("comp-no-match"));
+      }
+      for (i, c) in matching {
+        let thumb = self.thumb(&ctx, keys[i].clone(), || Some(map.apply(&c.img)));
+        let name = Self::component_name(&c);
+        let size = tr!("comp-size", w = c.img.width(), h = c.img.height());
+        let resp = component_row(ui, thumb, &name, &size, w);
+        let hint = if c.builtin { tr(&format!("{}-hint", c.name)) } else { name.clone() };
+        let resp = resp.on_hover_text(format!("{hint}\n{}", tr("comp-place-hint")));
+        if resp.clicked() || resp.drag_started() {
+          pick = Some(i);
+        }
+        if resp.dragged() {
+          ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        // Dropped on the board: place it there
+        if resp.drag_stopped() {
+          drop_at = ctx.input(|inp| inp.pointer.interact_pos()).filter(|p| self.last_canvas.contains(*p));
+        }
+        if custom {
+          resp.context_menu(|ui| {
+            if ui.button(tr("comp-rename")).clicked() {
+              menu = Some((i - builtin_n, false));
+            }
+            if ui.button(tr("comp-delete")).clicked() {
+              menu = Some((i - builtin_n, true));
+            }
+          });
+        }
+      }
+      ui.add_space(6.0);
+    }
+    if let Some(i) = pick {
+      self.pick_component(i);
+    }
+    if let Some(pos) = drop_at {
+      let v = (pos - self.last_img_rect.min) / self.zoom;
+      self.place_paste((v.x.floor() as i64, v.y.floor() as i64));
+    }
+    match menu {
+      Some((i, false)) => self.component_dialog = Some(ComponentDialog { name: self.custom_components[i].name.clone(), target: ComponentTarget::Rename(i) }),
+      Some((i, true)) => {
+        let c = self.custom_components.remove(i);
+        self.components_dirty = true;
+        self.components_gen += 1;
+        self.message = tr!("msg-component-deleted", name = c.name);
+      }
+      None => {}
+    }
+  }
+
+  /// Under the components: keep the selection as one, import, export.
+  fn component_actions(&mut self, ui: &mut egui::Ui) {
+    let gap = ui.spacing().item_spacing.x;
+    let w = ui.available_width();
+    if ui
+      .add_enabled(self.sel_rect.is_some(), egui::Button::new(tr("comp-add")).min_size(Vec2::new(w, 0.0)))
+      .on_hover_text(tr("comp-add-hint"))
+      .on_disabled_hover_text(tr("comp-add-hint"))
+      .clicked()
+    {
+      if let Some((a, b)) = self.sel_rect {
+        let n = self.custom_components.len() + 1;
+        self.component_dialog = Some(ComponentDialog { name: tr!("comp-default-name", n = n), target: ComponentTarget::New(doc::copy_rect(&self.img, a, b)) });
+      }
+    }
+    ui.horizontal(|ui| {
+      let half = Vec2::new((w - gap) / 2.0, 0.0);
+      if ui.add(egui::Button::new(tr("comp-import")).min_size(half)).on_hover_text(tr("comp-import-hint")).clicked() {
+        io::open_file(self.component_inbox.clone(), ui.ctx().clone(), tr("file-filter-components"), &["zip", "png"]);
+      }
+      if ui
+        .add_enabled(!self.custom_components.is_empty(), egui::Button::new(tr("comp-export")).min_size(half))
+        .on_hover_text(tr("comp-export-hint"))
+        .on_disabled_hover_text(tr("comp-export-hint"))
+        .clicked()
+      {
+        self.export_components();
+      }
+    });
+  }
+
+  /// Name a new component, or rename one.
+  fn component_dialog(&mut self, ctx: &egui::Context) {
+    let Some(mut d) = self.component_dialog.take() else { return };
+    let mut open = true;
+    let mut ok = false;
+    let title = if matches!(d.target, ComponentTarget::New(_)) { tr("dialog-component-new") } else { tr("dialog-component-rename") };
+    egui::Window::new(title).open(&mut open).collapsible(false).show(ctx, |ui| {
+      let resp = ui.add(egui::TextEdit::singleline(&mut d.name).hint_text(tr("dialog-component-name")));
+      if !resp.has_focus() && !resp.lost_focus() && ctx.memory(|m| m.focused().is_none()) {
+        resp.request_focus();
+      }
+      let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+      let named = !components::clean_name(&d.name).is_empty();
+      ok = (ui.add_enabled(named, egui::Button::new(tr("dialog-component-ok"))).clicked() || enter) && named;
+    });
+    if !ok {
+      if open {
+        self.component_dialog = Some(d);
+      }
+      return;
+    }
+    let name = components::clean_name(&d.name);
+    match d.target {
+      ComponentTarget::New(img) => {
+        if self.add_components(vec![Component { name: name.clone(), img, builtin: false }]) {
+          self.message = tr!("msg-component-added", name = name);
+        }
+      }
+      ComponentTarget::Rename(i) => {
+        if let Some(c) = self.custom_components.get_mut(i) {
+          c.name = name;
+          self.components_dirty = true;
+          self.components_gen += 1;
+        }
+      }
+    }
+  }
+
+  /// Component files opened with Import, or dropped on the window.
+  fn handle_component_files(&mut self) {
+    let opened: Vec<_> = std::mem::take(&mut *self.component_inbox.lock().unwrap());
+    for (name, result) in opened {
+      match result {
+        Ok(bytes) => self.import_components(&name, &bytes),
+        Err(e) => self.message = tr!("msg-components-not-imported", name = name.as_str(), error = e),
+      }
     }
   }
 
@@ -1139,14 +1433,14 @@ impl EditorApp {
   /// Where a paste goes with the pointer over pixel `p`: centered on it, then
   /// moved by the arrow-key nudges.
   fn paste_origin(&self, p: (i64, i64)) -> (i64, i64) {
-    let Some(clip) = &self.clipboard else { return p };
+    let Some(clip) = &self.paste_img else { return p };
     let (w, h) = (clip.width() as i64, clip.height() as i64);
     (p.0 - (w - 1) / 2 + self.paste_nudge.0, p.1 - (h - 1) / 2 + self.paste_nudge.1)
   }
 
-  /// Place the clipboard with the pointer over pixel `p`, and select it.
+  /// Place the paste with the pointer over pixel `p`, and select it.
   fn place_paste(&mut self, p: (i64, i64)) {
-    if let Some(clip) = self.clipboard.clone() {
+    if let Some(clip) = self.paste_img.clone() {
       let o = self.paste_origin(p);
       let wrap = self.show_wrap;
       self.edit(|img| if wrap { doc::paste_wrapped(img, &clip, o.0, o.1) } else { doc::paste(img, &clip, o.0, o.1) });
@@ -1331,6 +1625,11 @@ impl EditorApp {
     }
     let dropped: Vec<_> = std::mem::take(&mut *self.drop_inbox.lock().unwrap());
     for (name, result) in dropped {
+      // A .zip is components to import
+      if name.to_lowercase().ends_with(".zip") {
+        self.component_inbox.lock().unwrap().push((name, result));
+        continue;
+      }
       match result.and_then(|bytes| doc::decode_png(&bytes)) {
         Ok(img) => self.drop_dialog = Some((name, img)),
         Err(e) => self.message = tr!("msg-open-failed", name = name.as_str(), error = e),
@@ -2276,6 +2575,7 @@ impl EditorApp {
   }
 
   fn dialogs(&mut self, ctx: &egui::Context) {
+    self.component_dialog(ctx);
     if let Some((mut w, mut h)) = self.new_dialog {
       let mut open = true;
       let mut create = false;
@@ -2617,9 +2917,11 @@ impl EditorApp {
       ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.0 / ANTS_STEPS_PER_SECOND));
     }
     if self.pasting {
-      if let (Some(clip), Some((x, y))) = (&self.clipboard, resp.hover_pos().map(to_px)) {
-        if self.clip_texture.is_none() {
-          self.clip_texture = Some(ui.ctx().load_texture("clipboard", color_image(clip), TextureOptions::NEAREST));
+      // (Over the canvas even while a component is dragged here from the panel)
+      let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|&p| resp.contains_pointer() && area.contains(p));
+      if let (Some(clip), Some((x, y))) = (&self.paste_img, pointer.map(to_px)) {
+        if self.paste_texture.is_none() {
+          self.paste_texture = Some(ui.ctx().load_texture("paste", color_image(clip), TextureOptions::NEAREST));
         }
         let (x, y) = self.paste_origin((x, y));
         let r = Rect::from_min_size(px_rect(x, y).min, Vec2::new(clip.width() as f32, clip.height() as f32) * self.zoom);
@@ -2628,7 +2930,7 @@ impl EditorApp {
         let shadow = egui::Shadow { offset: [4, 6], blur: 14, spread: 0, color: Color32::from_black_alpha(150) };
         painter.add(shadow.as_shape(r, 0.0));
         self.paint_board(ui, &painter, img_rect, r.intersect(img_rect));
-        painter.image(self.clip_texture.as_ref().unwrap().id(), r, uv, Color32::from_white_alpha(200));
+        painter.image(self.paste_texture.as_ref().unwrap().id(), r, uv, Color32::from_white_alpha(200));
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
       }
     }
@@ -3054,6 +3356,10 @@ impl eframe::App for EditorApp {
       storage.set_string(KEY_RECENT, self.recent.to_storage());
       self.recent.dirty = false;
     }
+    if self.components_dirty {
+      storage.set_string(KEY_COMPONENTS, components::to_storage(&self.custom_components));
+      self.components_dirty = false;
+    }
   }
 
   fn auto_save_interval(&self) -> std::time::Duration {
@@ -3123,9 +3429,14 @@ impl EditorApp {
       // Cmd+= / Cmd+- / Cmd+0 zoom the board, not the whole interface
       ctx.options_mut(|o| o.zoom_with_keyboard = false);
       self.themed = true;
+      // Narrow windows (phones) start without the components panel, unless the settings say
+      if self.components_auto && ctx.content_rect().width() < NARROW_WINDOW {
+        self.show_components = false;
+      }
     }
     theme::sync(&ctx);
     self.handle_dropped_files(&ctx);
+    self.handle_component_files();
     self.handle_shortcuts(&ctx);
     self.handle_finger_taps(&ctx);
     self.drop_stale_mask();
@@ -3155,13 +3466,28 @@ impl EditorApp {
       egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
       bg.finish(full, theme::c().PANEL, Some(Edge::Right));
     });
+    if self.show_components {
+      egui::Panel::right("components").resizable(false).exact_size(COMPONENTS_W).frame(theme::bare_frame(6, 6)).show(ui, |ui| {
+        let bg = Backdrop::begin(ui);
+        let full = ui.max_rect().expand2(Vec2::new(6.0, 6.0));
+        egui::Panel::bottom("components-actions")
+          .frame(egui::Frame::NONE.inner_margin(Margin { top: 5, ..Default::default() }))
+          .show_separator_line(false)
+          .show(ui, |ui| self.component_actions(ui));
+        self.components_panel(ui);
+        bg.finish(full, theme::c().PANEL, Some(Edge::Left));
+      });
+    }
     let canvas = egui::CentralPanel::default()
       .frame(egui::Frame::NONE)
       .show(ui, |ui| {
         self.canvas(ui);
-        // The side panel's shadow on the canvas
+        // The side panels' shadows on the canvas
         let r = ui.max_rect();
         theme::edge_shadow(ui.painter(), Rect::from_min_max(r.left_top() - Vec2::new(1.0, 0.0), r.left_bottom()));
+        if self.show_components {
+          theme::edge_shadow_left(ui.painter(), Rect::from_min_max(r.right_top(), r.right_bottom() + Vec2::new(1.0, 0.0)));
+        }
       })
       .response
       .rect;
@@ -3174,6 +3500,18 @@ impl EditorApp {
       };
       if theme::side_tab(ui, icon, &tr(label)).on_hover_text(tr(hint)).clicked() {
         self.side_collapsed = !self.side_collapsed;
+      }
+    });
+    // And one on the right, over the canvas's top right, that shows or hides the components
+    let tab_w = theme::edge_tab_size(&ctx).x;
+    egui::Area::new(egui::Id::unique("components-tab")).fixed_pos(canvas.right_top() + Vec2::new(-tab_w, 10.0)).show(&ctx, |ui| {
+      let (icon, label, hint) = if self.show_components {
+        (Icon::Expand, "comp-hide", "comp-hide-hint")
+      } else {
+        (Icon::Collapse, "comp-show", "comp-show-hint")
+      };
+      if theme::edge_tab(ui, icon, &tr(label), true).on_hover_text(tr(hint)).clicked() {
+        self.show_components = !self.show_components;
       }
     });
     self.dialogs(&ctx);
@@ -3375,6 +3713,54 @@ const MINIMAP_SIZE: f32 = 140.0;
 fn zoom_label(zoom: f32) -> String {
   let s = format!("{zoom:.2}");
   s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Width of the components panel
+const COMPONENTS_W: f32 = 196.0;
+/// Windows narrower than this start with the components panel hidden
+const NARROW_WINDOW: f32 = 900.0;
+
+/// Naming a component (the dialog from the components panel)
+struct ComponentDialog {
+  name: String,
+  target: ComponentTarget,
+}
+
+enum ComponentTarget {
+  /// Keep these pixels as a new component
+  New(RgbaImage),
+  /// Rename custom component `i`
+  Rename(usize),
+}
+
+/// A component in the panel: its picture, its name and its size. Click to
+/// pick it up; drag it onto the board.
+fn component_row(ui: &mut egui::Ui, thumb: Option<egui::load::SizedTexture>, name: &str, size: &str, width: f32) -> egui::Response {
+  let h = THUMB_SIZE + 4.0;
+  let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h), Sense::click_and_drag());
+  resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+  if ui.is_rect_visible(rect) {
+    let p = ui.painter();
+    if resp.hovered() || resp.dragged() {
+      p.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let img = Rect::from_min_size(rect.left_top() + Vec2::new(2.0, 2.0), Vec2::splat(THUMB_SIZE));
+    // On a dark tile, like the board, so the white boxes show in light mode too
+    p.rect_filled(img, 3.0, Color32::from_gray(24));
+    if let Some(t) = thumb {
+      p.image(t.id, img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    }
+    let x = img.right() + 8.0;
+    let text = ui.visuals().text_color();
+    let name_font = egui::TextStyle::Body.resolve(ui.style());
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let galley = p.layout(name.to_string(), name_font, text, (rect.right() - x - 2.0).max(10.0));
+    let small_h = ui.fonts_mut(|f| f.row_height(&small));
+    let top = rect.center().y - (galley.size().y + small_h + 1.0) / 2.0;
+    p.galley(Pos2::new(x, top), galley.clone(), text);
+    p.text(Pos2::new(x, top + galley.size().y + 1.0), egui::Align2::LEFT_TOP, size, small, theme::c().TEXT_WEAK);
+  }
+  resp
 }
 
 /// Menu pictures of boards fit in a square this many points wide
@@ -4468,6 +4854,9 @@ mod tests {
     let mut h = Harness::new();
     let (w, _) = h.app.img.dimensions();
     h.app.show_wrap = true;
+    // Room on the right for the copy clicked below
+    h.app.show_components = false;
+    h.frame(vec![]);
     // Select from the copy left of the board into the board: columns w-1 and 0
     h.key(Key::M, Modifiers::NONE);
     let (a, b) = (h.at(0, 3) - Vec2::new(h.app.zoom, 0.0), h.at(0, 4));
@@ -4566,6 +4955,140 @@ mod tests {
     fn bytes(&self) -> Result<Vec<u8>, String> {
       Ok(self.1.clone())
     }
+  }
+
+  /// eframe storage in memory
+  #[derive(Default)]
+  struct MemStorage(std::collections::HashMap<String, String>);
+
+  impl eframe::Storage for MemStorage {
+    fn get_string(&self, key: &str) -> Option<String> {
+      self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+      self.0.insert(key.to_string(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+      self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+  }
+
+  /// Click at a screen position in a kittest harness.
+  fn kittest_click(h: &mut egui_kittest::Harness<'_, EditorApp>, pos: Pos2) {
+    for e in [
+      Event::PointerMoved(pos),
+      Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+      Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+    ] {
+      h.input_mut().events.push(e);
+      h.run_steps(1);
+    }
+  }
+
+  #[test]
+  fn components_panel_places_a_component() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.state_mut().set_image(doc::blank(32, 32));
+    h.run_steps(2);
+    assert!(h.state().show_components, "shown in wide windows");
+    // The search narrows the list
+    h.state_mut().component_search = "ADDER".into();
+    h.run_steps(2);
+    assert!(h.query_by_label("Full adder").is_some());
+    assert!(h.query_by_label("NOT").is_none());
+    h.state_mut().component_search.clear();
+    h.run_steps(2);
+    // Pick NOT with orange and lime swapped: its pins come out lime
+    h.state_mut().component_wires.swap(WireColor::Orange, WireColor::Lime);
+    h.get_by_label("NOT").click();
+    h.run_steps(2);
+    let not = components::from_ascii(components::BUILTINS[0].rows);
+    let lime_not = h.state().component_wires.apply(&not);
+    assert!(h.state().pasting);
+    assert_eq!(h.state().paste_img.as_ref(), Some(&lime_not));
+    assert_eq!(h.state().clipboard, None, "the clipboard is left alone");
+    // A click on the board places it, centered on the pixel
+    let (r, z) = (h.state().last_img_rect, h.state().zoom);
+    kittest_click(&mut h, r.min + Vec2::new(10.5, 10.5) * z);
+    let st = h.state();
+    assert!(!st.pasting);
+    let (x0, y0) = (10 - 3, 10 - 2);
+    assert_eq!(*st.img.get_pixel(x0, y0 + 1), doc::px_of(Resel::WireLimeOff), "the input pin");
+    assert_eq!(*st.img.get_pixel(x0 + 2, y0 + 1), doc::px_of(Resel::Input));
+    assert_eq!(*st.img.get_pixel(x0, y0), Rgba([255, 255, 255, 255]), "the box");
+    assert_eq!(st.sel_rect, Some(((x0 as i64, y0 as i64), (x0 as i64 + 6, y0 as i64 + 4))), "and selects it");
+  }
+
+  #[test]
+  fn components_panel_hides_and_remembers() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.run_steps(2);
+    let canvas = h.state().last_canvas.width();
+    h.get_by_label("Hide components").click();
+    h.run_steps(2);
+    assert!(!h.state().show_components);
+    assert!(h.query_by_label("NOT").is_none());
+    assert!(h.state().last_canvas.width() > canvas + 150.0, "the canvas takes its room");
+    let mut app = EditorApp::with_storage(None);
+    app.load_settings(&h.state().settings_string());
+    assert!(!app.show_components && !app.components_auto);
+    h.get_by_label("Show components").click();
+    h.run_steps(2);
+    assert!(h.state().show_components);
+    // Phones start without it
+    let mut narrow = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(600.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    narrow.run_steps(2);
+    assert!(!narrow.state().show_components);
+  }
+
+  #[test]
+  fn a_selection_becomes_a_component_that_is_kept_and_exported() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    let mut img = doc::blank(16, 16);
+    img.put_pixel(2, 1, doc::px_of(Resel::XOR));
+    img.put_pixel(1, 2, Rgba([9, 8, 7, 255]));
+    h.state_mut().set_image(img.clone());
+    h.state_mut().sel_rect = Some(((1, 1), (3, 2)));
+    h.run_steps(2);
+    h.get_by_label("Add selection…").click();
+    h.run_steps(2);
+    assert_eq!(h.state().component_dialog.as_ref().map(|d| d.name.as_str()), Some("Component 1"));
+    h.state_mut().component_dialog.as_mut().unwrap().name = "  My\tpart ".into();
+    h.run_steps(1);
+    h.get_by_label("OK").click();
+    h.run_steps(2);
+    let st = h.state();
+    assert!(st.component_dialog.is_none());
+    assert_eq!(st.custom_components.len(), 1);
+    assert_eq!(st.custom_components[0].name, "My part");
+    assert_eq!(st.custom_components[0].img, doc::copy_rect(&img, (1, 1), (3, 2)));
+    assert!(h.query_by_label("My part").is_some(), "listed under Yours");
+    // Kept with the settings
+    let mut storage = MemStorage::default();
+    eframe::App::save(h.state_mut(), &mut storage);
+    let again = EditorApp::with_storage(Some(&storage));
+    assert_eq!(again.custom_components, h.state().custom_components);
+    // Exported as a zip, which imports again (here dropped on the window)
+    let zip = components::export_zip(&h.state().custom_components).unwrap();
+    let mut h2 = Harness::new();
+    h2.frame_with(RawInput { dropped_files: vec![std::sync::Arc::new(MemFile("parts.zip".into(), zip))], ..Default::default() });
+    h2.frame(vec![]);
+    assert!(h2.app.drop_dialog.is_none(), "a zip does not open as a board");
+    assert_eq!(h2.app.custom_components.len(), 1, "{}", h2.app.message);
+    assert_eq!(h2.app.custom_components[0].img, h.state().custom_components[0].img);
+    assert_eq!(h2.app.message, "Imported 1 component from parts.zip");
   }
 
   #[test]
@@ -4835,8 +5358,7 @@ mod tests {
       st.set_image(img);
       st.sel_rect = Some(((2, 2), (6, 6)));
       st.tool = Tool::Select;
-      st.clipboard = Some(RgbaImage::from_fn(4, 3, |x, _| if x % 2 == 0 { doc::px_of(Resel::Output) } else { doc::px_of(Resel::Input) }));
-      st.pasting = true;
+      st.float(RgbaImage::from_fn(4, 3, |x, _| if x % 2 == 0 { doc::px_of(Resel::Output) } else { doc::px_of(Resel::Input) }));
       st.fit_pending = true;
     }
     harness.run_steps(3);

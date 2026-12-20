@@ -3553,14 +3553,21 @@ mod tests {
       self.frame_with(RawInput { events, ..Default::default() });
     }
 
-    /// One frame with this input (screen and time filled in)
-    fn frame_with(&mut self, mut input: RawInput) {
+    /// How many shapes a frame with no input paints
+    fn shape_count(&mut self) -> usize {
+      self.frame_with(RawInput::default())
+    }
+
+    /// One frame with this input (screen and time filled in); how many
+    /// shapes it painted
+    fn frame_with(&mut self, mut input: RawInput) -> usize {
       self.time += 1.0 / 60.0;
       input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)));
       input.time = Some(self.time);
       let app = &mut self.app;
       let mut out = self.ctx.run_ui(input, |ui| app.show(ui));
       out.textures_delta.clear();
+      out.shapes.len()
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers) {
@@ -4145,9 +4152,12 @@ mod tests {
   #[test]
   fn a_file_dragged_over_the_window_lights_the_board() {
     let mut h = Harness::new();
+    let plain = h.shape_count();
+    assert_eq!(h.shape_count(), plain, "frames without input paint the same");
     let input = RawInput { hovered_files: vec![egui::HoveredFile::default()], ..Default::default() };
-    h.frame_with(input);
-    h.frame(vec![]);
+    // The glow: four soft rings and the frame
+    assert_eq!(h.frame_with(input), plain + 5);
+    assert_eq!(h.shape_count(), plain, "gone once the file has left");
   }
 
   #[test]

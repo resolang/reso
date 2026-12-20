@@ -13,13 +13,18 @@ tool-cursor = Cursor
 tool-select = Select
 # Freehand drawing.
 tool-pencil = Pencil
+# Freehand erasing: draws transparent pixels (right button: a background color).
+tool-eraser = Eraser
 # Eyedropper: picks up the color of a clicked pixel.
 tool-eyedropper = Pick
 # Draws a straight line.
 tool-line = Line
 # Flood fill (paint bucket).
 tool-fill = Fill
-# Draws a rectangle. Short for "Rectangle".
+# Draws a rectangle or an ellipse; its button is labeled with the shape
+# chosen (tool-rect or tool-circle).
+tool-shape = Shape
+# The Shape tool's two shapes: its button label and its options. Short for "Rectangle".
 tool-rect = Rect
 # Draws a circle or an ellipse.
 tool-circle = Circle
@@ -40,13 +45,20 @@ tool-pencil-help = Pencil: Draw resels
 tool-eyedropper-help = Color picker
 tool-line-help = Line tool, draws straight
 tool-fill-help = Bucket / flood fill contiguous areas.
-tool-rect-help = Rectangle draw. Shift: 1:1. Cmd/Ctrl: From center.
+tool-eraser-help = Erase to transparent. Right-click: background color.
+tool-shape-help = Rectangle or ellipse draw. Shift: 1:1. Cmd/Ctrl: From center.
 tool-flip-help = Click to flip.
 tool-rotate-help = Click to rotate 90 degrees.
-tool-circle-help = Ellipse draw. Shift: 1:1. Cmd/Ctrl: From center.
 
-# Checkbox under the tools when the Rect tool is chosen.
+# Checkbox under the tools when the Shape tool is chosen.
 rect-filled = Filled
+# Hover text on the Shape tool's two shape buttons (under the tools).
+shape-hint = Shift+click on the Shape tool, or press R again, to switch.
+# Color button under the tools when the Eraser is chosen: what the right
+# mouse button erases to. Black is the Empty pixel.
+eraser-background = Right-click erases to this color
+eraser-black = Black
+eraser-transparent = Transparent
 # Fill's two modes, in the tool options. Pixels: touching pixels of one color.
 # Region: a whole region as the simulation sees it.
 fill-pixels = Pixels
@@ -64,7 +76,7 @@ rotate-cw-hint = Rotate clockwise
 rotate-ccw = CCW
 rotate-ccw-hint = Rotate counterclockwise
 turn-shift-hint = Shift+click on the board turns the other way.
-# Slider under the tools, for the Pencil and Line. Followed by a number of pixels.
+# Slider under the tools, for the Pencil, Eraser and Line. Followed by a number of pixels.
 brush = Brush
 # Unit after the brush size, e.g. "3 px".
 unit-px = px
@@ -143,6 +155,11 @@ board-rotate-cw = Rotate clockwise
 board-rotate-ccw = Rotate counterclockwise
 board-turn-hint = Turns the selection, or the whole board if nothing is selected
 board-tile-hint = Repeat the board in a grid, e.g. to grow one cell into a field of them
+# Board menu: a submenu that swaps two wire colors over the whole board.
+board-swap-wires = Swap wire colors
+# An item in it: two wire color names, e.g. "Orange and Sapphire".
+board-swap-pair = { $a } and { $b }
+board-swap-wires-hint = Every wire of one color takes the other, on the whole board. On wires stay on.
 
 # View menu.
 # View menu: zoom the board one level in or out (the shortcut shows beside them).
@@ -346,6 +363,9 @@ msg-inverted = Selected { $pixels ->
        *[other] { $pixels } pixels
     }
 msg-invert-too-big = This board is too large to invert the selection.
+# Status bar after Board > Swap wire colors; $a and $b are wire colors.
+msg-swapped-wires = Swapped { $a } and { $b } wires
+msg-no-wires-to-swap = No { $a } or { $b } wires to swap
 # After Fill in Region mode.
 msg-filled-region = Filled a region of { $pixels ->
         [one] 1 pixel
@@ -445,11 +465,13 @@ help-key-shift-click = Shift+click
 help-cursor = Cursor: click a region or wire group to select it, drag the selection to move it, drag elsewhere to pan
 help-select = Select a rectangle
 help-pencil = Pencil
+help-eraser = Eraser
 help-pick = Pick a color
 help-line = Line
 help-fill = Fill
-help-rect = Rectangle
-help-circle = Circle, ellipse
+help-shape = Shape: rectangle, or again for an ellipse
+help-flip = Flip
+help-rotate = Rotate
 help-shift-drag = Rect, Circle: square, circle
 help-cmd-drag = Rect, Circle: draw from the center
 help-shift-click = Flip, Rotate: turn the other way
@@ -460,7 +482,7 @@ help-palette-secondary = Palette colors, as the secondary color
 help-alt-click = Pick the color under the pointer, with any tool
 help-swap = Swap primary and secondary
 help-secondary = Draw with the secondary color
-help-brush = Smaller, bigger brush (Pencil and Line, 1 to 60 px)
+help-brush = Smaller, bigger brush (Pencil, Eraser and Line, 1 to 60 px)
 help-play = Play or pause
 help-step = Step once
 help-step-back = Step back

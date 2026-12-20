@@ -24,16 +24,16 @@ What you edit is an ordinary PNG. Pixels in the [palette](./palette.md) are circ
 | V | Cursor | Click a region or wire group to select it. Drag the selection to move it; drag anywhere else to pan. |
 | M | Select | Select a rectangle, for copy, cut, paste and delete. |
 | B | Pencil | Draw with the primary color (left button) or the secondary color (right button). |
+| E | Eraser | Erase to transparent, with the same brush as the Pencil. The right button erases to a background color: black (the Empty pixel), or any color picked with the swatch beside the brush size. <!-- Claude-written --> |
 | L | Line | Draw a straight line. |
-| [ ] | Brush size | Make the Pencil and Line thinner or thicker, from 1 to 60 pixels. The slider under the tools goes to 24; type in a bigger size. The button beside it switches between a square and a round brush. <!-- Claude-written --> |
+| R | Shape | Draw a rectangle, or a circle or ellipse, outlined or filled. The button is named for the shape; press R again, Shift+click the button, or use the buttons under the tools to switch. <!-- Claude-written --> |
+| [ ] | Brush size | Make the Pencil, Eraser and Line thinner or thicker, from 1 to 60 pixels. The slider under the tools goes to 24; type in a bigger size. The button beside it switches between a square and a round brush. <!-- Claude-written --> |
 | F | Fill | Fill the area of one color under the pointer. In **Region** mode (the switch under the tools, or Shift+click), fill the whole region the simulation sees instead: wires join diagonally, and on and off wires of one color are one region. A wire color then keeps each pixel on or off. <!-- Claude-written --> |
 | I | Pick | Pick up a color from the board. |
-| R | Rectangle | Draw a rectangle, outlined or filled. |
-| E | Circle | Draw a circle or ellipse, outlined or filled. <!-- Claude-written --> |
-|   | Flip | Click to flip the selection left to right, or the whole board if nothing is selected. Shift+click flips it top to bottom. <!-- Claude-written --> |
-|   | Rotate | Click to rotate the selection a quarter turn clockwise, or the whole board. Shift+click turns it counterclockwise. <!-- Claude-written --> |
+| Shift+F | Flip | Click to flip the selection left to right, or the whole board if nothing is selected. Shift+click flips it top to bottom. <!-- Claude-written --> |
+| Shift+R | Rotate | Click to rotate the selection a quarter turn clockwise, or the whole board. Shift+click turns it counterclockwise. <!-- Claude-written --> |
 
-While dragging a Rectangle or Circle, hold **Shift** to make it square (a circle), and **Cmd** (Ctrl on Windows and Linux) to draw it out from its center, as in Affinity. <!-- Claude-written -->
+While dragging a shape, hold **Shift** to make it square (a circle), and **Cmd** (Ctrl on Windows and Linux) to draw it out from its center, as in Affinity. <!-- Claude-written -->
 
 The buttons under Flip and Rotate set which way a click turns (handy on touch screens), and Shift+click turns the other way. Shift+clicking the tool button itself switches its direction too. Flipping and rotating wrap around the torus. <!-- Claude-written -->
 
@@ -85,6 +85,7 @@ In the Board menu:
 - **Resize…** changes the size of the board.
 - **Tile…** repeats the whole board in a grid. For example, draw one cell of Conway's Game of Life and tile it into a field of cells.
 - **Flip horizontally**, **Flip vertically**, **Rotate clockwise** and **Rotate counterclockwise** work like the Flip and Rotate tools: on the selection, or on the whole board when nothing is selected. Rotating a board that is not square swaps its width and height. <!-- Claude-written -->
+- **Swap wire colors** swaps two wire colors over the whole board, for example every orange wire becomes sapphire and every sapphire wire orange. On wires stay on. <!-- Claude-written -->
 
 ## Files and sharing
 

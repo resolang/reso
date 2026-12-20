@@ -372,6 +372,7 @@ pub enum Icon {
   Cursor,
   Select,
   Pencil,
+  Eraser,
   Eyedropper,
   Line,
   Fill,
@@ -465,6 +466,12 @@ fn icon_shapes(icon: Icon, center: Pos2, color: Color32) -> Vec<Shape> {
     }
     // Tip, body, eraser
     Icon::Pencil => vec![band(0.0, 4.2, 0.3, 2.6), band(5.0, 12.5, 2.6, 2.6), band(13.5, 15.5, 2.6, 2.6)],
+    // A block on the diagonal: the rubber end in outline, the sleeve solid
+    Icon::Eraser => {
+      let corners = |t0: f32, t1: f32, w: f32| vec![diag(t0, -w), diag(t1, -w), diag(t1, w), diag(t0, w)];
+      let tip: Vec<Pos2> = corners(0.8, 6.0, 3.6).into_iter().map(|(x, y)| at(x, y)).collect();
+      vec![Shape::closed_line(tip, stroke(ICON_STROKE)), band(7.0, 15.0, 3.6, 3.6)]
+    }
     // Tube, collar, bulb
     Icon::Eyedropper => {
       let (bx, by) = diag(13.2, 0.0);

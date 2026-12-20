@@ -38,11 +38,12 @@ enum Tool {
   Cursor,
   Select,
   Pencil,
+  Eraser,
   Eyedropper,
   Line,
   Fill,
-  Rect,
-  Circle,
+  /// Rectangle or ellipse (`shape_ellipse`)
+  Shape,
   Flip,
   Rotate,
 }
@@ -50,18 +51,18 @@ enum Tool {
 impl Tool {
   /// In the order of the tool grid, two per row
   const ALL: [Tool; 10] =
-    [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Line, Tool::Fill, Tool::Eyedropper, Tool::Rect, Tool::Circle, Tool::Flip, Tool::Rotate];
+    [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eraser, Tool::Line, Tool::Shape, Tool::Fill, Tool::Eyedropper, Tool::Flip, Tool::Rotate];
 
   fn label(self) -> String {
     tr(match self {
       Tool::Cursor => "tool-cursor",
       Tool::Select => "tool-select",
       Tool::Pencil => "tool-pencil",
+      Tool::Eraser => "tool-eraser",
       Tool::Eyedropper => "tool-eyedropper",
       Tool::Line => "tool-line",
       Tool::Fill => "tool-fill",
-      Tool::Rect => "tool-rect",
-      Tool::Circle => "tool-circle",
+      Tool::Shape => "tool-shape",
       Tool::Flip => "tool-flip",
       Tool::Rotate => "tool-rotate",
     })
@@ -72,35 +73,53 @@ impl Tool {
       Tool::Cursor => Icon::Cursor,
       Tool::Select => Icon::Select,
       Tool::Pencil => Icon::Pencil,
+      Tool::Eraser => Icon::Eraser,
       Tool::Eyedropper => Icon::Eyedropper,
       Tool::Line => Icon::Line,
       Tool::Fill => Icon::Fill,
-      Tool::Rect => Icon::Rect,
-      Tool::Circle => Icon::Circle,
+      Tool::Shape => Icon::Rect,
       Tool::Flip => Icon::FlipH,
       Tool::Rotate => Icon::RotateCw,
     }
   }
 
-  /// Its keyboard shortcut, if it has one
+  /// Its keyboard shortcut, if it has one (shown on its button)
   fn key(self) -> Option<Key> {
     Some(match self {
       Tool::Cursor => Key::V,
       Tool::Select => Key::M,
       Tool::Pencil => Key::B,
+      Tool::Eraser => Key::E,
       Tool::Eyedropper => Key::I,
       Tool::Line => Key::L,
       Tool::Fill => Key::F,
-      Tool::Rect => Key::R,
-      Tool::Circle => Key::E,
+      Tool::Shape => Key::R,
       Tool::Flip | Tool::Rotate => return None,
     })
   }
 
-  /// Its name and key, for tooltips
+  /// Its shortcut with Shift (Flip and Rotate), named only on hover
+  fn shift_key(self) -> Option<Key> {
+    match self {
+      Tool::Flip => Some(Key::F),
+      Tool::Rotate => Some(Key::R),
+      _ => None,
+    }
+  }
+
+  /// Its shortcut's name, if it has one: "B", or "Shift+F"
+  fn key_text(self) -> Option<String> {
+    match (self.key(), self.shift_key()) {
+      (Some(k), _) => Some(key_name(k).to_string()),
+      (None, Some(k)) => Some(format!("Shift+{}", key_name(k))),
+      _ => None,
+    }
+  }
+
+  /// Its name and shortcut, for tooltips
   fn tooltip(self) -> String {
-    match self.key() {
-      Some(key) => tr!("tool-tooltip", tool = self.label(), key = key_name(key)),
+    match self.key_text() {
+      Some(key) => tr!("tool-tooltip", tool = self.label(), key = key),
       None => self.label(),
     }
   }
@@ -110,9 +129,14 @@ impl Tool {
     matches!(self, Tool::Flip | Tool::Rotate)
   }
 
-  /// Pencil and Line draw with a brush size
+  /// Pencil, Eraser and Line draw with a brush size
   fn has_brush(self) -> bool {
-    matches!(self, Tool::Pencil | Tool::Line)
+    matches!(self, Tool::Pencil | Tool::Eraser | Tool::Line)
+  }
+
+  /// Pencil and Eraser draw as the pointer moves
+  fn is_freehand(self) -> bool {
+    matches!(self, Tool::Pencil | Tool::Eraser)
   }
 
   /// Shapes draw outlined or filled
@@ -120,9 +144,9 @@ impl Tool {
     self.is_shape()
   }
 
-  /// Rect and Circle: dragged out from a corner (or the center, with Cmd)
+  /// Shape: dragged out from a corner (or the center, with Cmd)
   fn is_shape(self) -> bool {
-    matches!(self, Tool::Rect | Tool::Circle)
+    self == Tool::Shape
   }
 
   /// What the tool does, shown under the tools and on hover; empty for none
@@ -131,11 +155,11 @@ impl Tool {
       Tool::Cursor => tr("tool-cursor-help"),
       Tool::Select => tr("tool-select-help"),
       Tool::Pencil => tr("tool-pencil-help"),
+      Tool::Eraser => tr("tool-eraser-help"),
       Tool::Eyedropper => tr("tool-eyedropper-help"),
       Tool::Line => tr("tool-line-help"),
       Tool::Fill => tr("tool-fill-help"),
-      Tool::Rect => tr("tool-rect-help"),
-      Tool::Circle => tr("tool-circle-help"),
+      Tool::Shape => tr("tool-shape-help"),
       Tool::Flip => tr("tool-flip-help"),
       Tool::Rotate => tr("tool-rotate-help"),
     }
@@ -186,8 +210,12 @@ pub struct EditorApp {
   secondary: Px,
   /// The "other" (off-palette, decoration) color in the palette
   custom: Px,
-  /// Rect and Circle draw filled shapes
+  /// Shape draws filled shapes
   rect_filled: bool,
+  /// Shape draws ellipses (else rectangles)
+  shape_ellipse: bool,
+  /// What the Eraser's right button erases to (black, the Empty pixel, by default)
+  eraser_bg: Px,
   /// Fill a whole region (as the simulation sees it), not touching pixels;
   /// Shift flips it for one click
   fill_region: bool,
@@ -195,9 +223,9 @@ pub struct EditorApp {
   flip_vertical: bool,
   /// Rotate goes counterclockwise (else clockwise)
   rotate_ccw: bool,
-  /// Pencil and Line width in pixels, 1..=doc::MAX_BRUSH
+  /// Pencil, Eraser and Line width in pixels, 1..=doc::MAX_BRUSH
   brush: u32,
-  /// Pencil and Line draw round (else square)
+  /// Pencil, Eraser and Line draw round (else square)
   brush_round: bool,
 
   // View
@@ -415,6 +443,8 @@ impl EditorApp {
       fill_region: false,
       flip_vertical: false,
       rotate_ccw: false,
+      shape_ellipse: false,
+      eraser_bg: EMPTY,
       brush: 1,
       brush_round: false,
       zoom: 8.0,
@@ -672,6 +702,17 @@ impl EditorApp {
   fn open_image(&mut self, name: String, img: RgbaImage) {
     self.replace_doc(name.trim_end_matches(".png").to_string(), img);
     self.message = tr!("msg-opened", name = name.as_str());
+  }
+
+  /// Board > Swap wire colors: every wire of one color becomes the other, on
+  /// the whole board, keeping its state.
+  fn swap_wire_colors(&mut self, a: WireColor, b: WireColor) {
+    if self.edit(|img| doc::swap_wire_colors(img, a, b)) {
+      self.compile();
+      self.message = tr!("msg-swapped-wires", a = a.name(), b = b.name());
+    } else {
+      self.message = tr!("msg-no-wires-to-swap", a = a.name(), b = b.name());
+    }
   }
 
   /// Apply a user edit. Records undo if the edit changed anything.
@@ -1199,8 +1240,19 @@ impl EditorApp {
         self.brush = (self.brush + 1).min(doc::MAX_BRUSH);
         self.message = tr!("msg-brush-size", size = self.brush);
       }
+      // Shift first: a key without modifiers also matches with Shift held
+      for tool in Tool::ALL {
+        if tool.shift_key().is_some_and(|k| i.consume_key(egui::Modifiers::SHIFT, k)) {
+          self.tool = tool;
+          self.pasting = false;
+        }
+      }
       for tool in Tool::ALL {
         if tool.key().is_some_and(|k| i.consume_key(egui::Modifiers::NONE, k)) {
+          // The Shape key again switches the shape
+          if tool == Tool::Shape && self.tool == Tool::Shape {
+            self.shape_ellipse = !self.shape_ellipse;
+          }
           self.tool = tool;
           self.pasting = false;
         }
@@ -1404,6 +1456,16 @@ impl EditorApp {
             self.turn(turn);
           }
         }
+        ui.separator();
+        ui.menu_button(tr("board-swap-wires"), |ui| {
+          use WireColor::{Lime, Orange, Sapphire};
+          for (a, b) in [(Orange, Sapphire), (Orange, Lime), (Sapphire, Lime)] {
+            let label = tr!("board-swap-pair", a = a.name(), b = b.name());
+            if ui.button(label).on_hover_text(tr("board-swap-wires-hint")).clicked() {
+              self.swap_wire_colors(a, b);
+            }
+          }
+        });
       });
       ui.menu_button(tr("menu-view"), |ui| {
         let ctx = ui.ctx().clone();
@@ -1588,10 +1650,10 @@ impl EditorApp {
       let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
       egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
         for (i, tool) in Tool::ALL.into_iter().enumerate() {
-          let (label, key) = (tool.label(), tool.key().map(key_name));
+          let (label, key) = (self.tool_label(tool), tool.key().map(key_name));
           let r = theme::tool_button(ui, self.tool_icon(tool), &label, &label, key, col_w, self.tool == tool)
-            .on_hover_text(match tool.key() {
-              Some(k) => format!("{}  ({})", tool.help(), key_name(k)),
+            .on_hover_text(match tool.key_text() {
+              Some(k) => format!("{}  ({k})", tool.help()),
               None => tool.help(),
             });
           if r.clicked() {
@@ -1629,7 +1691,11 @@ impl EditorApp {
     let half = (w - ui.spacing().item_spacing.x) / 2.0;
     fixed_height(ui, row, |ui| {
       if self.tool.has_fill() {
-        ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+        ui.horizontal(|ui| {
+          self.shape_choice(ui);
+          ui.add_space(6.0);
+          ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+        });
       } else if self.tool == Tool::Fill {
         self.fill_mode(ui, half, false);
       } else if self.tool.is_turn() {
@@ -1637,11 +1703,16 @@ impl EditorApp {
       } else if self.tool.has_brush() {
         ui.horizontal(|ui| {
           self.brush_shape_button(ui);
-          // Up to SLIDER_BRUSH on the slider; type in up to MAX_BRUSH. Leave room for the number.
-          ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(40.0);
+          // Up to SLIDER_BRUSH on the slider; type in up to MAX_BRUSH. Leave room for the number
+          // (and the Eraser's background color)
+          let bg = if self.tool == Tool::Eraser { BRUSH_SHAPE_W + ui.spacing().item_spacing.x } else { 0.0 };
+          ui.spacing_mut().slider_width = (ui.available_width() - 64.0 - bg).max(40.0);
           ui.add(egui::Slider::new(&mut self.brush, 1..=doc::SLIDER_BRUSH).clamping(egui::SliderClamping::Never).suffix(format!(" {}", tr("unit-px"))))
             .on_hover_text(format!("{}\n{}", tr("brush"), tr("brush-hint")));
           self.brush = self.brush.clamp(1, doc::MAX_BRUSH);
+          if self.tool == Tool::Eraser {
+            self.eraser_bg_button(ui);
+          }
         });
       }
     });
@@ -1719,7 +1790,7 @@ impl EditorApp {
     ui.spacing_mut().item_spacing.y = 6.0;
     egui::Grid::new("tools-thin").num_columns(2).min_col_width(0.0).spacing([gap, 6.0]).show(ui, |ui| {
       for (i, tool) in Tool::ALL.into_iter().enumerate() {
-        let r = theme::tool_button(ui, self.tool_icon(tool), "", &tool.label(), None, half, self.tool == tool)
+        let r = theme::tool_button(ui, self.tool_icon(tool), "", &self.tool_label(tool), None, half, self.tool == tool)
           .on_hover_text(format!("{}\n{}", tool.tooltip(), tool.help()).trim_end());
         if r.clicked() {
           self.pick_tool(ui, tool);
@@ -1772,12 +1843,20 @@ impl EditorApp {
     if self.tool.has_brush() {
       ui.horizontal(|ui| {
         let gap = ui.spacing().item_spacing.x;
+        // (The Eraser's background color is only in the wide panel: there is no
+        // room, and the thin panel is mostly for touch, without a right button.)
         ui.add_sized([w - BRUSH_SHAPE_W - gap, theme::row_h(ui)], egui::DragValue::new(&mut self.brush).range(1..=doc::MAX_BRUSH).suffix(format!(" {}", tr("unit-px"))))
           .on_hover_text(tr("brush-hint"));
         self.brush_shape_button(ui);
       });
     } else if self.tool.has_fill() {
-      ui.checkbox(&mut self.rect_filled, tr("rect-filled"));
+      ui.horizontal(|ui| {
+        let (icon, id) = if self.shape_ellipse { (Icon::Circle, "tool-circle") } else { (Icon::Rect, "tool-rect") };
+        if theme::icon_toggle(ui, icon, &tr(id), BRUSH_SHAPE_W).on_hover_text(format!("{}\n{}", tr(id), tr("shape-hint"))).clicked() {
+          self.shape_ellipse = !self.shape_ellipse;
+        }
+        ui.checkbox(&mut self.rect_filled, "").on_hover_text(tr("rect-filled"));
+      });
     } else if self.tool == Tool::Fill {
       ui.vertical(|ui| self.fill_mode(ui, w, true));
     } else if self.tool.is_turn() {
@@ -1810,7 +1889,7 @@ impl EditorApp {
     self.fill_region != ui.input(|i| i.modifiers.shift)
   }
 
-  /// The brush, as set for Pencil and Line
+  /// The brush, as set for Pencil, Eraser and Line
   fn brush(&self) -> doc::Brush {
     doc::Brush { size: self.brush, round: self.brush_round }
   }
@@ -1828,16 +1907,72 @@ impl EditorApp {
     match tool {
       Tool::Flip => if self.flip_vertical { Icon::FlipV } else { Icon::FlipH },
       Tool::Rotate => if self.rotate_ccw { Icon::RotateCcw } else { Icon::RotateCw },
+      Tool::Shape if self.shape_ellipse => Icon::Circle,
       t => t.icon(),
     }
   }
 
-  /// A click on a tool button. Shift+click on Flip or Rotate switches which way it turns.
+  /// A tool's name; Shape is named for the shape it draws
+  fn tool_label(&self, tool: Tool) -> String {
+    match tool {
+      Tool::Shape if self.shape_ellipse => tr("tool-circle"),
+      Tool::Shape => tr("tool-rect"),
+      t => t.label(),
+    }
+  }
+
+  /// Shape's two shapes, as icon buttons
+  fn shape_choice(&mut self, ui: &mut egui::Ui) {
+    for (ellipse, icon, id) in [(false, Icon::Rect, "tool-rect"), (true, Icon::Circle, "tool-circle")] {
+      if theme::icon_button(ui, icon, &tr(id), 28.0, self.shape_ellipse == ellipse, true)
+        .on_hover_text(format!("{}\n{}", tr(id), tr("shape-hint")))
+        .clicked()
+      {
+        self.shape_ellipse = ellipse;
+      }
+    }
+  }
+
+  /// The color the Eraser's right button erases to: a swatch that opens a
+  /// menu with black, transparent, and a color picker.
+  fn eraser_bg_button(&mut self, ui: &mut egui::Ui) {
+    let r = color_chip(ui, self.eraser_bg, BRUSH_SHAPE_W).on_hover_text(format!("{}: {}", tr("eraser-background"), px_name(self.eraser_bg)));
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+      ui.label(tr("eraser-background"));
+      ui.horizontal(|ui| {
+        for (px, id) in [(EMPTY, "eraser-black"), (doc::CLEAR, "eraser-transparent")] {
+          if ui.selectable_label(self.eraser_bg == px, tr(id)).clicked() {
+            self.eraser_bg = px;
+          }
+        }
+      });
+      let mut c = color32(self.eraser_bg);
+      if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::OnlyBlend) {
+        self.eraser_bg = Rgba(c.to_srgba_unmultiplied());
+      }
+    });
+  }
+
+  /// The color a stroke draws with: the primary or secondary color, or for
+  /// the Eraser, transparent or its background color.
+  fn draw_color(&self, secondary: bool) -> Px {
+    match (self.tool, secondary) {
+      (Tool::Eraser, false) => doc::CLEAR,
+      (Tool::Eraser, true) => self.eraser_bg,
+      (_, true) => self.secondary,
+      (_, false) => self.primary,
+    }
+  }
+
+  /// A click on a tool button. Shift+click on Flip or Rotate switches which
+  /// way it turns, and on Shape, the shape.
   fn pick_tool(&mut self, ui: &egui::Ui, tool: Tool) {
-    if tool.is_turn() && ui.input(|i| i.modifiers.shift) {
+    if ui.input(|i| i.modifiers.shift) {
       match tool {
         Tool::Flip => self.flip_vertical = !self.flip_vertical,
-        _ => self.rotate_ccw = !self.rotate_ccw,
+        Tool::Rotate => self.rotate_ccw = !self.rotate_ccw,
+        Tool::Shape => self.shape_ellipse = !self.shape_ellipse,
+        _ => {}
       }
     }
     self.tool = tool;
@@ -2349,7 +2484,7 @@ impl EditorApp {
 
     // Previews
     if let Some(d) = &self.drag {
-      let color = if d.secondary { self.secondary } else { self.primary };
+      let color = self.draw_color(d.secondary);
       let c = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 200);
       match self.tool {
         Tool::Line => {
@@ -2357,7 +2492,7 @@ impl EditorApp {
             painter.rect_filled(px_rect(x, y), 0.0, c);
           }
         }
-        Tool::Rect => {
+        Tool::Shape if !self.shape_ellipse => {
           let (a, b) = shape_corners(ui, d);
           let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
           if self.rect_filled {
@@ -2367,7 +2502,7 @@ impl EditorApp {
             painter.rect_stroke(r.shrink(self.zoom / 2.0), 0.0, Stroke::new(self.zoom, c), egui::StrokeKind::Middle);
           }
         }
-        Tool::Circle => {
+        Tool::Shape => {
           let (a, b) = shape_corners(ui, d);
           for (x, y) in doc::ellipse_points(a, b, self.rect_filled) {
             painter.rect_filled(px_rect(x, y), 0.0, c);
@@ -2552,20 +2687,20 @@ impl EditorApp {
     }
 
     let secondary = resp.secondary_clicked() || resp.drag_started_by(egui::PointerButton::Secondary) || secondary_down;
-    let color = if secondary { self.secondary } else { self.primary };
+    let color = self.draw_color(secondary);
     // With wrap-around shown, the copies around the board work like the board
     let wrap = self.show_wrap;
     let q = if wrap { doc::wrap_point(&self.img, p) } else { p };
     let brush = self.brush();
 
     match self.tool {
-      Tool::Pencil | Tool::Line | Tool::Rect | Tool::Circle | Tool::Select => {
+      Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Shape | Tool::Select => {
         if pressed && self.drag.is_none() {
           // egui starts a drag after the pointer moves a little: begin where it was pressed
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
-          let before = (self.tool == Tool::Pencil).then(|| self.img.clone());
+          let before = self.tool.is_freehand().then(|| self.img.clone());
           self.drag = Some(Drag { secondary, start, last: start, before });
-          if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, start, start, color, brush, wrap) {
+          if self.tool.is_freehand() && doc::draw_line(&mut self.img, start, start, color, brush, wrap) {
             self.after_edit();
           }
           if self.tool == Tool::Select {
@@ -2574,10 +2709,10 @@ impl EditorApp {
             self.refresh_region_selection();
           }
         }
-        if let Some(d) = self.drag.as_mut() {
-          let color = if d.secondary { self.secondary } else { self.primary };
+        let drag_color = self.drag.as_ref().map(|d| self.draw_color(d.secondary));
+        if let (Some(d), Some(color)) = (self.drag.as_mut(), drag_color) {
           if p != d.last {
-            if self.tool == Tool::Pencil && doc::draw_line(&mut self.img, d.last, p, color, brush, wrap) {
+            if self.tool.is_freehand() && doc::draw_line(&mut self.img, d.last, p, color, brush, wrap) {
               self.img_gen += 1;
               self.edit_gen += 1;
             }
@@ -2591,9 +2726,9 @@ impl EditorApp {
         let released = resp.drag_stopped() || resp.clicked() || resp.secondary_clicked() || !pointer.any_down();
         if released {
           if let Some(d) = self.drag.take() {
-            let color = if d.secondary { self.secondary } else { self.primary };
+            let color = self.draw_color(d.secondary);
             match self.tool {
-              Tool::Pencil => {
+              Tool::Pencil | Tool::Eraser => {
                 if let Some(before) = d.before {
                   if before != self.img {
                     self.history.push(before);
@@ -2603,10 +2738,10 @@ impl EditorApp {
               Tool::Line => {
                 self.edit(|img| doc::draw_line(img, d.start, d.last, color, brush, wrap));
               }
-              Tool::Rect | Tool::Circle => {
+              Tool::Shape => {
                 let filled = self.rect_filled;
                 let (a, b) = shape_corners(ui, &d);
-                let draw = if self.tool == Tool::Rect { doc::draw_rect } else { doc::draw_ellipse };
+                let draw = if self.shape_ellipse { doc::draw_ellipse } else { doc::draw_rect };
                 self.edit(|img| draw(img, a, b, color, filled, wrap));
               }
               Tool::Select
@@ -2925,11 +3060,13 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Plain("V"), "help-cursor"),
     (Plain("M"), "help-select"),
     (Plain("B"), "help-pencil"),
-    (Plain("I"), "help-pick"),
+    (Plain("E"), "help-eraser"),
     (Plain("L"), "help-line"),
+    (Plain("R"), "help-shape"),
     (Plain("F"), "help-fill"),
-    (Plain("R"), "help-rect"),
-    (Plain("E"), "help-circle"),
+    (Plain("I"), "help-pick"),
+    (Plain("Shift+F"), "help-flip"),
+    (Plain("Shift+R"), "help-rotate"),
     (Words("help-key-shift-drag"), "help-shift-drag"),
     (Words("help-key-cmd-drag"), "help-cmd-drag"),
     (Words("help-key-shift-click"), "help-shift-click"),
@@ -3255,13 +3392,17 @@ mod tests {
     }
 
     fn drag(&mut self, from: (u32, u32), to: (u32, u32)) {
+      self.drag_with(PointerButton::Primary, from, to);
+    }
+
+    fn drag_with(&mut self, button: PointerButton, from: (u32, u32), to: (u32, u32)) {
       let (a, b) = (self.at(from.0, from.1), self.at(to.0, to.1));
       self.frame(vec![Event::PointerMoved(a)]);
-      self.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+      self.frame(vec![Event::PointerButton { pos: a, button, pressed: true, modifiers: Modifiers::NONE }]);
       for i in 1..=8 {
         self.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]);
       }
-      self.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+      self.frame(vec![Event::PointerButton { pos: b, button, pressed: false, modifiers: Modifiers::NONE }]);
     }
 
     /// Hold down (or let go of) modifier keys
@@ -3741,6 +3882,58 @@ mod tests {
   }
 
   #[test]
+  fn eraser_erases_to_clear_and_right_button_to_background() {
+    let mut h = Harness::new();
+    let out = doc::px_of(Resel::Output);
+    h.app.set_image(RgbaImage::from_pixel(16, 12, out));
+    h.frame(vec![]);
+    h.frame(vec![]);
+    h.key(Key::E, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Eraser);
+    h.drag((1, 1), (5, 1));
+    assert_eq!((h.px(1, 1), h.px(5, 1), h.px(1, 2)), (doc::CLEAR, doc::CLEAR, out));
+    h.drag_with(PointerButton::Secondary, (1, 4), (5, 4));
+    assert_eq!((h.px(1, 4), h.px(5, 4)), (EMPTY, EMPTY));
+    // The background color can be any color, and the primary is untouched
+    h.app.eraser_bg = Rgba([1, 2, 3, 255]);
+    h.drag_with(PointerButton::Secondary, (1, 6), (2, 6));
+    assert_eq!(h.px(2, 6), Rgba([1, 2, 3, 255]));
+    assert_eq!(h.app.primary, doc::px_of(Resel::WireOrangeOff));
+    // One stroke is one undo
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.px(2, 6), out);
+  }
+
+  #[test]
+  fn shift_f_and_shift_r_pick_flip_and_rotate() {
+    let mut h = Harness::new();
+    h.key(Key::F, Modifiers::SHIFT);
+    assert_eq!(h.app.tool, Tool::Flip);
+    h.key(Key::R, Modifiers::SHIFT);
+    assert_eq!(h.app.tool, Tool::Rotate);
+    h.key(Key::F, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Fill);
+    assert_eq!(Tool::Flip.key_text().as_deref(), Some("Shift+F"));
+    assert_eq!(Tool::Flip.key(), None, "not shown on the button");
+  }
+
+  #[test]
+  fn board_menu_swaps_wire_colors() {
+    let mut h = Harness::new();
+    let (o, s) = (doc::px_of(Resel::WireOrangeOn), doc::px_of(Resel::WireSapphireOff));
+    let mut img = doc::blank(4, 1);
+    img.put_pixel(0, 0, o);
+    img.put_pixel(1, 0, s);
+    h.app.set_image(img);
+    h.app.swap_wire_colors(WireColor::Orange, WireColor::Sapphire);
+    assert_eq!((h.px(0, 0), h.px(1, 0)), (doc::px_of(Resel::WireSapphireOn), doc::px_of(Resel::WireOrangeOff)));
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!((h.px(0, 0), h.px(1, 0)), (o, s));
+    h.app.swap_wire_colors(WireColor::Lime, WireColor::Sapphire);
+    assert_eq!(h.px(0, 0), o);
+  }
+
+  #[test]
   fn circle_tool_with_shift_and_cmd() {
     let mut h = Harness::new();
     h.app.set_image(doc::blank(16, 12));
@@ -3748,8 +3941,11 @@ mod tests {
     h.frame(vec![]);
     let out = doc::px_of(Resel::Output);
     h.app.primary = out;
-    h.key(Key::E, Modifiers::NONE);
-    assert_eq!(h.app.tool, Tool::Circle);
+    // R picks Shape (a rectangle); R again switches it to an ellipse
+    h.key(Key::R, Modifiers::NONE);
+    assert_eq!((h.app.tool, h.app.shape_ellipse), (Tool::Shape, false));
+    h.key(Key::R, Modifiers::NONE);
+    assert_eq!((h.app.tool, h.app.shape_ellipse), (Tool::Shape, true));
     // A 5x5 circle from its corner
     h.drag((0, 0), (4, 4));
     assert_eq!(h.px(2, 0), out);
@@ -3767,6 +3963,7 @@ mod tests {
     assert_eq!((ys.iter().min(), ys.iter().max()), (Some(&3), Some(&9)));
     // Rect: Shift makes a square
     h.key(Key::R, Modifiers::NONE);
+    assert!(!h.app.shape_ellipse);
     h.app.set_image(doc::blank(16, 12));
     h.hold(Modifiers::SHIFT);
     h.drag((1, 1), (4, 2));
@@ -4252,6 +4449,21 @@ mod tests {
     harness.render().expect("render").save(path.replace(".png", "-fill-thin.png")).expect("save");
     let st = harness.state_mut();
     st.side_collapsed = false;
+    st.tool = Tool::Cursor;
+    // Eraser and Shape (an ellipse) options, wide and thin
+    for (tool, name) in [(Tool::Eraser, "eraser"), (Tool::Shape, "shape")] {
+      let st = harness.state_mut();
+      st.tool = tool;
+      st.shape_ellipse = true;
+      harness.run_steps(3);
+      harness.render().expect("render").save(path.replace(".png", &format!("-{name}.png"))).expect("save");
+      harness.state_mut().side_collapsed = true;
+      harness.run_steps(3);
+      harness.render().expect("render").save(path.replace(".png", &format!("-{name}-thin.png"))).expect("save");
+      harness.state_mut().side_collapsed = false;
+    }
+    let st = harness.state_mut();
+    st.shape_ellipse = false;
     st.tool = Tool::Cursor;
     let st = harness.state_mut();
     st.tool = Tool::Cursor;

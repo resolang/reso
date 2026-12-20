@@ -132,6 +132,18 @@ Watched groups have a ring on one pixel, which is easy to miss on big boards. Li
 - **Scroll to pan** on a mouse wheel pans vertically, which is right, but Shift+wheel should pan horizontally.
 - **Minimap** for boards larger than the window, optional.
 
+## P3: tools
+
+**Done (2026-12-20):** Eraser (E; right button erases to a background color), Rect and Circle as one Shape tool (R; R again switches), the grid in pairs (Cursor-Select, Pencil-Eraser, Line-Shape, Fill-Pick, Flip-Rotate), Shift+F / Shift+R for Flip and Rotate (on hover only), and Board > Swap wire colors (instead of a "replace color" Fill mode).
+
+Not done yet, in order of value:
+
+- **Switch tool.** Click a wire group to turn it on or off, also while running: any wire becomes a button, for trying a latch or an adder without repainting. An ordinary edit (undoable, saved in the PNG). Worth having in the player too, where an embed you can poke is far more fun than one you only watch. Alt+click could watch the group, giving watches an obvious home (today they are a checkbox in the selection info).
+- **Probe.** Hover outlines the whole region or wire group under the pointer, with its state and what it touches, in the status bar. Could be a hover mode of the Cursor instead (see 8). Also for the player.
+- **Parts (stamps).** A few ready-made pieces to place like a paste (arrows, Enter): AND, XOR, NOT, a latch, and above all a wire crossing, whose rules (inputs in a straight line, isolated) are easy to get wrong. `examples/basics` has most of them.
+- **Mirror drawing.** Drawing tools repeat each stroke across a vertical or horizontal axis. Low priority: less useful for circuits than for pixel art.
+- Flip and Rotate are actions on the selection more than tools; if the grid needs room for Switch or Parts, they could move to a small row of buttons under the grid (they are already in the Board menu).
+
 ## P3: first run and discoverability
 
 - The help window is a long two-column key list; the first lines a newcomer needs are the 4-step simulation story. Consider a one-time, dismissable "first run" card over the canvas: "This is a running circuit. Press Space. Click a wire with the Cursor to see what it connects to." (Wording for Lynn to write.)

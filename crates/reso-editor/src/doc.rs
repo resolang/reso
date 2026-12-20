@@ -604,6 +604,21 @@ pub fn recolor_wires(img: &mut RgbaImage, xys: &[(usize, usize)], color: WireCol
   changed
 }
 
+/// Swap two wire colors over the whole board (`a` becomes `b` and `b`
+/// becomes `a`), keeping each pixel on or off. Other pixels are untouched.
+pub fn swap_wire_colors(img: &mut RgbaImage, a: WireColor, b: WireColor) -> bool {
+  let mut changed = false;
+  for px in img.pixels_mut() {
+    let resel = resel_of(*px);
+    let (Some(color), Some(on)) = (WireColor::of(resel), resel.wire_state()) else { continue };
+    let to = if color == a { b } else if color == b { a } else { continue };
+    let next = px_of(to.resel(on));
+    changed |= *px != next;
+    *px = next;
+  }
+  changed
+}
+
 /// A smaller copy of `img`, at most `max` pixels across, by sampling (a pixel
 /// stays a crisp pixel); boards already that small are returned as they are.
 pub fn thumbnail(img: &RgbaImage, max: u32) -> RgbaImage {
@@ -678,6 +693,22 @@ mod tests {
     let sq = square(&t);
     assert_eq!(sq.dimensions(), (96, 96));
     assert_eq!(sq.get_pixel(0, 36)[3], 0, "centered: the board starts at row 36");
+  }
+
+  #[test]
+  fn swapping_wire_colors_keeps_states_and_others() {
+    let (o0, o1) = (px_of(Resel::WireOrangeOff), px_of(Resel::WireOrangeOn));
+    let (s0, s1) = (px_of(Resel::WireSapphireOff), px_of(Resel::WireSapphireOn));
+    let lime = px_of(Resel::WireLimeOn);
+    let deco = Rgba([1, 2, 3, 255]);
+    let mut img = RgbaImage::new(6, 1);
+    for (x, px) in [o0, o1, s0, s1, lime, deco].into_iter().enumerate() {
+      img.put_pixel(x as u32, 0, px);
+    }
+    assert!(swap_wire_colors(&mut img, WireColor::Orange, WireColor::Sapphire));
+    let row: Vec<Px> = img.pixels().copied().collect();
+    assert_eq!(row, vec![s0, s1, o0, o1, lime, deco]);
+    assert!(!swap_wire_colors(&mut RgbaImage::new(2, 2), WireColor::Orange, WireColor::Lime));
   }
 
   #[test]

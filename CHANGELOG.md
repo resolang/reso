@@ -5,8 +5,10 @@
 ### Added
 
 - Basic examples in `examples/basics/` (made by `gen_basics.py`), also on the website: an oscillator, OR, AND and XOR gates driven by two clocks, a half adder, a set/reset latch (with a constant wire and a NOT made from XOR), and a full adder.
-- Editor: a Circle tool (E), right of Rect, for circles and ellipses, outlined or filled. While dragging a Rect or Circle, Shift makes it square (a circle) and Cmd/Ctrl draws it from the center, as in Affinity.
-- Editor: Flip and Rotate tools. A click flips (left to right) or rotates (clockwise) the selection, a rectangle or a region, or the whole board when nothing is selected; Shift+click goes the other way, and so do the direction buttons under the tools. The same four turns are in the Board menu.
+- Editor: a Shape tool (R) in place of Rect, for rectangles or (new) circles and ellipses, outlined or filled. Its button is named for the shape it draws; the buttons under the tools, R again, or Shift+click on it switch the shape. While dragging, Shift makes it square (a circle) and Cmd/Ctrl draws it from the center, as in Affinity.
+- Editor: an Eraser (E), drawn like the Pencil, with the same brush. It erases to transparent; the right button erases to a background color, black (the Empty pixel) unless changed with the swatch beside the brush size.
+- Editor: Board > Swap wire colors swaps two wire colors (orange and sapphire, orange and lime, or sapphire and lime) over the whole board, keeping each wire on or off.
+- Editor: Flip and Rotate tools. A click flips (left to right) or rotates (clockwise) the selection, a rectangle or a region, or the whole board when nothing is selected; Shift+click goes the other way, and so do the direction buttons under the tools. The same four turns are in the Board menu. Shift+F and Shift+R pick them (shown on hover, not on the buttons).
 - Editor: a round brush for Pencil and Line (the shape button beside the brush size), and brushes up to 60 px (the slider goes to 24; type in more).
 - Editor: opening a board (New, Open, Open URL, Examples, a dropped PNG) can be undone: Undo brings back the board before it, with its name. Before, opening cleared undo, so a stray click in Examples lost the board.
 - Editor: with the Cursor, what a click would select (a region, or a whole wire group) is outlined under the pointer when zoomed in.

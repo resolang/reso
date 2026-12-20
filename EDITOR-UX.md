@@ -43,6 +43,8 @@ Options, cheapest first:
 
 ### 5. The thin (icon) panel
 
+**Partly done (2026-12-19):** the palette keys show their ASCII characters (& ^ + = for the nodes), so AND/XOR and Input/Output no longer read as wire pairs. Still open: the empty options box, and the cut-off last row at 1024×768.
+
 - The empty white box under the tools (the tool-option inset with nothing in it) wastes a row; hide it when the tool has no options.
 - The palette swatches come in pairs with no labels, so AND/XOR and Input/Output read like off/on pairs of two more wire colors. Small glyphs on the node swatches (`&`, `^`, `+`, `=`, the symbols the help already uses) would tell them apart.
 - At 1024×768 the last row (Empty, other) is cut off above Undo/Redo.
@@ -141,6 +143,8 @@ Watched groups have a ring on one pixel, which is easy to miss on big boards. Li
 Tool help texts mix styles: "Pencil: Draw resels", "Color picker", "Line tool, draws straight", "Rectangle draw. Shift: 1:1. Cmd/Ctrl: From center." Also "resels" appears in UI text only here, while everywhere else the UI says "pixels". A pass to make them one style would help translators too (`tool-*-help` in `editor.ftl`).
 
 ## Suggested order
+
+(Written 2026-12-18; as of 2026-12-19 all of it is done but the rest of 4 and 5. Still open overall: 4, 5, 9, 14, first run, the copy pass.)
 
 1. Confirm/undoable open (1), dirty marker (2): small, prevent real loss.
 2. Shrink the help box and fix the thin panel (4, 5): small, fixes "Cursor does nothing" on common screens.

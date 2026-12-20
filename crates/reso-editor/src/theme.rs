@@ -809,6 +809,44 @@ pub fn bezel(painter: &egui::Painter, board: Rect, width: f32) {
   painter.rect_stroke(board.expand(1.0), 1.0, Stroke::new(1.0, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
 }
 
+/// The desk around the board as a cutting mat: faint dots on a grid that
+/// lines up with the board's pixels (so it moves with the board when
+/// panning), with a small cross every fifth dot. `origin` is the board's
+/// top-left corner on screen, `zoom` its pixel size.
+pub fn mat(painter: &egui::Painter, rect: Rect, origin: Pos2, zoom: f32) {
+  // A whole number of board pixels between dots, at least MAT_STEP apart
+  let step = zoom * (MAT_STEP / zoom).ceil().max(1.0);
+  let first = |o: f32, lo: f32| ((lo - o) / step).ceil() as i64;
+  let (i0, j0) = (first(origin.x, rect.min.x), first(origin.y, rect.min.y));
+  let (minor, major) = (Color32::from_white_alpha(14), Color32::from_white_alpha(26));
+  let mut j = j0;
+  loop {
+    let y = origin.y + j as f32 * step;
+    if y > rect.max.y {
+      break;
+    }
+    let mut i = i0;
+    loop {
+      let x = origin.x + i as f32 * step;
+      if x > rect.max.x {
+        break;
+      }
+      let p = Pos2::new(x, y).round();
+      if i.rem_euclid(5) == 0 && j.rem_euclid(5) == 0 {
+        painter.rect_filled(Rect::from_center_size(p, Vec2::new(7.0, 1.0)), 0.0, major);
+        painter.rect_filled(Rect::from_center_size(p, Vec2::new(1.0, 7.0)), 0.0, major);
+      } else {
+        painter.rect_filled(Rect::from_center_size(p, Vec2::splat(1.5)), 0.0, minor);
+      }
+      i += 1;
+    }
+    j += 1;
+  }
+}
+
+/// The least distance between the mat's dots, in points
+const MAT_STEP: f32 = 24.0;
+
 /// Darken the edges of `rect` toward its corners (the desk under the board),
 /// so the middle, where the board is, is the brightest part.
 pub fn vignette(painter: &egui::Painter, rect: Rect, alpha: u8) {

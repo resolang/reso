@@ -2224,6 +2224,7 @@ impl EditorApp {
 
     // Draw
     painter.add(theme::vgradient(area, 0.0, theme::c().CANVAS));
+    theme::mat(&painter, area, img_rect.min, self.zoom);
     theme::vignette(&painter, area, 90);
     // The board as a screen set into the desk. Not with wrap-around shown:
     // the copies sit right against the board
@@ -4107,17 +4108,11 @@ mod tests {
     harness.run_steps(2);
     harness.render().expect("render").save(path.replace(".png", "-ascii.png")).expect("save");
     harness.state_mut().bold_ascii = false;
-    // File > Examples, with pictures of the boards
-    {
-      use egui_kittest::kittest::Queryable as _;
-      harness.get_by_label("File").click();
-      harness.run_steps(2);
-      harness.get_by_label("Examples").hover();
-      harness.run_steps(3);
-      harness.render().expect("render").save(path.replace(".png", "-examples.png")).expect("save");
-      harness.key_press(egui::Key::Escape);
-      harness.run_steps(2);
-    }
+    // Zoomed out: the desk around the board, a cutting mat
+    harness.state_mut().zoom = 6.0;
+    harness.state_mut().pan = Vec2::ZERO;
+    harness.run_steps(3);
+    harness.render().expect("render").save(path.replace(".png", "-mat.png")).expect("save");
 
     // Fill's options, Region mode, in the wide and thin panels
     let st = harness.state_mut();
@@ -4188,6 +4183,17 @@ mod tests {
     touch.state_mut().side_collapsed = true;
     touch.run_steps(3);
     touch.render().expect("render").save(path.replace(".png", "-touch-thin.png")).expect("save");
+
+    // Last, since the menu stays open
+    // File > Examples, with pictures of the boards
+    {
+      use egui_kittest::kittest::Queryable as _;
+      harness.get_by_label("File").click();
+      harness.run_steps(2);
+      harness.get_by_label("Examples").hover();
+      harness.run_steps(3);
+      harness.render().expect("render").save(path.replace(".png", "-examples.png")).expect("save");
+    }
   }
 
   /// Render the screenshots used by README.md and the book into book/src/images/:

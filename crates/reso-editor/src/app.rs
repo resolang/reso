@@ -1432,10 +1432,6 @@ impl EditorApp {
         }
       }
       ui.separator();
-      let label = tr("run-speed");
-      ui.label(&label);
-      theme::knurled_slider(ui, &mut self.speed, sim::SPEED_SLIDER, 110.0, &label)
-        .on_hover_text(tr("run-speed-hint"));
       // The field's tooltip also gives the measured rate, which can fall
       // short of the set speed on big boards
       let measured = match self.measured_rate() {

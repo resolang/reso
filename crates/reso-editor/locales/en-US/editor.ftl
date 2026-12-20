@@ -193,8 +193,8 @@ run-step = Step
 run-reset = Reset
 run-reset-hint = Back to the image as it was when the run started
 run-speed = Speed
-# Tooltip on the speed slider and the speed field beside it.
-run-speed-hint = Steps per second. The slider goes up to 240; type in the field for 0.01 to 1200, or right-click it for presets.
+# Tooltip on the speed field (and the player's speed slider).
+run-speed-hint = Steps per second; target rate for the simulator to run.
 # In the speed field's right-click menu, e.g. "60 steps/s".
 run-rate-preset = { $rate } steps/s
 # Unit after the speed slider, and after the measured speed, e.g. "12 steps/s".

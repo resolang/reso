@@ -25,6 +25,8 @@ mkdir -p "$out/fonts" "$out/images" "$out/circuits" "$out/palettes"
 echo "Made by website/build.sh, which deletes this folder on the next build." > "$out/$marker"
 
 cp "$root/website/index.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
+# The favicon (made by crates/reso-editor/gen_icons.py)
+cp "$root/crates/reso-editor/assets/icons/favicon.ico" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
 # The palette downloads (made by website/gen_palettes.py), for palette.html and palette-reserved.html
 cp "$root"/book/src/palettes/* "$out/palettes/"

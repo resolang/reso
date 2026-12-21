@@ -240,8 +240,9 @@ pub struct EditorApp {
   /// The pixel the paste was last shown over: it stays there while the
   /// pointer is off the board (on the turn bar, say)
   paste_at: Option<(i64, i64)>,
-  /// The paste is a component: turning it turns the components picked next
-  paste_from_component: bool,
+  /// The paste is a component (its name): turning it turns the components
+  /// picked next, and placing it on a board too small offers a bigger one
+  paste_from_component: Option<String>,
   /// Gray checks, repeated under the board where its pixels are see-through
   checks: Option<TextureHandle>,
   pasting: bool,
@@ -292,8 +293,9 @@ pub struct EditorApp {
   url_dialog: Option<String>,
   /// A dropped image waiting for "Open dropped image?": (file name, image)
   drop_dialog: Option<(String, RgbaImage)>,
-  /// A component bigger than the board, waiting for "Expand the board?": (name, pixels)
-  expand_dialog: Option<(String, RgbaImage)>,
+  /// A component dropped on a board too small for it, waiting for "Expand
+  /// the board?": (name, pixels, where it was dropped)
+  expand_dialog: Option<(String, RgbaImage, (i64, i64))>,
   inbox: Inbox,
   /// Files dropped on the window, read but not yet decoded
   drop_inbox: Inbox,
@@ -403,7 +405,7 @@ impl EditorApp {
         self.paste_img = Some(doc::turn_image(img, turn));
         self.paste_texture = None;
         // A component keeps the turn for the next one picked
-        if self.paste_from_component {
+        if self.paste_from_component.is_some() {
           self.component_orient = self.component_orient.then(turn);
         }
       }
@@ -497,7 +499,7 @@ impl EditorApp {
       paste_img: None,
       paste_texture: None,
       paste_at: None,
-      paste_from_component: false,
+      paste_from_component: None,
       checks: None,
       pasting: false,
       paste_nudge: (0, 0),
@@ -1058,7 +1060,7 @@ impl EditorApp {
     self.paste_img = Some(img);
     self.paste_texture = None;
     self.paste_at = None;
-    self.paste_from_component = false;
+    self.paste_from_component = None;
     self.pasting = true;
     self.paste_nudge = (0, 0);
     self.tool = Tool::Select;
@@ -1076,18 +1078,9 @@ impl EditorApp {
     let all: Vec<&Component> = self.builtin_components.iter().chain(&self.custom_components).collect();
     let Some(c) = all.get(i) else { return };
     let (name, img) = (Self::component_name(c), self.component_orient.apply(&self.component_wires.apply(&c.img)));
-    // Too big to place without touching itself across the board's edges: offer a bigger board
-    if self.expand_for(&img).is_some() {
-      self.expand_dialog = Some((name, img));
-      return;
-    }
-    self.float_component(name, img);
-  }
-
-  fn float_component(&mut self, name: String, img: RgbaImage) {
     self.float(img);
-    self.paste_from_component = true;
-    self.message = tr!("msg-component-place", name = name);
+    self.message = tr!("msg-component-place", name = name.as_str());
+    self.paste_from_component = Some(name);
   }
 
   /// The board size that fits `img` with a pixel to spare on each side, if
@@ -1463,9 +1456,15 @@ impl EditorApp {
   /// Place the paste with the pointer over pixel `p`, and select it.
   fn place_paste(&mut self, p: (i64, i64)) {
     if let Some(clip) = self.paste_img.clone() {
+      let o = self.paste_origin(p);
+      // A component too big for the board: ask first (Cancel keeps it in hand)
+      if let Some(name) = self.paste_from_component.clone().filter(|_| self.expand_for(&clip).is_some()) {
+        self.expand_dialog = Some((name, clip, o));
+        self.pasting = false;
+        return;
+      }
       // The board is a torus: what falls off one edge comes back on the other
       let (w, h) = (self.img.width() as i64, self.img.height() as i64);
-      let o = self.paste_origin(p);
       let o = if self.show_wrap { o } else { (o.0.rem_euclid(w), o.1.rem_euclid(h)) };
       let (cw, ch) = (clip.width() as i64, clip.height() as i64);
       self.edit(|img| doc::paste_wrapped(img, &clip, o.0, o.1));
@@ -1890,13 +1889,13 @@ impl EditorApp {
       let (play, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
       let other = if self.running { tr("run-play") } else { tr("run-pause") };
       let (back, step, reset) = (tr("run-back"), tr("run-step"), tr("run-reset"));
-      let key = |icon, text, alt, enabled, led| theme::TransportKey { icon, text, alt, enabled, led, latched: false };
+      let key = |icon, text, alt, enabled| theme::TransportKey { icon, text, alt, enabled, latched: false };
       let keys = [
         // Play stays pressed in while running
-        theme::TransportKey { latched: self.running, ..key(icon, &play, &other, true, Some(self.running)) },
-        key(Icon::Back, &back, "", self.can_step_back(), None),
-        key(Icon::Step, &step, "", true, None),
-        key(Icon::Reset, &reset, "", self.run_start.is_some(), None),
+        theme::TransportKey { latched: self.running, ..key(icon, &play, &other, true) },
+        key(Icon::Back, &back, "", self.can_step_back()),
+        key(Icon::Step, &step, "", true),
+        key(Icon::Reset, &reset, "", self.run_start.is_some()),
       ];
       let [play_r, back_r, step_r, reset_r]: [egui::Response; 4] = theme::transport(ui, &keys).try_into().unwrap();
       if play_r.on_hover_text("Space").clicked() {
@@ -2725,7 +2724,7 @@ impl EditorApp {
         self.url_dialog = Some(url);
       }
     }
-    if let Some((name, img)) = self.expand_dialog.take() {
+    if let Some((name, img, o)) = self.expand_dialog.take() {
       let (w, h) = self.img.dimensions();
       let to = self.expand_for(&img).unwrap_or((w, h));
       let mut open = true;
@@ -2743,12 +2742,26 @@ impl EditorApp {
           });
         });
       if expand {
-        // Grows right and down; undo shrinks it back
-        self.transform(|b| doc::resize(b, to.0, to.1));
+        // The board grows right and down, and the component goes where it
+        // was dropped, moved in only as far as it must to fit. One undo
+        // takes back both
+        let fit = |o: i64, c: u32, old: u32, new: u32| if new > old { o.clamp(0, (new - c) as i64) } else { o.rem_euclid(new as i64) };
+        let at = (fit(o.0, img.width(), w, to.0), fit(o.1, img.height(), h, to.1));
+        self.transform(|b| {
+          let mut big = doc::resize(b, to.0, to.1);
+          doc::paste_wrapped(&mut big, &img, at.0, at.1);
+          big
+        });
+        self.sel_rect = Some((at, (at.0 + img.width() as i64 - 1, at.1 + img.height() as i64 - 1)));
         self.fit_pending = true;
-        self.float_component(name, img);
+        self.paste_img = None;
+        self.paste_from_component = None;
+        self.message = tr!("msg-board-expanded", w = to.0, h = to.1);
       } else if open && !cancel {
-        self.expand_dialog = Some((name, img));
+        self.expand_dialog = Some((name, img, o));
+      } else {
+        // Still in hand, to drop somewhere else or put back
+        self.pasting = true;
       }
     }
     if let Some((name, img)) = self.drop_dialog.take() {
@@ -4826,39 +4839,50 @@ mod tests {
   }
 
   #[test]
-  fn a_component_too_big_offers_a_bigger_board() {
+  fn a_component_too_big_offers_a_bigger_board_when_dropped() {
     use egui_kittest::kittest::Queryable as _;
     let mut h = egui_kittest::Harness::builder()
       .with_size(Vec2::new(1280.0, 800.0))
       .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
     h.state_mut().set_image(doc::blank(8, 8));
     h.run_steps(2);
-    // The half adder (7x5) fits an 8x8 board with room to spare: no question
+    // The half adder (7x5) fits an 8x8 board with room to spare: placed, no question
     h.get_by_label("Half adder").click();
     h.run_steps(2);
-    assert!(h.state().pasting && h.state().expand_dialog.is_none());
-    h.state_mut().pasting = false;
-    // The full adder (11x7) does not: Cancel keeps the board
-    h.get_by_label("Full adder").click();
-    h.run_steps(2);
-    assert!(!h.state().pasting);
-    assert!(h.query_by_label("Expand to 13x8").is_none(), "the size uses ×");
-    h.get_by_label("Expand to 13×8").click();
-    h.run_steps(2);
-    assert_eq!(h.state().img.dimensions(), (13, 8));
-    assert!(h.state().pasting, "and then it is placed as usual");
-    assert_eq!(h.state().paste_img.as_ref().unwrap().dimensions(), (11, 7));
-    // Undo takes the bigger board back
-    h.state_mut().pasting = false;
-    h.state_mut().undo();
-    assert_eq!(h.state().img.dimensions(), (8, 8));
-    // Cancel: nothing changes
-    h.get_by_label("Full adder").click();
-    h.run_steps(2);
-    h.get_by_label("Cancel").click();
+    h.state_mut().place_paste((4, 4));
     h.run_steps(2);
     assert!(h.state().expand_dialog.is_none() && !h.state().pasting);
+    h.state_mut().undo();
+    // The full adder (11x7) does not: picked up as usual, and asked about when dropped
+    h.get_by_label("Full adder").click();
+    h.run_steps(2);
+    assert!(h.state().pasting && h.state().expand_dialog.is_none());
+    h.state_mut().place_paste((3, 3));
+    h.run_steps(2);
+    // Cancel: still in hand, the board as it was
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().expand_dialog.is_none() && h.state().pasting);
     assert_eq!(h.state().img.dimensions(), (8, 8));
+    // Expand: the board grows and the component lands, moved in to fit
+    h.state_mut().place_paste((3, 3));
+    h.run_steps(2);
+    h.get_by_label("Expand to 13×8").click();
+    h.run_steps(2);
+    let app = h.state();
+    assert_eq!(app.img.dimensions(), (13, 8));
+    assert!(!app.pasting && app.paste_img.is_none());
+    let full = components::builtins().into_iter().find(|c| c.name == "comp-full-adder").unwrap().img;
+    let at = app.sel_rect.unwrap().0;
+    assert_eq!(app.sel_rect, Some((at, (at.0 + 10, at.1 + 6))));
+    assert!(at.0 >= 0 && at.0 + 11 <= 13, "fits across: {at:?}");
+    for (x, y) in [(0, 0), (10, 6), (0, 1)] {
+      let (bx, by) = ((at.0 + x).rem_euclid(13) as u32, (at.1 + y).rem_euclid(8) as u32);
+      assert_eq!(app.img.get_pixel(bx, by), full.get_pixel(x as u32, y as u32), "({x}, {y})");
+    }
+    // One undo takes back both
+    h.state_mut().undo();
+    assert_eq!(h.state().img, doc::blank(8, 8));
   }
 
   #[test]

@@ -509,12 +509,14 @@ err-share-link = bad share link: { $error }
 
 dialog-new = New board
 dialog-create = Create
-# Picking a component bigger than the board (or as big: it would touch
-# itself across the edges, where the board wraps around).
+# Dropping a component bigger than the board (or as big: it would touch
+# itself across the edges, where the board wraps around). Cancel keeps it in hand.
 dialog-expand = Expand the board?
 dialog-expand-note = { $name } is { $cw }×{ $ch }, too big for this { $w }×{ $h } board.
 dialog-expand-ok = Expand to { $w }×{ $h }
 dialog-expand-cancel = Cancel
+# Status bar, after the board grew to fit a dropped component.
+msg-board-expanded = Board expanded to { $w }×{ $h }; undo puts it back
 # Naming a component in the components panel.
 dialog-component-new = New component
 dialog-component-rename = Rename component

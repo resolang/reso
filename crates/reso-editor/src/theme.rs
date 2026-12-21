@@ -1134,8 +1134,6 @@ pub struct TransportKey<'a> {
   /// Another text the key can show (Pause, for Play): the key is sized for the wider one
   pub alt: &'a str,
   pub enabled: bool,
-  /// A status light at the key's left: `Some(true)` lit (running), `Some(false)` dark
-  pub led: Option<bool>,
   /// Held down (Play while running): drawn pressed in until released
   pub latched: bool,
 }
@@ -1146,14 +1144,13 @@ pub struct TransportKey<'a> {
 pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
   let font = FontId::new(14.5, FontFamily::Name(BOLD.into()));
   let height = row_h(ui) + 4.0;
-  let led_w = 12.0;
   let widths: Vec<f32> = keys
     .iter()
     .map(|k| {
       let measure = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE).size().x;
       let text_w = measure(k.text).max(measure(k.alt));
       let icon_w = if k.icon == Icon::None { 0.0 } else { ICON_W + 6.0 };
-      text_w + icon_w + if k.led.is_some() { led_w } else { 0.0 } + 24.0
+      text_w + icon_w + 24.0
     })
     .collect();
   let (pill, _) = ui.allocate_exact_size(Vec2::new(widths.iter().sum(), height), Sense::hover());
@@ -1205,10 +1202,6 @@ pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
     }
     let nudge = Vec2::new(0.0, if down { 1.0 } else { 0.0 });
     let mut left = r.left() + 12.0;
-    if let Some(lit) = k.led {
-      paint_led(painter, Pos2::new(left + 3.0, r.center().y) + nudge, 3.5, c().LED, if lit { 1.0 } else { 0.0 });
-      left += led_w;
-    }
     let color = if k.enabled { c().KEY_TEXT } else { c().KEY_TEXT_DISABLED };
     let shadow = Color32::from_black_alpha(if c().SHEEN == 0.0 { 0 } else if k.enabled { 110 } else { 50 });
     if k.icon != Icon::None {

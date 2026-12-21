@@ -248,12 +248,12 @@ impl Player {
       let (label, icon) = if self.running { (tr("run-pause"), Icon::Pause) } else { (tr("run-play"), Icon::Play) };
       let other = if self.running { tr("run-play") } else { tr("run-pause") };
       let (step, reset) = (tr("run-step"), tr("run-reset"));
-      let key = |icon, text, alt, enabled, led| theme::TransportKey { icon, text, alt, enabled, led, latched: false };
+      let key = |icon, text, alt, enabled| theme::TransportKey { icon, text, alt, enabled, latched: false };
       let keys = [
         // Play stays pressed in while running
-        theme::TransportKey { latched: self.running, ..key(icon, &label, &other, ready, Some(self.running)) },
-        key(Icon::Step, &step, "", ready, None),
-        key(Icon::Reset, &reset, "", ready && self.steps > 0, None),
+        theme::TransportKey { latched: self.running, ..key(icon, &label, &other, ready) },
+        key(Icon::Step, &step, "", ready),
+        key(Icon::Reset, &reset, "", ready && self.steps > 0),
       ];
       let [play_r, step_r, reset_r]: [egui::Response; 3] = theme::transport(ui, &keys).try_into().unwrap();
       if play_r.on_hover_text("Space").clicked() {

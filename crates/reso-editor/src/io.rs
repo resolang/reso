@@ -119,7 +119,13 @@ pub fn page_url() -> Option<String> {
   #[cfg(target_arch = "wasm32")]
   {
     let loc = web_sys::window()?.location();
-    Some(format!("{}{}", loc.origin().ok()?, loc.pathname().ok()?))
+    let path = loc.pathname().ok()?;
+    // Clean links: "editor/", not "editor/index.html" (but from the disk, no server fills it in)
+    let path = match path.strip_suffix("index.html") {
+      Some(dir) if loc.protocol().ok()? != "file:" => dir.to_string(),
+      _ => path,
+    };
+    Some(format!("{}{}", loc.origin().ok()?, path))
   }
   #[cfg(not(target_arch = "wasm32"))]
   None

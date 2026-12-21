@@ -142,7 +142,7 @@ Not done yet, in order of value:
 - **Probe.** Hover outlines the whole region or wire group under the pointer, with its state and what it touches, in the status bar. Could be a hover mode of the Cursor instead (see 8). Also for the player.
 - **Parts (stamps).** A few ready-made pieces to place like a paste (arrows, Enter): AND, XOR, NOT, a latch, and above all a wire crossing, whose rules (inputs in a straight line, isolated) are easy to get wrong. `examples/basics` has most of them. **Done** as the components panel (46dfc12), except the wire crossing.
 - **Mirror drawing.** Drawing tools repeat each stroke across a vertical or horizontal axis. Low priority: less useful for circuits than for pixel art.
-- Flip and Rotate are actions on the selection more than tools; if the grid needs room for Switch or Parts, they could move to a small row of buttons under the grid (they are already in the Board menu).
+- Flip and Rotate are actions on the selection more than tools; if the grid needs room for Switch or Parts, they could move to a small row of buttons under the grid (they are already in the Board menu). **Done** differently: they act on what is in hand (paste, selection, board) with Shift+R / Shift+F (Alt: the other way) and a turn bar over the board; the tools are gone.
 
 ## P3: first run and discoverability
 

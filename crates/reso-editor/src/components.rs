@@ -215,9 +215,220 @@ pub fn from_ascii(rows: &[&str]) -> RgbaImage {
   })
 }
 
-/// All built-in components.
+/// All built-in components: those drawn as ASCII, then the hex decoder (made by `hex_decoder`).
 pub fn builtins() -> Vec<Component> {
-  BUILTINS.iter().map(|b| Component { name: b.id.to_string(), img: from_ascii(b.rows), builtin: true }).collect()
+  let mut all: Vec<Component> = BUILTINS.iter().map(|b| Component { name: b.id.to_string(), img: from_ascii(b.rows), builtin: true }).collect();
+  all.push(Component { name: "comp-hex-decoder".into(), img: hex_decoder(), builtin: true });
+  all
+}
+
+/// The display's pins, top to bottom: (segment, row). The decoder's outputs
+/// are on the same rows, so the two placed side by side, tops level, connect.
+const DISPLAY_PINS: [(char, usize); 7] = [('b', 1), ('a', 3), ('f', 8), ('g', 13), ('e', 18), ('d', 24), ('c', 26)];
+
+/// Each segment as an OR of terms over the four bits (b0 first). In a term,
+/// `0` and `1` ask for a bit off or on (an AND of those), and `x` and `n` take
+/// a bit or its complement into an XOR. Found by a search for the fewest
+/// pixels, so terms repeat between segments, and are shared.
+const SEGMENT_TERMS: [(char, &[&str]); 7] = [
+  ('a', &["0-0-", "-11-", "nxxx"]),
+  ('b', &["00-0", "0-0-", "10-1", "11-0", "-00-"]),
+  ('c', &["10--", "1-0-", "-00-", "--xx"]),
+  ('d', &["01-0", "-0-1", "nxx-"]),
+  ('e', &["01--", "0-0-", "-1-1", "--11"]),
+  ('f', &["00--", "0-1-", "-010", "-1-1", "--01"]),
+  ('g', &["01--", "1--1", "-xxx"]),
+];
+
+/// Hex decoder: four bits in (pins on top, b0 on the left) give the seven
+/// segments of a hex digit (0-9, A, b, C, d, E, F), on the right at the
+/// display's pin rows. Three steps:
+///
+/// 1. Each bit gives two literal wires, the bit (a buffer) and its
+///    complement (XOR with a constant 1, the lime row along the top).
+/// 2. The AND plane: each literal is a column of input pixels (wire
+///    crossings) with a wire at each of its taps; a tap runs right, crossing
+///    the other columns, to its term's input bar, then AND or XOR, an output,
+///    and the term's line.
+/// 3. The OR plane: each term's line runs right, a crossing with a wire at
+///    each of its taps; a tap runs down, crossing the lines under it, to its
+///    segment's input bar, then an output, and a wire to the segment's pin.
+fn hex_decoder() -> RgbaImage {
+  use std::collections::HashMap;
+  let mut grid: HashMap<(usize, usize), char> = HashMap::new();
+  // Refuses to put one thing over another, so the layout can't silently collide
+  fn put_in(grid: &mut HashMap<(usize, usize), char>, x: usize, y: usize, c: char) {
+    let old = grid.insert((x, y), c);
+    assert!(old.is_none() || old == Some(c), "decoder: ({x}, {y}) is {old:?}, not {c}");
+  }
+  macro_rules! put {
+    ($x:expr, $y:expr, $c:expr) => {
+      put_in(&mut grid, $x, $y, $c)
+    };
+  }
+  // Wires that touch, of different signals, must differ in color: by row in
+  // the AND plane, by column in the OR plane
+  let color = |i: usize| ['o', 's', 'l'][i % 3];
+  const X0: usize = 3; // the first literal column
+  let lit_x = |lit: usize| X0 + 2 * lit; // literal 2k is bit k, 2k+1 its complement
+
+  // 1. Literals. Bit k's pin is at the top, between its two columns
+  for x in 1..=lit_x(7) {
+    // (Pins cross it)
+    put!(x, 1, if x > X0 && (x - X0) % 4 == 1 { '+' } else { 'L' });
+  }
+  put!(1, 2, '+'); // the constant's loop
+  put!(2, 2, '=');
+  for k in 0..4 {
+    let (q, m, nq) = (lit_x(2 * k), lit_x(2 * k) + 1, lit_x(2 * k + 1));
+    put!(m, 0, 'o'); // the pin
+    put!(m, 2, 'o');
+    put!(m, 3, 'o');
+    put!(q, 3, '+');
+    put!(q, 4, '=');
+    put!(q, 5, color(6));
+    put!(q, 6, color(6));
+    put!(nq, 2, 'L');
+    put!(nq, 3, '+');
+    put!(nq, 4, '^');
+    put!(nq, 5, '=');
+    put!(nq, 6, color(6));
+  }
+
+  // The terms, each once
+  let mut terms: Vec<&str> = Vec::new();
+  for (_, ts) in SEGMENT_TERMS {
+    for t in ts.iter() {
+      if !terms.contains(t) {
+        terms.push(t);
+      }
+    }
+  }
+  let lits = |t: &str| -> Vec<usize> {
+    t.chars().enumerate().filter(|(_, c)| *c != '-').map(|(bit, c)| 2 * bit + usize::from(c == '0' || c == 'n')).collect()
+  };
+
+  // 2. The AND plane: row 7 is all crossing (under the literals' heads), taps from row 8
+  let xa = lit_x(7) + 2; // input bars
+  let mut own: HashMap<usize, Vec<usize>> = HashMap::new(); // literal -> its tap rows
+  let mut term_row = Vec::new();
+  let mut y = 8;
+  for t in &terms {
+    let ls = lits(t);
+    term_row.push(y);
+    let logic = if t.contains(['x', 'n']) { '^' } else { '&' };
+    for (i, &l) in ls.iter().enumerate() {
+      own.entry(l).or_default().push(y + i);
+      for x in lit_x(l)..xa {
+        let crossing = x > lit_x(l) && (x - X0).is_multiple_of(2) && x <= lit_x(7);
+        put!(x, y + i, if crossing { '+' } else { color(y + i) });
+      }
+      put!(xa, y + i, '+');
+      put!(xa + 1, y + i, logic);
+    }
+    put!(xa + 2, y, '=');
+    y += ls.len() + 1;
+  }
+  let plane_end = y - 2;
+  for l in 0..8 {
+    for y in 7..=plane_end {
+      if !own[&l].contains(&y) {
+        put!(lit_x(l), y, '+');
+      }
+    }
+  }
+
+  // 3. The OR plane: segments left to right from the lowest pin up, so the
+  // wires to the pins need not cross
+  let mut order: Vec<(char, usize)> = DISPLAY_PINS.to_vec();
+  order.sort_by_key(|&(_, row)| std::cmp::Reverse(row));
+  let xo = xa + 5;
+  let mut columns: Vec<(char, usize, usize)> = Vec::new(); // (segment, term, column)
+  let mut x = xo;
+  for &(seg, _) in &order {
+    let ts = SEGMENT_TERMS.iter().find(|(s, _)| *s == seg).unwrap().1;
+    for t in ts {
+      columns.push((seg, terms.iter().position(|u| u == t).unwrap(), x));
+      x += 1;
+    }
+    x += 1;
+  }
+  let yb = plane_end + 2; // the segments' input bars
+  for (ti, &ty) in term_row.iter().enumerate() {
+    let mine: Vec<usize> = columns.iter().filter(|c| c.1 == ti).map(|c| c.2).collect();
+    let last = *mine.iter().max().unwrap();
+    put!(xa + 3, ty, 's');
+    for x in xa + 4..=last {
+      if !mine.contains(&x) {
+        put!(x, ty, '+');
+      }
+    }
+    for &cx in &mine {
+      for y in ty..yb {
+        // Under other terms' lines, a crossing
+        let other_line = y != ty && term_row.contains(&y) && columns.iter().filter(|c| term_row[c.1] == y).map(|c| c.2).max().is_some_and(|l| cx <= l);
+        if !other_line {
+          put!(cx, y, color(cx));
+        }
+      }
+    }
+  }
+  // Bars, outputs, and the wires to the pins: down, right, up a lane, right
+  let lanes_x = x + 2;
+  let mut by_pin = DISPLAY_PINS.to_vec();
+  by_pin.sort_by_key(|&(_, row)| row);
+  let width = lanes_x + 2 * by_pin.len() + 1;
+  let mut height = 0;
+  for &(seg, _) in &order {
+    let cols: Vec<usize> = columns.iter().filter(|c| c.0 == seg).map(|c| c.2).collect();
+    for &cx in &cols {
+      put!(cx, yb, '+');
+    }
+    let (i, &(_, pin)) = by_pin.iter().enumerate().find(|(_, p)| p.0 == seg).unwrap();
+    let (x0, r, lane) = (cols[0], yb + 3 + 2 * i, lanes_x + 2 * i);
+    put!(x0, yb + 1, '=');
+    for y in yb + 2..=r {
+      put!(x0, y, 'o');
+    }
+    for x in x0..=lane {
+      put!(x, r, 'o');
+    }
+    for y in pin..=r {
+      put!(lane, y, 'o');
+    }
+    for x in lane..width {
+      put!(x, pin, 'o');
+    }
+    height = height.max(r + 2);
+  }
+
+  // The box: white, but for the pins
+  let rows: Vec<String> = (0..height)
+    .map(|y| {
+      (0..width)
+        .map(|x| match grid.get(&(x, y)) {
+          Some(&c) => c,
+          None if x == 0 || y == 0 || x == width - 1 || y == height - 1 => '#',
+          None => '.',
+        })
+        .collect()
+    })
+    .collect();
+  let rows: Vec<&str> = rows.iter().map(|r| r.as_str()).collect();
+  settle(&from_ascii(&rows), 4)
+}
+
+/// A component after `steps` steps with its inputs off: wires that start in
+/// the state they settle to, so nothing flickers when it is placed.
+fn settle(img: &RgbaImage, steps: usize) -> RgbaImage {
+  let mut board = doc::blank(img.width() + 2, img.height() + 2);
+  doc::paste(&mut board, img, 1, 1);
+  let mut rc = crate::sim::compile(&board);
+  for _ in 0..steps {
+    rc.iterate();
+  }
+  crate::sim::write_state(&rc, &mut board);
+  doc::copy_rect(&board, (1, 1), (img.width() as i64, img.height() as i64))
 }
 
 /// Which color each wire color becomes when placed: `map[c as usize]` for
@@ -266,6 +477,43 @@ impl WireMap {
           *px = doc::px_of(self.get(c).resel(on));
         }
       }
+    }
+    out
+  }
+}
+
+/// How placed components are turned: flipped left to right (or not), then
+/// turned clockwise a number of quarter turns. Any run of flips and turns
+/// comes down to one of these eight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Orient {
+  pub flip: bool,
+  /// Quarter turns clockwise, 0 to 3
+  pub cw: u8,
+}
+
+impl Orient {
+  /// This orientation, then `turn`.
+  pub fn then(self, turn: doc::Turn) -> Orient {
+    use doc::Turn::*;
+    // A flip after k turns is the same as -k turns after the flip; a
+    // vertical flip is a horizontal one then a half turn
+    match turn {
+      Cw => Orient { cw: (self.cw + 1) % 4, ..self },
+      Ccw => Orient { cw: (self.cw + 3) % 4, ..self },
+      FlipH => Orient { flip: !self.flip, cw: (4 - self.cw) % 4 },
+      FlipV => Orient { flip: !self.flip, cw: (6 - self.cw) % 4 },
+    }
+  }
+
+  pub fn is_identity(&self) -> bool {
+    *self == Orient::default()
+  }
+
+  pub fn apply(&self, img: &RgbaImage) -> RgbaImage {
+    let mut out = if self.flip { doc::turn_image(img, doc::Turn::FlipH) } else { img.clone() };
+    for _ in 0..self.cw {
+      out = doc::turn_image(&out, doc::Turn::Cw);
     }
     out
   }
@@ -476,9 +724,12 @@ mod tests {
     /// Hold the inputs at these values for `steps` steps.
     fn run(&mut self, inputs: &[((usize, usize), bool)], steps: usize) {
       for _ in 0..steps {
+        // The pin's whole wire group, as a wire driven from outside would be
         for &(pin, v) in inputs {
-          let wi = self.wire(pin);
-          self.rc.wire_state[wi] = v;
+          let g = self.rc.wg.wire_to_group[self.wire(pin)];
+          for wi in self.rc.wg.group_to_wires[g].clone() {
+            self.rc.wire_state[wi] = v;
+          }
         }
         self.rc.iterate();
       }
@@ -571,24 +822,74 @@ mod tests {
   #[test]
   fn builtins_are_boxed_with_pins_on_the_edge() {
     for b in BUILTINS {
-      let img = from_ascii(b.rows);
       assert!(b.rows.iter().all(|r| r.len() == b.rows[0].len()), "{}: rows of one length", b.id);
+    }
+    for c in builtins() {
+      let img = &c.img;
       let (w, h) = img.dimensions();
-      for x in 0..w {
-        assert_eq!(*img.get_pixel(x, 0), BOX, "{}: top", b.id);
-        assert_eq!(*img.get_pixel(x, h - 1), BOX, "{}: bottom", b.id);
+      // The edge is the box, or pins (wires)
+      for (x, y) in (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).chain((0..h).flat_map(|y| [(0, y), (w - 1, y)])) {
+        let px = *img.get_pixel(x, y);
+        assert!(px == BOX || WireColor::of(doc::resel_of(px)).is_some(), "{}: edge at ({x}, {y})", c.name);
       }
-      // The sides are the box, or pins (wires)
-      for y in 0..h {
-        for x in [0, w - 1] {
-          let px = *img.get_pixel(x, y);
-          assert!(px == BOX || WireColor::of(doc::resel_of(px)).is_some(), "{}: side at ({x}, {y})", b.id);
-        }
+      // The corners are box
+      for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+        assert_eq!(*img.get_pixel(x, y), BOX, "{}: corner", c.name);
       }
-      // Small, but for the display
-      if b.id != "comp-seven-segment" {
-        assert!(w <= 12 && h <= 8, "{}: {w}x{h}", b.id);
+      // Small, but for the display and its decoder
+      if !matches!(c.name.as_str(), "comp-seven-segment" | "comp-hex-decoder") {
+        assert!(w <= 12 && h <= 8, "{}: {w}x{h}", c.name);
       }
+    }
+  }
+
+  #[test]
+  fn hex_decoder_drives_the_display() {
+    const DIGITS: [&str; 16] = ["abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg", "abcefg", "cdefg", "adef", "bcdeg", "adefg", "aefg"];
+    let dec = hex_decoder();
+    let (w, h) = dec.dimensions();
+    // Inputs: the four pins on top, b0 first
+    let ins: Vec<(usize, usize)> = (0..w).filter(|&x| WireColor::of(doc::resel_of(*dec.get_pixel(x, 0))).is_some()).map(|x| (x as usize, 0)).collect();
+    assert_eq!(ins.len(), 4);
+    // Outputs: on the display's pin rows, on the right
+    for (_, row) in DISPLAY_PINS {
+      assert!(WireColor::of(doc::resel_of(*dec.get_pixel(w - 1, row as u32))).is_some(), "pin at row {row}");
+    }
+    let rows: Vec<String> = (0..h).map(|y| (0..w).map(|x| ascii_char(*dec.get_pixel(x, y))).collect()).collect();
+    let rows: Vec<&str> = rows.iter().map(|r| r.as_str()).collect();
+    for (n, digit) in DIGITS.iter().enumerate() {
+      let mut b = Bench::new(&rows);
+      let held: Vec<_> = ins.iter().enumerate().map(|(k, &p)| (p, n >> k & 1 == 1)).collect();
+      b.run(&held, 3);
+      for (seg, row) in DISPLAY_PINS {
+        assert_eq!(b.get((w as usize - 1, row)), digit.contains(seg), "digit {n:X}, segment {seg}");
+      }
+    }
+    // Placed beside the display, they connect: one wire per segment
+    let disp = from_ascii(SEVEN_SEGMENT);
+    let mut board = doc::blank(w + disp.width() + 2, h.max(disp.height()) + 2);
+    doc::paste(&mut board, &dec, 1, 1);
+    doc::paste(&mut board, &disp, 1 + w as i64, 1);
+    let rc = crate::sim::compile(&board);
+    for (_, row) in DISPLAY_PINS {
+      let (a, b) = (rc.rm.xy_to_region[w as usize][row + 1], rc.rm.xy_to_region[w as usize + 1][row + 1]);
+      assert_eq!(a, b, "row {row} joins");
+    }
+    // And with the inputs off, it shows 0 from the start
+    let mut b = Bench::new(&rows);
+    let before = b.rc.wire_state.clone();
+    b.run(&[], 2);
+    assert_eq!(b.rc.wire_state, before, "settled");
+  }
+
+  /// A pixel as a `from_ascii` character
+  fn ascii_char(px: Px) -> char {
+    if px == BOX {
+      return '#';
+    }
+    match doc::resel_of(px) {
+      Resel::Empty => '.',
+      r => doc::ascii_of(r).chars().next().unwrap(),
     }
   }
 
@@ -605,6 +906,25 @@ mod tests {
     m.swap(WireColor::Sapphire, WireColor::Orange);
     m.swap(WireColor::Orange, WireColor::Lime);
     assert!(m.is_identity());
+  }
+
+  #[test]
+  fn orientations_compose_like_the_turns() {
+    use doc::Turn::*;
+    let img = from_ascii(&["oO.", "s.&"]);
+    // Every sequence of up to three turns
+    let turns = [Cw, Ccw, FlipH, FlipV];
+    for a in turns {
+      for b in turns {
+        for c in turns {
+          let o = Orient::default().then(a).then(b).then(c);
+          let direct = [a, b, c].iter().fold(img.clone(), |im, &t| doc::turn_image(&im, t));
+          assert_eq!(o.apply(&img), direct, "{a:?} {b:?} {c:?}");
+        }
+      }
+    }
+    assert!(Orient::default().then(FlipV).then(FlipV).is_identity());
+    assert!(Orient::default().then(Cw).then(Ccw).is_identity());
   }
 
   #[test]

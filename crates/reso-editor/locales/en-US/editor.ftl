@@ -28,10 +28,6 @@ tool-shape = Shape
 tool-rect = Rect
 # Draws a circle or an ellipse.
 tool-circle = Circle
-# Flips the selection, or the whole board, like a mirror image.
-tool-flip = Flip
-# Turns the selection, or the whole board, a quarter turn.
-tool-rotate = Rotate
 
 # Tooltip on a tool in the thin side panel: the tool's name, then its
 # keyboard shortcut in parentheses, e.g. "Pencil  (B)".
@@ -47,8 +43,6 @@ tool-line-help = Line tool, draws straight
 tool-fill-help = Bucket / flood fill contiguous areas.
 tool-eraser-help = Erase to transparent. Right-click: background color.
 tool-shape-help = Rectangle or ellipse draw. Shift: 1:1. Cmd/Ctrl: From center.
-tool-flip-help = Click to flip.
-tool-rotate-help = Click to rotate 90 degrees.
 
 # Checkbox under the tools when the Shape tool is chosen.
 rect-filled = Filled
@@ -65,17 +59,17 @@ fill-pixels = Pixels
 fill-pixels-hint = Fill touching pixels of the same color (Shift+click: by region)
 fill-region = Region
 fill-region-hint = Fill the whole region as the simulation sees it: wires join diagonally, and on and off wires of one color are one region. A wire color keeps each pixel on or off. (Shift+click: by pixels)
-# Which way the Flip and Rotate tools turn (buttons under the tools; short).
-flip-horizontal = Horizontal
+# The turn bar: a small bar of buttons over the board while pasting (at the
+# top), or above a selected rectangle. They turn what is in hand: the paste,
+# else the selection. Each tooltip ends with its keyboard shortcut.
 flip-horizontal-hint = Flip left to right
-flip-vertical = Vertical
 flip-vertical-hint = Flip top to bottom
-# Short for clockwise and counterclockwise.
-rotate-cw = CW
 rotate-cw-hint = Rotate clockwise
-rotate-ccw = CCW
 rotate-ccw-hint = Rotate counterclockwise
-turn-shift-hint = Shift+click on the board turns the other way.
+turn-bar-place = Place
+turn-bar-place-hint = Place the paste where it shows (Enter)
+turn-bar-cancel = Cancel
+turn-bar-cancel-hint = Stop pasting (Esc)
 # Slider under the tools, for the Pencil, Eraser and Line. Followed by a number of pixels.
 brush = Brush
 # Unit after the brush size, e.g. "3 px".
@@ -155,7 +149,7 @@ board-flip-horizontal = Flip horizontally
 board-flip-vertical = Flip vertically
 board-rotate-cw = Rotate clockwise
 board-rotate-ccw = Rotate counterclockwise
-board-turn-hint = Turns the selection, or the whole board if nothing is selected
+board-turn-hint = Turns the selection, or the whole board if nothing is selected (Shift+R, Shift+F; with Alt, the other way)
 board-tile-hint = Repeat the board in a grid, e.g. to grow one cell into a field of them
 # Board menu: a submenu that swaps two wire colors over the whole board.
 board-swap-wires = Swap wire colors
@@ -275,7 +269,10 @@ comp-wires = Wires
 comp-wire-becomes = { $from } wires are placed as { $to }
 comp-swap = Swap…
 comp-swap-hint = Swap the wire colors of components you place, as Board > Swap wire colors does for the board
-comp-swap-reset = Original colors
+# Under the wire colors, once they are swapped or a placed component was
+# turned: back to the components as they come.
+comp-reset = Original colors and turn
+comp-reset-hint = Place components as they come: not turned, wire colors not swapped
 # Headings: the components that come with the editor, and the user's own.
 comp-builtin = Built in
 comp-custom = Yours
@@ -324,6 +321,8 @@ comp-pulse-4 = Pulse every 4 steps
 comp-pulse-4-hint = On for one step in four.
 comp-seven-segment = Seven-segment display
 comp-seven-segment-hint = Each pin lights one segment. Pins top to bottom: b a f g e d c (a is the top segment, then clockwise; g is the middle).
+comp-hex-decoder = Hex decoder
+comp-hex-decoder-hint = Four bits in (pins on top, the lowest bit on the left) light the segments of their hex digit, 0-9 and A b C d E F. Its pins on the right meet the display's: place it touching the display's left side, tops level. Three steps.
 
 # Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)
@@ -574,11 +573,12 @@ help-pick = Pick a color
 help-line = Line
 help-fill = Fill
 help-shape = Shape: rectangle, or again for an ellipse
-help-flip = Flip
-help-rotate = Rotate
+help-rotate = Rotate the paste, the selection, or the board clockwise (while pasting, R works too)
+help-rotate-back = Rotate counterclockwise
+help-flip = Flip left to right (while pasting, F works too)
+help-flip-vertical = Flip top to bottom
 help-shift-drag = Rect, Circle: square, circle
 help-cmd-drag = Rect, Circle: draw from the center
-help-shift-click = Flip, Rotate: turn the other way
 help-shift-click-fill = Fill: by region instead of by pixels, or back
 help-palette = Palette colors
 help-empty = Empty

@@ -32,12 +32,19 @@ Decoration colors you draw with or pick up are kept under the palette as **Recen
 | [ ] | Brush size | Make the Pencil, Eraser and Line thinner or thicker, from 1 to 60 pixels. The slider under the tools goes to 24; type in a bigger size. The button beside it switches between a square and a round brush. <!-- Claude-written --> |
 | F | Fill | Fill the area of one color under the pointer. In **Region** mode (the switch under the tools, or Shift+click), fill the whole region the simulation sees instead: wires join diagonally, and on and off wires of one color are one region. A wire color then keeps each pixel on or off. <!-- Claude-written --> |
 | I | Pick | Pick up a color from the board. |
-| Shift+F | Flip | Click to flip the selection left to right, or the whole board if nothing is selected. Shift+click flips it top to bottom. <!-- Claude-written --> |
-| Shift+R | Rotate | Click to rotate the selection a quarter turn clockwise, or the whole board. Shift+click turns it counterclockwise. <!-- Claude-written --> |
 
 While dragging a shape, hold **Shift** to make it square (a circle), and **Cmd** (Ctrl on Windows and Linux) to draw it out from its center, as in Affinity. <!-- Claude-written -->
 
-The buttons under Flip and Rotate set which way a click turns (handy on touch screens), and Shift+click turns the other way. Shift+clicking the tool button itself switches its direction too. Flipping and rotating wrap around the torus. <!-- Claude-written -->
+## Flipping and rotating
+
+Flip and rotate act on what is in hand: a paste being placed, else the selection, else the whole board. <!-- Claude-written -->
+
+| Key | |
+|-----|-|
+| Shift+R | Rotate a quarter turn clockwise. With Alt (Option), counterclockwise. <!-- Claude-written --> |
+| Shift+F | Flip left to right. With Alt (Option), top to bottom. <!-- Claude-written --> |
+
+While a paste is being placed, R and F work without Shift. A small bar of buttons does the same with the mouse or a finger: at the top of the board while pasting (with Place and Cancel), and just above a selected rectangle. Flipping and rotating wrap around the torus. <!-- Claude-written -->
 
 Panning also works with two fingers or the middle mouse button, with any tool. Pinch, or hold Ctrl and scroll, to zoom.
 
@@ -60,7 +67,7 @@ With the Cursor, a click selects the whole region under the pointer: one node, o
 
 **Shift+Arrows** nudges the selection one pixel, or the whole board when nothing is selected.
 
-**Invert selection** in the Edit menu selects every pixel that is not selected; Delete clears them and Shift+Arrows moves them (copy and cut need a rectangle). **Esc** first cancels a paste or a drag, and pressed again, deselects. A paste follows the pointer, centered on it; the arrow keys move it and Enter places it. <!-- Claude-written -->
+**Invert selection** in the Edit menu selects every pixel that is not selected; Delete clears them and Shift+Arrows moves them (copy and cut need a rectangle). **Esc** first cancels a paste or a drag, and pressed again, deselects. A paste follows the pointer, centered on it; the arrow keys move it, R and F turn it, and Enter places it. <!-- Claude-written -->
 
 ## The torus
 
@@ -86,7 +93,7 @@ In the Board menu:
 
 - **Resize…** changes the size of the board.
 - **Tile…** repeats the whole board in a grid. For example, draw one cell of Conway's Game of Life and tile it into a field of cells.
-- **Flip horizontally**, **Flip vertically**, **Rotate clockwise** and **Rotate counterclockwise** work like the Flip and Rotate tools: on the selection, or on the whole board when nothing is selected. Rotating a board that is not square swaps its width and height. <!-- Claude-written -->
+- **Flip horizontally**, **Flip vertically**, **Rotate clockwise** and **Rotate counterclockwise** work like Shift+F and Shift+R: on the selection, or on the whole board when nothing is selected. Rotating a board that is not square swaps its width and height. <!-- Claude-written -->
 - **Swap wire colors** swaps two wire colors over the whole board, for example every orange wire becomes sapphire and every sapphire wire orange. On wires stay on. <!-- Claude-written -->
 
 ## Files and sharing

@@ -47,14 +47,11 @@ enum Tool {
   Fill,
   /// Rectangle or ellipse (`shape_ellipse`)
   Shape,
-  Flip,
-  Rotate,
 }
 
 impl Tool {
   /// In the order of the tool grid, two per row
-  const ALL: [Tool; 10] =
-    [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eraser, Tool::Line, Tool::Shape, Tool::Fill, Tool::Eyedropper, Tool::Flip, Tool::Rotate];
+  const ALL: [Tool; 8] = [Tool::Cursor, Tool::Select, Tool::Pencil, Tool::Eraser, Tool::Line, Tool::Shape, Tool::Fill, Tool::Eyedropper];
 
   fn label(self) -> String {
     tr(match self {
@@ -66,8 +63,6 @@ impl Tool {
       Tool::Line => "tool-line",
       Tool::Fill => "tool-fill",
       Tool::Shape => "tool-shape",
-      Tool::Flip => "tool-flip",
-      Tool::Rotate => "tool-rotate",
     })
   }
 
@@ -81,14 +76,12 @@ impl Tool {
       Tool::Line => Icon::Line,
       Tool::Fill => Icon::Fill,
       Tool::Shape => Icon::Rect,
-      Tool::Flip => Icon::FlipH,
-      Tool::Rotate => Icon::RotateCw,
     }
   }
 
-  /// Its keyboard shortcut, if it has one (shown on its button)
-  fn key(self) -> Option<Key> {
-    Some(match self {
+  /// Its keyboard shortcut (shown on its button)
+  fn key(self) -> Key {
+    match self {
       Tool::Cursor => Key::V,
       Tool::Select => Key::M,
       Tool::Pencil => Key::B,
@@ -97,39 +90,12 @@ impl Tool {
       Tool::Line => Key::L,
       Tool::Fill => Key::F,
       Tool::Shape => Key::R,
-      Tool::Flip | Tool::Rotate => return None,
-    })
-  }
-
-  /// Its shortcut with Shift (Flip and Rotate), named only on hover
-  fn shift_key(self) -> Option<Key> {
-    match self {
-      Tool::Flip => Some(Key::F),
-      Tool::Rotate => Some(Key::R),
-      _ => None,
-    }
-  }
-
-  /// Its shortcut's name, if it has one: "B", or "Shift+F"
-  fn key_text(self) -> Option<String> {
-    match (self.key(), self.shift_key()) {
-      (Some(k), _) => Some(key_name(k).to_string()),
-      (None, Some(k)) => Some(format!("Shift+{}", key_name(k))),
-      _ => None,
     }
   }
 
   /// Its name and shortcut, for tooltips
   fn tooltip(self) -> String {
-    match self.key_text() {
-      Some(key) => tr!("tool-tooltip", tool = self.label(), key = key),
-      None => self.label(),
-    }
-  }
-
-  /// Flip and Rotate: a click turns the selection, or the board
-  fn is_turn(self) -> bool {
-    matches!(self, Tool::Flip | Tool::Rotate)
+    tr!("tool-tooltip", tool = self.label(), key = key_name(self.key()))
   }
 
   /// Pencil, Eraser and Line draw with a brush size
@@ -163,8 +129,6 @@ impl Tool {
       Tool::Line => tr("tool-line-help"),
       Tool::Fill => tr("tool-fill-help"),
       Tool::Shape => tr("tool-shape-help"),
-      Tool::Flip => tr("tool-flip-help"),
-      Tool::Rotate => tr("tool-rotate-help"),
     }
   }
 }
@@ -226,10 +190,6 @@ pub struct EditorApp {
   /// Fill a whole region (as the simulation sees it), not touching pixels;
   /// Shift flips it for one click
   fill_region: bool,
-  /// Flip goes top to bottom (else left to right)
-  flip_vertical: bool,
-  /// Rotate goes counterclockwise (else clockwise)
-  rotate_ccw: bool,
   /// Pencil, Eraser and Line width in pixels, 1..=doc::MAX_BRUSH
   brush: u32,
   /// Pencil, Eraser and Line draw round (else square)
@@ -277,6 +237,11 @@ pub struct EditorApp {
   /// What a paste places while `pasting`: the clipboard, or a component
   paste_img: Option<RgbaImage>,
   paste_texture: Option<TextureHandle>,
+  /// The pixel the paste was last shown over: it stays there while the
+  /// pointer is off the board (on the turn bar, say)
+  paste_at: Option<(i64, i64)>,
+  /// The paste is a component: turning it turns the components picked next
+  paste_from_component: bool,
   /// Gray checks, repeated under the board where its pixels are see-through
   checks: Option<TextureHandle>,
   pasting: bool,
@@ -349,6 +314,8 @@ pub struct EditorApp {
   component_search: String,
   /// What the wire colors of placed components become
   component_wires: WireMap,
+  /// How placed components are turned (the last one picked was turned so)
+  component_orient: components::Orient,
   /// Component files being imported, waiting to be read
   component_inbox: Inbox,
   component_dialog: Option<ComponentDialog>,
@@ -426,8 +393,31 @@ impl EditorApp {
     self.transform(|img| doc::move_area(img, rect, dx, dy));
   }
 
+  /// Flip or turn what is in hand: the paste being placed, else the selection,
+  /// else the whole board.
+  fn turn_in_hand(&mut self, turn: doc::Turn) {
+    if self.pasting {
+      if let Some(img) = &self.paste_img {
+        self.paste_img = Some(doc::turn_image(img, turn));
+        self.paste_texture = None;
+        // A component keeps the turn for the next one picked
+        if self.paste_from_component {
+          self.component_orient = self.component_orient.then(turn);
+        }
+      }
+      return;
+    }
+    self.turn(turn);
+  }
+
   /// Flip or turn the selection (or the whole board) about its center. Recompiles.
   fn turn(&mut self, turn: doc::Turn) {
+    if let Some(m) = self.sel_mask.clone() {
+      let (img, moved) = doc::turn_pixels(&self.img, &m, turn);
+      self.sel_mask = Some(moved);
+      self.sel_outline = None;
+      return self.transform(|_| img);
+    }
     if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
       let (img, moved) = doc::turn_pixels(&self.img, &sel.xys, turn);
       self.region_anchor = sel.xys.iter().position(|&p| p == anchor).map(|i| moved[i]).or(moved.first().copied());
@@ -474,8 +464,6 @@ impl EditorApp {
       message_log: Vec::new(),
       rect_filled: false,
       fill_region: false,
-      flip_vertical: false,
-      rotate_ccw: false,
       shape_ellipse: false,
       eraser_bg: EMPTY,
       brush: 1,
@@ -506,6 +494,8 @@ impl EditorApp {
       clipboard: None,
       paste_img: None,
       paste_texture: None,
+      paste_at: None,
+      paste_from_component: false,
       checks: None,
       pasting: false,
       paste_nudge: (0, 0),
@@ -551,6 +541,7 @@ impl EditorApp {
       components_gen: 0,
       component_search: String::new(),
       component_wires: WireMap::default(),
+      component_orient: components::Orient::default(),
       component_inbox: Inbox::default(),
       component_dialog: None,
       components_auto: true,
@@ -1063,6 +1054,8 @@ impl EditorApp {
   fn float(&mut self, img: RgbaImage) {
     self.paste_img = Some(img);
     self.paste_texture = None;
+    self.paste_at = None;
+    self.paste_from_component = false;
     self.pasting = true;
     self.paste_nudge = (0, 0);
     self.tool = Tool::Select;
@@ -1079,8 +1072,9 @@ impl EditorApp {
   fn pick_component(&mut self, i: usize) {
     let all: Vec<&Component> = self.builtin_components.iter().chain(&self.custom_components).collect();
     let Some(c) = all.get(i) else { return };
-    let (name, img) = (Self::component_name(c), self.component_wires.apply(&c.img));
+    let (name, img) = (Self::component_name(c), self.component_orient.apply(&self.component_wires.apply(&c.img)));
     self.float(img);
+    self.paste_from_component = true;
     self.message = tr!("msg-component-place", name = name);
   }
 
@@ -1145,25 +1139,29 @@ impl EditorApp {
             self.pasting = false;
           }
         }
-        ui.separator();
-        if ui.add_enabled(!self.component_wires.is_identity(), egui::Button::new(tr("comp-swap-reset"))).clicked() {
-          self.component_wires = WireMap::default();
-          self.pasting = false;
-        }
       })
       .response
       .on_hover_text(tr("comp-swap-hint"));
     });
+    // Back to the components as they come, once swapped or turned
+    if !(self.component_wires.is_identity() && self.component_orient.is_identity()) {
+      let w = ui.available_width();
+      if ui.add(egui::Button::new(tr("comp-reset")).small().min_size(Vec2::new(w, 0.0))).on_hover_text(tr("comp-reset-hint")).clicked() {
+        self.component_wires = WireMap::default();
+        self.component_orient = components::Orient::default();
+        self.pasting = false;
+      }
+    }
   }
 
   fn component_list(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    let map = self.component_wires;
+    let (map, orient) = (self.component_wires, self.component_orient);
     let search = self.component_search.clone();
     let builtin_n = self.builtin_components.len();
     let keys: Vec<String> = (0..builtin_n)
-      .map(|i| format!("comp:b:{i}:{map:?}"))
-      .chain((0..self.custom_components.len()).map(|i| format!("comp:c:{}:{i}:{map:?}", self.components_gen)))
+      .map(|i| format!("comp:b:{i}:{map:?}:{orient:?}"))
+      .chain((0..self.custom_components.len()).map(|i| format!("comp:c:{}:{i}:{map:?}:{orient:?}", self.components_gen)))
       .collect();
     // Forget the pictures of components gone, or in other colors
     self.thumbs.retain(|k, _| !k.starts_with("comp:") || keys.contains(k));
@@ -1186,9 +1184,10 @@ impl EditorApp {
         ui.small(tr("comp-no-match"));
       }
       for (i, c) in matching {
-        let thumb = self.thumb(&ctx, keys[i].clone(), || Some(map.apply(&c.img)));
+        let thumb = self.thumb(&ctx, keys[i].clone(), || Some(orient.apply(&map.apply(&c.img))));
         let name = Self::component_name(&c);
-        let size = tr!("comp-size", w = c.img.width(), h = c.img.height());
+        let (w0, h0) = if orient.cw % 2 == 1 { (c.img.height(), c.img.width()) } else { c.img.dimensions() };
+        let size = tr!("comp-size", w = w0, h = h0);
         let resp = component_row(ui, thumb, &name, &size, w);
         let hint = if c.builtin { tr(&format!("{}-hint", c.name)) } else { name.clone() };
         let resp = resp.on_hover_text(format!("{hint}\n{}", tr("comp-place-hint")));
@@ -1449,6 +1448,16 @@ impl EditorApp {
     self.pasting = false;
   }
 
+  /// Place the paste where it shows, or (never shown: touch screens) in the
+  /// middle of the view.
+  fn place_paste_here(&mut self) {
+    let p = self.hover.or(self.paste_at).unwrap_or_else(|| {
+      let v = (self.last_canvas.center() - self.last_img_rect.min) / self.zoom;
+      (v.x.floor() as i64, v.y.floor() as i64)
+    });
+    self.place_paste(p);
+  }
+
   /// Drop a drag in progress, and the pencil's marks from it.
   fn cancel_drag(&mut self) {
     if let Some(before) = self.drag.take().and_then(|d| d.before) {
@@ -1537,9 +1546,7 @@ impl EditorApp {
         }
       }
       if self.pasting && i.consume_key(egui::Modifiers::NONE, Key::Enter) {
-        if let Some(p) = self.hover {
-          self.place_paste(p);
-        }
+        self.place_paste_here();
       }
       if i.consume_key(egui::Modifiers::NONE, Key::X) {
         std::mem::swap(&mut self.primary, &mut self.secondary);
@@ -1552,15 +1559,17 @@ impl EditorApp {
         self.brush = (self.brush + 1).min(doc::MAX_BRUSH);
         self.message = tr!("msg-brush-size", size = self.brush);
       }
-      // Shift first: a key without modifiers also matches with Shift held
-      for tool in Tool::ALL {
-        if tool.shift_key().is_some_and(|k| i.consume_key(egui::Modifiers::SHIFT, k)) {
-          self.tool = tool;
-          self.pasting = false;
+      // Flip and rotate what is in hand, before the tool keys take R and F
+      for (key, one_way, other_way) in [(Key::R, doc::Turn::Cw, doc::Turn::Ccw), (Key::F, doc::Turn::FlipH, doc::Turn::FlipV)] {
+        // While pasting, the keys work without Shift too
+        let alt = take_key(i, key, true, true) || (self.pasting && take_key(i, key, false, true));
+        let plain = !alt && (take_key(i, key, true, false) || (self.pasting && take_key(i, key, false, false)));
+        if alt || plain {
+          self.turn_in_hand(if alt { other_way } else { one_way });
         }
       }
       for tool in Tool::ALL {
-        if tool.key().is_some_and(|k| i.consume_key(egui::Modifiers::NONE, k)) {
+        if i.consume_key(egui::Modifiers::NONE, tool.key()) {
           // The Shape key again switches the shape
           if tool == Tool::Shape && self.tool == Tool::Shape {
             self.shape_ellipse = !self.shape_ellipse;
@@ -1931,6 +1940,78 @@ impl EditorApp {
     });
   }
 
+  /// The turn bar: rotate and flip buttons for what is in hand. Over a paste
+  /// it sits at the top of the canvas (the paste follows the pointer, so it
+  /// could not stay above it), with Place and Cancel; over a rectangle or
+  /// pixel selection, just above it. Not while dragging, nor for the whole board.
+  fn turn_bar(&mut self, ctx: &egui::Context, canvas: Rect) {
+    if self.drag.is_some() || self.move_drag.is_some() {
+      return;
+    }
+    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+    let px = |x: i64, y: i64| self.last_img_rect.min + Vec2::new(x as f32, y as f32) * self.zoom;
+    let bounds = |xys: &[(usize, usize)]| {
+      let (x0, y0) = xys.iter().fold((usize::MAX, usize::MAX), |(a, b), &(x, y)| (a.min(x), b.min(y)));
+      let x1 = xys.iter().map(|p| p.0).max()?;
+      Some((x0 as i64, y0 as i64, x1 as i64))
+    };
+    let at = if self.pasting {
+      Some(Pos2::new(canvas.center().x, canvas.top() + 12.0))
+    } else if !matches!(self.tool, Tool::Cursor | Tool::Select) {
+      None
+    } else if let Some((a, b)) = self.sel_rect {
+      let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
+      let whole = x1 - x0 + 1 >= w && y1 - y0 + 1 >= h;
+      (!whole).then(|| Pos2::new((px(x0, 0).x + px(x1 + 1, 0).x) / 2.0, px(0, y0).y))
+    } else if let Some(m) = &self.sel_mask {
+      bounds(m).map(|(x0, y0, x1)| Pos2::new((px(x0, 0).x + px(x1 + 1, 0).x) / 2.0, px(0, y0).y))
+    } else {
+      None
+    };
+    let Some(at) = at else { return };
+    let pasting = self.pasting;
+    let bar_h = if theme::touch(ctx) { 36.0 } else { 26.0 } + 10.0;
+    // Above the selection, but on the canvas
+    let top = if pasting { at.y } else { (at.y - bar_h - 8.0).max(canvas.top() + 8.0) };
+    let mut turn = None;
+    let (mut place, mut cancel) = (false, false);
+    egui::Area::new(egui::Id::unique("turn-bar"))
+      .fixed_pos(Pos2::new(at.x, top))
+      .pivot(egui::Align2::CENTER_TOP)
+      .constrain_to(canvas.shrink(4.0))
+      .show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).inner_margin(Margin::same(4)).show(ui, |ui| {
+          ui.horizontal(|ui| {
+            let w = theme::row_h(ui) + 6.0;
+            for (t, icon, id, key) in [
+              (doc::Turn::Ccw, Icon::RotateCcw, "rotate-ccw-hint", "Shift+Alt+R"),
+              (doc::Turn::Cw, Icon::RotateCw, "rotate-cw-hint", "Shift+R"),
+              (doc::Turn::FlipH, Icon::FlipH, "flip-horizontal-hint", "Shift+F"),
+              (doc::Turn::FlipV, Icon::FlipV, "flip-vertical-hint", "Shift+Alt+F"),
+            ] {
+              if theme::icon_button(ui, icon, &tr(id), w, false, true).on_hover_text(format!("{}  ({key})", tr(id))).clicked() {
+                turn = Some(t);
+              }
+            }
+            if pasting {
+              ui.separator();
+              place = ui.button(tr("turn-bar-place")).on_hover_text(tr("turn-bar-place-hint")).clicked();
+              cancel = ui.button(tr("turn-bar-cancel")).on_hover_text(tr("turn-bar-cancel-hint")).clicked();
+            }
+          });
+        });
+      });
+    if let Some(t) = turn {
+      self.turn_in_hand(t);
+    }
+    if place {
+      self.place_paste_here();
+    }
+    if cancel {
+      self.pasting = false;
+    }
+  }
+
   /// Undo and redo, pinned to the bottom of the side panel.
   fn history_buttons(&mut self, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
@@ -1976,12 +2057,9 @@ impl EditorApp {
       let col_w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
       egui::Grid::new("tools").num_columns(2).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
         for (i, tool) in Tool::ALL.into_iter().enumerate() {
-          let (label, key) = (self.tool_label(tool), tool.key().map(key_name));
-          let r = theme::tool_button(ui, self.tool_icon(tool), &label, &label, key, col_w, self.tool == tool)
-            .on_hover_text(match tool.key_text() {
-              Some(k) => format!("{}  ({k})", tool.help()),
-              None => tool.help(),
-            });
+          let (label, key) = (self.tool_label(tool), key_name(tool.key()));
+          let r = theme::tool_button(ui, self.tool_icon(tool), &label, &label, Some(key), col_w, self.tool == tool)
+            .on_hover_text(format!("{}  ({key})", tool.help()));
           if r.clicked() {
             self.pick_tool(ui, tool);
           }
@@ -2024,8 +2102,6 @@ impl EditorApp {
         });
       } else if self.tool == Tool::Fill {
         self.fill_mode(ui, half, false);
-      } else if self.tool.is_turn() {
-        self.turn_options(ui, half);
       } else if self.tool.has_brush() {
         ui.horizontal(|ui| {
           self.brush_shape_button(ui);
@@ -2185,9 +2261,6 @@ impl EditorApp {
       });
     } else if self.tool == Tool::Fill {
       ui.vertical(|ui| self.fill_mode(ui, w, true));
-    } else if self.tool.is_turn() {
-      let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-      self.turn_options(ui, half);
     }
   }
 
@@ -2228,11 +2301,9 @@ impl EditorApp {
     }
   }
 
-  /// Flip and Rotate: their icon shows which way a click turns
+  /// A tool's icon; Shape's shows the shape it draws
   fn tool_icon(&self, tool: Tool) -> Icon {
     match tool {
-      Tool::Flip => if self.flip_vertical { Icon::FlipV } else { Icon::FlipH },
-      Tool::Rotate => if self.rotate_ccw { Icon::RotateCcw } else { Icon::RotateCw },
       Tool::Shape if self.shape_ellipse => Icon::Circle,
       t => t.icon(),
     }
@@ -2290,53 +2361,13 @@ impl EditorApp {
     }
   }
 
-  /// A click on a tool button. Shift+click on Flip or Rotate switches which
-  /// way it turns, and on Shape, the shape.
+  /// A click on a tool button. Shift+click on Shape switches the shape.
   fn pick_tool(&mut self, ui: &egui::Ui, tool: Tool) {
-    if ui.input(|i| i.modifiers.shift) {
-      match tool {
-        Tool::Flip => self.flip_vertical = !self.flip_vertical,
-        Tool::Rotate => self.rotate_ccw = !self.rotate_ccw,
-        Tool::Shape => self.shape_ellipse = !self.shape_ellipse,
-        _ => {}
-      }
+    if tool == Tool::Shape && ui.input(|i| i.modifiers.shift) {
+      self.shape_ellipse = !self.shape_ellipse;
     }
     self.tool = tool;
     self.pasting = false;
-  }
-
-  /// Which way Flip or Rotate turns: two buttons, with text in the full side panel.
-  fn turn_options(&mut self, ui: &mut egui::Ui, width: f32) {
-    let (value, choices) = match self.tool {
-      Tool::Flip => (&mut self.flip_vertical, [(Icon::FlipH, "flip-horizontal"), (Icon::FlipV, "flip-vertical")]),
-      _ => (&mut self.rotate_ccw, [(Icon::RotateCw, "rotate-cw"), (Icon::RotateCcw, "rotate-ccw")]),
-    };
-    let thin = self.side_collapsed;
-    ui.horizontal(|ui| {
-      for (i, (icon, id)) in choices.into_iter().enumerate() {
-        let on = *value == (i == 1);
-        let text = tr(id);
-        let hint = tr(&format!("{id}-hint"));
-        let r = if thin {
-          theme::icon_button(ui, icon, &text, width, on, true)
-        } else {
-          theme::button_wide(ui, icon, &text, None, width, on, true)
-        };
-        if r.on_hover_text(format!("{hint}\n{}", tr("turn-shift-hint"))).clicked() {
-          *value = i == 1;
-        }
-      }
-    });
-  }
-
-  /// The turn a click with Flip or Rotate makes; Shift turns the other way.
-  fn tool_turn(&self, shift: bool) -> doc::Turn {
-    match self.tool {
-      Tool::Flip if self.flip_vertical != shift => doc::Turn::FlipV,
-      Tool::Flip => doc::Turn::FlipH,
-      _ if self.rotate_ccw != shift => doc::Turn::Ccw,
-      _ => doc::Turn::Cw,
-    }
   }
 
   /// An off-palette primary (e.g. from the eyedropper) becomes "other".
@@ -2919,7 +2950,10 @@ impl EditorApp {
     if self.pasting {
       // (Over the canvas even while a component is dragged here from the panel)
       let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|&p| resp.contains_pointer() && area.contains(p));
-      if let (Some(clip), Some((x, y))) = (&self.paste_img, pointer.map(to_px)) {
+      if let Some(p) = pointer {
+        self.paste_at = Some(to_px(p));
+      }
+      if let (Some(clip), Some((x, y))) = (&self.paste_img, self.paste_at) {
         if self.paste_texture.is_none() {
           self.paste_texture = Some(ui.ctx().load_texture("paste", color_image(clip), TextureOptions::NEAREST));
         }
@@ -3235,12 +3269,6 @@ impl EditorApp {
         }
       }
       Tool::Cursor => self.cursor_input(resp, &pointer, p, q, to_px),
-      Tool::Flip | Tool::Rotate => {
-        if resp.clicked() {
-          let shift = ui.input(|i| i.modifiers.shift);
-          self.turn(self.tool_turn(shift));
-        }
-      }
     }
   }
 
@@ -3502,6 +3530,7 @@ impl EditorApp {
         self.side_collapsed = !self.side_collapsed;
       }
     });
+    self.turn_bar(&ctx, canvas);
     // And one on the right, over the canvas's top right, that shows or hides the components
     let tab_w = theme::edge_tab_size(&ctx).x;
     egui::Area::new(egui::Id::unique("components-tab")).fixed_pos(canvas.right_top() + Vec2::new(-tab_w, 10.0)).show(&ctx, |ui| {
@@ -3593,11 +3622,9 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Plain("R"), "help-shape"),
     (Plain("F"), "help-fill"),
     (Plain("I"), "help-pick"),
-    (Plain("Shift+F"), "help-flip"),
-    (Plain("Shift+R"), "help-rotate"),
+
     (Words("help-key-shift-drag"), "help-shift-drag"),
     (Words("help-key-cmd-drag"), "help-cmd-drag"),
-    (Words("help-key-shift-click"), "help-shift-click"),
     (Words("help-key-shift-click"), "help-shift-click-fill"),
   ]),
   ("heading-colors", &[
@@ -3624,6 +3651,10 @@ const HELP_KEYS: &[(&str, &[(Keys, &str)])] = &[
     (Plain("Esc"), "help-esc"),
     (Plain("Shift+Arrows"), "help-nudge"),
     (Plain("Arrows, Enter"), "help-paste-nudge"),
+    (Plain("Shift+R"), "help-rotate"),
+    (Plain("Shift+Alt+R"), "help-rotate-back"),
+    (Plain("Shift+F"), "help-flip"),
+    (Plain("Shift+Alt+F"), "help-flip-vertical"),
   ]),
   ("menu-file", &[
     (Plain("Cmd+O"), "help-open"),
@@ -3713,6 +3744,17 @@ const MINIMAP_SIZE: f32 = 140.0;
 fn zoom_label(zoom: f32) -> String {
   let s = format!("{zoom:.2}");
   s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Take a key press with exactly these Shift and Alt (and no Cmd or Ctrl)
+/// from the input. Matches the physical key too: with Alt (Option on a Mac),
+/// browsers send the typed symbol (R becomes ®).
+fn take_key(i: &mut egui::InputState, k: Key, shift: bool, alt: bool) -> bool {
+  let at = i.events.iter().position(|e| {
+    matches!(e, egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+      if (*key == k || *physical_key == Some(k)) && modifiers.shift == shift && modifiers.alt == alt && !modifiers.command && !modifiers.ctrl && !modifiers.mac_cmd)
+  });
+  at.map(|at| i.events.remove(at)).is_some()
 }
 
 /// Width of the components panel
@@ -4570,19 +4612,6 @@ mod tests {
   }
 
   #[test]
-  fn shift_f_and_shift_r_pick_flip_and_rotate() {
-    let mut h = Harness::new();
-    h.key(Key::F, Modifiers::SHIFT);
-    assert_eq!(h.app.tool, Tool::Flip);
-    h.key(Key::R, Modifiers::SHIFT);
-    assert_eq!(h.app.tool, Tool::Rotate);
-    h.key(Key::F, Modifiers::NONE);
-    assert_eq!(h.app.tool, Tool::Fill);
-    assert_eq!(Tool::Flip.key_text().as_deref(), Some("Shift+F"));
-    assert_eq!(Tool::Flip.key(), None, "not shown on the button");
-  }
-
-  #[test]
   fn board_menu_swaps_wire_colors() {
     let mut h = Harness::new();
     let (o, s) = (doc::px_of(Resel::WireOrangeOn), doc::px_of(Resel::WireSapphireOff));
@@ -4638,7 +4667,7 @@ mod tests {
   }
 
   #[test]
-  fn flip_and_rotate_tools() {
+  fn keys_flip_and_rotate_what_is_in_hand() {
     let mut h = Harness::new();
     let (inp, out) = (doc::px_of(Resel::Input), doc::px_of(Resel::Output));
     let mut img = doc::blank(6, 4);
@@ -4646,61 +4675,117 @@ mod tests {
     img.put_pixel(1, 0, out);
     h.app.set_image(img);
     h.frame(vec![]);
-    h.frame(vec![]);
-    // No selection: Flip turns the whole board
-    h.app.tool = Tool::Flip;
-    h.frame(vec![]);
-    h.click(3, 3);
+    // Nothing selected: the board. Shift+F flips it, Shift+Alt+F top to bottom
+    h.key(Key::F, Modifiers::SHIFT);
     assert_eq!((h.px(5, 0), h.px(4, 0)), (inp, out));
-    // Shift+click flips the other way (top to bottom)
-    h.hold(Modifiers::SHIFT);
-    h.click(3, 3);
-    h.hold(Modifiers::NONE);
+    h.key(Key::F, Modifiers::SHIFT | Modifiers::ALT);
     assert_eq!((h.px(5, 3), h.px(4, 3)), (inp, out));
-    // Rotate: the board turns clockwise, and gets taller
-    h.app.tool = Tool::Rotate;
-    h.frame(vec![]);
-    h.click(1, 1);
+    assert_eq!(h.app.tool, Tool::Pencil, "no tool picked");
+    // Shift+R turns it clockwise (taller), Shift+Alt+R back
+    h.key(Key::R, Modifiers::SHIFT);
     assert_eq!(h.app.img.dimensions(), (4, 6));
     assert_eq!((h.px(0, 5), h.px(0, 4)), (inp, out));
-    // Shift+click turns it back
-    h.hold(Modifiers::SHIFT);
-    h.click(1, 1);
-    h.hold(Modifiers::NONE);
+    h.key(Key::R, Modifiers::SHIFT | Modifiers::ALT);
     assert_eq!(h.app.img.dimensions(), (6, 4));
-    assert_eq!((h.px(5, 3), h.px(4, 3)), (inp, out));
-    // With a rectangle selected, only it turns, about its center
-    // (wrapping: this one hangs off the bottom, onto the top)
+    // Option on a Mac: browsers send the symbol, so the physical key counts
+    h.frame(vec![Event::Key { key: Key::Quote, physical_key: Some(Key::R), pressed: true, repeat: false, modifiers: Modifiers::SHIFT | Modifiers::ALT }]);
+    assert_eq!(h.app.img.dimensions(), (4, 6));
+    h.key(Key::R, Modifiers::SHIFT);
+    assert_eq!((h.app.img.dimensions(), h.px(5, 3)), ((6, 4), inp));
+    // A rectangle: only it turns, about its center (this one wraps, off the bottom onto the top)
     h.app.sel_rect = Some(((3, 3), (5, 3)));
-    h.click(0, 0);
+    h.key(Key::R, Modifiers::SHIFT);
     assert_eq!(h.app.sel_rect, Some(((4, 2), (4, 4))));
     assert_eq!((h.px(4, 0), h.px(4, 3), h.px(5, 3)), (inp, out, doc::CLEAR));
-    // Board menu, and the undo history
+    // Pixels (Invert selection): they turn about their middle
     h.app.sel_rect = None;
-    h.app.turn(doc::Turn::Ccw);
-    assert_eq!(h.app.img.dimensions(), (4, 6));
+    h.app.sel_mask = Some(vec![(4, 0), (4, 1)]);
+    h.key(Key::R, Modifiers::SHIFT);
+    assert_eq!(h.app.sel_mask.as_ref().map(|m| m.len()), Some(2));
+    assert!(h.app.img.pixels().any(|p| *p == inp));
+    h.app.sel_mask = None;
+    // Undo goes back a turn at a time
+    let before = h.app.img.clone();
+    h.key(Key::R, Modifiers::SHIFT);
     h.app.undo();
-    assert_eq!(h.app.img.dimensions(), (6, 4));
+    assert_eq!(h.app.img, before);
+
+    // A paste: R and F work without Shift, and turn only the paste
+    h.app.set_image(doc::blank(12, 12));
+    h.app.float(RgbaImage::from_fn(3, 1, |x, _| if x == 0 { inp } else { out }));
+    h.frame(vec![]);
+    h.key(Key::R, Modifiers::NONE);
+    assert!(h.app.pasting);
+    assert_eq!(h.app.tool, Tool::Select, "R did not pick the Shape tool");
+    assert_eq!(h.app.paste_img.as_ref().unwrap().dimensions(), (1, 3));
+    assert_eq!(*h.app.paste_img.as_ref().unwrap().get_pixel(0, 0), inp);
+    h.key(Key::F, Modifiers::ALT);
+    assert_eq!(*h.app.paste_img.as_ref().unwrap().get_pixel(0, 2), inp, "flipped top to bottom");
+    assert!(h.app.img.pixels().all(|p| *p == EMPTY), "the board is untouched");
+    h.click(6, 6);
+    assert_eq!((h.px(6, 5), h.px(6, 7)), (out, inp));
+    // Not pasting, bare R and F are tools again
+    h.key(Key::R, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Shape);
   }
 
   #[test]
-  fn shift_click_on_flip_switches_its_direction() {
+  fn placed_components_keep_their_turn() {
+    let mut h = Harness::new();
+    h.frame(vec![]);
+    let not = components::from_ascii(components::BUILTINS[0].rows);
+    h.app.pick_component(0);
+    h.key(Key::R, Modifiers::NONE);
+    assert_eq!(h.app.paste_img.as_ref().unwrap().dimensions(), (5, 7));
+    h.app.pasting = false;
+    // The next one comes turned too
+    h.app.pick_component(0);
+    assert_eq!(h.app.paste_img.as_ref(), Some(&doc::turn_image(&not, doc::Turn::Cw)));
+    // A plain paste turned does not turn components
+    h.app.clipboard = Some(doc::blank(2, 1));
+    h.app.start_paste();
+    h.key(Key::R, Modifiers::NONE);
+    h.app.pick_component(0);
+    assert_eq!(h.app.paste_img.as_ref().unwrap().dimensions(), (5, 7));
+  }
+
+  #[test]
+  fn turn_bar_turns_and_places() {
     use egui_kittest::kittest::Queryable as _;
     let mut h = egui_kittest::Harness::builder()
       .with_size(Vec2::new(1280.0, 800.0))
       .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    let out = doc::px_of(Resel::Output);
+    let mut img = doc::blank(16, 16);
+    img.put_pixel(4, 4, out);
+    h.state_mut().set_image(img);
     h.run_steps(2);
-    h.get_by_label("Flip").click();
+    assert!(h.query_by_label("Rotate clockwise").is_none(), "nothing in hand");
+    // Over a rectangle
+    h.state_mut().tool = Tool::Select;
+    h.state_mut().sel_rect = Some(((4, 4), (6, 4)));
     h.run_steps(2);
-    assert_eq!((h.state().tool, h.state().flip_vertical), (Tool::Flip, false));
-    h.get_by_label("Vertical").click();
+    h.get_by_label("Rotate clockwise").click();
     h.run_steps(2);
-    assert!(h.state().flip_vertical);
-    assert_eq!(h.state().tool_turn(false), doc::Turn::FlipV);
-    assert_eq!(h.state().tool_turn(true), doc::Turn::FlipH);
-    h.get_by_label("Rotate").click_modifiers(Modifiers::SHIFT);
+    assert_eq!(h.state().sel_rect, Some(((5, 3), (5, 5))));
+    assert_eq!(*h.state().img.get_pixel(5, 3), out);
+    // The whole board selected: no bar (the keys still work)
+    h.state_mut().sel_rect = Some(((0, 0), (15, 15)));
     h.run_steps(2);
-    assert_eq!((h.state().tool, h.state().rotate_ccw), (Tool::Rotate, true));
+    assert!(h.query_by_label("Rotate clockwise").is_none());
+    // A paste: turn it, then Place puts it in the middle of the view (never shown: a touch screen)
+    h.state_mut().sel_rect = None;
+    h.state_mut().set_image(doc::blank(16, 16));
+    h.state_mut().float(RgbaImage::from_fn(3, 1, |x, _| if x == 0 { out } else { EMPTY }));
+    h.run_steps(2);
+    h.get_by_label("Flip left to right").click();
+    h.run_steps(2);
+    assert_eq!(*h.state().paste_img.as_ref().unwrap().get_pixel(2, 0), out);
+    h.get_by_label("Place").click();
+    h.run_steps(2);
+    assert!(!h.state().pasting);
+    assert_eq!(h.state().img.pixels().filter(|p| **p == out).count(), 1);
+    assert!(h.query_by_label("Place").is_none());
   }
 
   #[test]

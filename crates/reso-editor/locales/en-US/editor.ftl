@@ -468,6 +468,8 @@ msg-back-to = Back to step { $steps }
 msg-reset = Reset to the start of the run
 msg-copied = Copied { $w }x{ $h }
 msg-paste = Click to place. Esc or right-click to cancel.
+# A paste placed over the board's edge: the board wraps around (a torus).
+msg-paste-wrapped = Placed across the edge: it wraps around to the other side (View > Show wrap-around shows it)
 msg-component-place = Click to place { $name }. Esc or right-click to cancel.
 msg-component-added = Added { $name } to your components
 msg-component-deleted = Deleted { $name }
@@ -507,6 +509,12 @@ err-share-link = bad share link: { $error }
 
 dialog-new = New board
 dialog-create = Create
+# Picking a component bigger than the board (or as big: it would touch
+# itself across the edges, where the board wraps around).
+dialog-expand = Expand the board?
+dialog-expand-note = { $name } is { $cw }×{ $ch }, too big for this { $w }×{ $h } board.
+dialog-expand-ok = Expand to { $w }×{ $h }
+dialog-expand-cancel = Cancel
 # Naming a component in the components panel.
 dialog-component-new = New component
 dialog-component-rename = Rename component

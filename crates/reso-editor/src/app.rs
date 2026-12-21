@@ -292,6 +292,8 @@ pub struct EditorApp {
   url_dialog: Option<String>,
   /// A dropped image waiting for "Open dropped image?": (file name, image)
   drop_dialog: Option<(String, RgbaImage)>,
+  /// A component bigger than the board, waiting for "Expand the board?": (name, pixels)
+  expand_dialog: Option<(String, RgbaImage)>,
   inbox: Inbox,
   /// Files dropped on the window, read but not yet decoded
   drop_inbox: Inbox,
@@ -527,6 +529,7 @@ impl EditorApp {
       gif_dialog: None,
       show_help: false,
       drop_dialog: None,
+      expand_dialog: None,
       inbox: Inbox::default(),
       drop_inbox: Inbox::default(),
       message: String::new(),
@@ -1073,9 +1076,29 @@ impl EditorApp {
     let all: Vec<&Component> = self.builtin_components.iter().chain(&self.custom_components).collect();
     let Some(c) = all.get(i) else { return };
     let (name, img) = (Self::component_name(c), self.component_orient.apply(&self.component_wires.apply(&c.img)));
+    // Too big to place without touching itself across the board's edges: offer a bigger board
+    if self.expand_for(&img).is_some() {
+      self.expand_dialog = Some((name, img));
+      return;
+    }
+    self.float_component(name, img);
+  }
+
+  fn float_component(&mut self, name: String, img: RgbaImage) {
     self.float(img);
     self.paste_from_component = true;
     self.message = tr!("msg-component-place", name = name);
+  }
+
+  /// The board size that fits `img` with a pixel to spare on each side, if
+  /// the board is too small now. (Exactly as wide as the board, a component
+  /// would touch itself across the edge, its left pins on its right ones.)
+  fn expand_for(&self, img: &RgbaImage) -> Option<(u32, u32)> {
+    let (w, h) = self.img.dimensions();
+    let (cw, ch) = img.dimensions();
+    let need = |c: u32, b: u32| if c >= b { (c + 2).min(doc::MAX_SIDE) } else { b };
+    let to = (need(cw, w), need(ch, h));
+    (to != (w, h)).then_some(to)
   }
 
   /// Keep `new` among the custom components, unless storage would be too full.
@@ -1440,10 +1463,19 @@ impl EditorApp {
   /// Place the paste with the pointer over pixel `p`, and select it.
   fn place_paste(&mut self, p: (i64, i64)) {
     if let Some(clip) = self.paste_img.clone() {
+      // The board is a torus: what falls off one edge comes back on the other
+      let (w, h) = (self.img.width() as i64, self.img.height() as i64);
       let o = self.paste_origin(p);
-      let wrap = self.show_wrap;
-      self.edit(|img| if wrap { doc::paste_wrapped(img, &clip, o.0, o.1) } else { doc::paste(img, &clip, o.0, o.1) });
-      self.sel_rect = self.make_sel(o, (o.0 + clip.width() as i64 - 1, o.1 + clip.height() as i64 - 1));
+      let o = if self.show_wrap { o } else { (o.0.rem_euclid(w), o.1.rem_euclid(h)) };
+      let (cw, ch) = (clip.width() as i64, clip.height() as i64);
+      self.edit(|img| doc::paste_wrapped(img, &clip, o.0, o.1));
+      // Selected whole, hanging off the edge where it wraps (as a wrapped selection does)
+      let b = (o.0 + cw.min(w) - 1, o.1 + ch.min(h) - 1);
+      self.sel_rect = Some((o, b));
+      let off = o.0 < 0 || o.1 < 0 || o.0 + cw > w || o.1 + ch > h;
+      if off && !self.show_wrap {
+        self.message = tr("msg-paste-wrapped");
+      }
     }
     self.pasting = false;
   }
@@ -2691,6 +2723,32 @@ impl EditorApp {
         self.open_url(url.trim(), ctx);
       } else if open {
         self.url_dialog = Some(url);
+      }
+    }
+    if let Some((name, img)) = self.expand_dialog.take() {
+      let (w, h) = self.img.dimensions();
+      let to = self.expand_for(&img).unwrap_or((w, h));
+      let mut open = true;
+      let (mut expand, mut cancel) = (false, false);
+      egui::Window::new(tr("dialog-expand"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+          ui.label(tr!("dialog-expand-note", name = name.as_str(), cw = img.width(), ch = img.height(), w = w, h = h));
+          ui.horizontal(|ui| {
+            expand = ui.button(tr!("dialog-expand-ok", w = to.0, h = to.1)).clicked();
+            cancel = ui.button(tr("dialog-expand-cancel")).clicked();
+          });
+        });
+      if expand {
+        // Grows right and down; undo shrinks it back
+        self.transform(|b| doc::resize(b, to.0, to.1));
+        self.fit_pending = true;
+        self.float_component(name, img);
+      } else if open && !cancel {
+        self.expand_dialog = Some((name, img));
       }
     }
     if let Some((name, img)) = self.drop_dialog.take() {
@@ -4747,6 +4805,60 @@ mod tests {
     h.key(Key::R, Modifiers::NONE);
     h.app.pick_component(0);
     assert_eq!(h.app.paste_img.as_ref().unwrap().dimensions(), (5, 7));
+  }
+
+  #[test]
+  fn pastes_wrap_around_the_edges() {
+    let mut h = Harness::new();
+    h.app.set_image(doc::blank(10, 8));
+    h.app.show_wrap = false;
+    h.frame(vec![]);
+    let (inp, out) = (doc::px_of(Resel::Input), doc::px_of(Resel::Output));
+    // 3x3, centered on the corner pixel: it lands on all four corners
+    h.app.float(RgbaImage::from_fn(3, 3, |x, y| if (x, y) == (0, 0) { inp } else if (x, y) == (2, 2) { out } else { EMPTY }));
+    h.app.place_paste((0, 0));
+    assert_eq!((h.px(9, 7), h.px(1, 1)), (inp, out));
+    assert_eq!(h.app.message, "Placed across the edge: it wraps around to the other side (View > Show wrap-around shows it)");
+    // Selected whole, hanging off the right and bottom edges
+    assert_eq!(h.app.sel_rect, Some(((9, 7), (11, 9))));
+    h.key(Key::Delete, Modifiers::NONE);
+    assert_eq!((h.px(9, 7), h.px(1, 1), h.px(0, 0)), (doc::CLEAR, doc::CLEAR, doc::CLEAR));
+  }
+
+  #[test]
+  fn a_component_too_big_offers_a_bigger_board() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = egui_kittest::Harness::builder()
+      .with_size(Vec2::new(1280.0, 800.0))
+      .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::with_storage(None));
+    h.state_mut().set_image(doc::blank(8, 8));
+    h.run_steps(2);
+    // The half adder (7x5) fits an 8x8 board with room to spare: no question
+    h.get_by_label("Half adder").click();
+    h.run_steps(2);
+    assert!(h.state().pasting && h.state().expand_dialog.is_none());
+    h.state_mut().pasting = false;
+    // The full adder (11x7) does not: Cancel keeps the board
+    h.get_by_label("Full adder").click();
+    h.run_steps(2);
+    assert!(!h.state().pasting);
+    assert!(h.query_by_label("Expand to 13x8").is_none(), "the size uses ×");
+    h.get_by_label("Expand to 13×8").click();
+    h.run_steps(2);
+    assert_eq!(h.state().img.dimensions(), (13, 8));
+    assert!(h.state().pasting, "and then it is placed as usual");
+    assert_eq!(h.state().paste_img.as_ref().unwrap().dimensions(), (11, 7));
+    // Undo takes the bigger board back
+    h.state_mut().pasting = false;
+    h.state_mut().undo();
+    assert_eq!(h.state().img.dimensions(), (8, 8));
+    // Cancel: nothing changes
+    h.get_by_label("Full adder").click();
+    h.run_steps(2);
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().expand_dialog.is_none() && !h.state().pasting);
+    assert_eq!(h.state().img.dimensions(), (8, 8));
   }
 
   #[test]

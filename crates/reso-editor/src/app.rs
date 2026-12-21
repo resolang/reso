@@ -153,8 +153,23 @@ struct MoveDrag {
 /// What a move drag carries
 enum Moving {
   Rect((i64, i64), (i64, i64)),
+  /// The placed layer, from where it was
+  Placed((i64, i64)),
   /// A region selection: its pixels, and the clicked pixel
   Pixels(Vec<(usize, usize)>, (usize, usize)),
+}
+
+/// Something just placed, still floating over the board as it was: dragging
+/// it with the Cursor moves it without leaving a hole, and turning it turns
+/// only it. A click off it, or any other edit, sets it down.
+struct Placed {
+  /// The board under it
+  base: RgbaImage,
+  img: RgbaImage,
+  /// Its top left, on the board
+  at: (i64, i64),
+  /// `edit_gen` when last drawn: any other edit sets it down
+  gen: u64,
 }
 
 struct GifDialog {
@@ -230,6 +245,8 @@ pub struct EditorApp {
   // Canvas interaction
   drag: Option<Drag>,
   move_drag: Option<MoveDrag>,
+  /// What was just placed, while it still floats
+  placed: Option<Placed>,
   /// The current Cursor drag pans the view (it didn't start on the selection)
   cursor_pan: bool,
   sel_rect: Option<((i64, i64), (i64, i64))>,
@@ -411,7 +428,57 @@ impl EditorApp {
       }
       return;
     }
+    if self.placed_live().is_some() {
+      // Turn the layer about its center, over the board as it was
+      let p = self.placed.as_mut().unwrap();
+      let (w0, h0) = (p.img.width() as i64, p.img.height() as i64);
+      p.img = doc::turn_image(&p.img, turn);
+      let (w1, h1) = (p.img.width() as i64, p.img.height() as i64);
+      let at = (p.at.0 + (w0 - w1) / 2, p.at.1 + (h0 - h1) / 2);
+      self.redraw_placed(at);
+      self.compile();
+      return;
+    }
     self.turn(turn);
+  }
+
+  /// The placed layer, if it still floats: nothing else edited since, the
+  /// Cursor out, and it still selected
+  fn placed_live(&self) -> Option<&Placed> {
+    self.placed.as_ref().filter(|p| {
+      p.gen == self.edit_gen && self.tool == Tool::Cursor && self.sel_rect == Some(Self::placed_rect(p.at, &p.img))
+    })
+  }
+
+  fn placed_rect(at: (i64, i64), img: &RgbaImage) -> ((i64, i64), (i64, i64)) {
+    (at, (at.0 + img.width() as i64 - 1, at.1 + img.height() as i64 - 1))
+  }
+
+  /// Start floating `img`, just put on `base` at `at` (already drawn)
+  fn float_placed(&mut self, base: RgbaImage, img: RgbaImage, at: (i64, i64)) {
+    let (w, h) = (base.width() as i64, base.height() as i64);
+    let at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
+    self.sel_rect = Some(Self::placed_rect(at, &img));
+    self.region_sel = None;
+    self.region_anchor = None;
+    self.sel_mask = None;
+    self.sel_outline = None;
+    self.tool = Tool::Cursor;
+    self.placed = Some(Placed { base, img, at, gen: self.edit_gen });
+  }
+
+  /// Draw the placed layer again, at `at` (no undo step: undo takes back the placing)
+  fn redraw_placed(&mut self, at: (i64, i64)) {
+    let Some(mut p) = self.placed.take() else { return };
+    let (w, h) = (p.base.width() as i64, p.base.height() as i64);
+    p.at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
+    let mut img = p.base.clone();
+    doc::paste_wrapped(&mut img, &p.img, p.at.0, p.at.1);
+    self.img = img;
+    self.sel_rect = Some(Self::placed_rect(p.at, &p.img));
+    self.after_edit();
+    p.gen = self.edit_gen;
+    self.placed = Some(p);
   }
 
   /// Flip or turn the selection (or the whole board) about its center. Recompiles.
@@ -493,6 +560,7 @@ impl EditorApp {
       show_minimap: true,
       drag: None,
       move_drag: None,
+      placed: None,
       cursor_pan: false,
       sel_rect: None,
       clipboard: None,
@@ -1467,14 +1535,12 @@ impl EditorApp {
       let (w, h) = (self.img.width() as i64, self.img.height() as i64);
       let o = if self.show_wrap { o } else { (o.0.rem_euclid(w), o.1.rem_euclid(h)) };
       let (cw, ch) = (clip.width() as i64, clip.height() as i64);
+      let base = self.img.clone();
       self.edit(|img| doc::paste_wrapped(img, &clip, o.0, o.1));
-      // Selected whole, hanging off the edge where it wraps (as a wrapped selection does)
-      let b = (o.0 + cw.min(w) - 1, o.1 + ch.min(h) - 1);
-      self.sel_rect = Some((o, b));
+      // It floats, selected whole (hanging off the edge where it wraps), for the Cursor to move
       let off = o.0 < 0 || o.1 < 0 || o.0 + cw > w || o.1 + ch > h;
-      if off && !self.show_wrap {
-        self.message = tr("msg-paste-wrapped");
-      }
+      self.message = if off && !self.show_wrap { tr("msg-paste-wrapped") } else { tr("msg-placed") };
+      self.float_placed(base, clip, o);
     }
     self.pasting = false;
   }
@@ -2747,16 +2813,15 @@ impl EditorApp {
         // takes back both
         let fit = |o: i64, c: u32, old: u32, new: u32| if new > old { o.clamp(0, (new - c) as i64) } else { o.rem_euclid(new as i64) };
         let at = (fit(o.0, img.width(), w, to.0), fit(o.1, img.height(), h, to.1));
-        self.transform(|b| {
-          let mut big = doc::resize(b, to.0, to.1);
-          doc::paste_wrapped(&mut big, &img, at.0, at.1);
-          big
-        });
-        self.sel_rect = Some((at, (at.0 + img.width() as i64 - 1, at.1 + img.height() as i64 - 1)));
+        let base = doc::resize(&self.img, to.0, to.1);
+        let mut big = base.clone();
+        doc::paste_wrapped(&mut big, &img, at.0, at.1);
+        self.transform(|_| big);
         self.fit_pending = true;
         self.paste_img = None;
         self.paste_from_component = None;
         self.message = tr!("msg-board-expanded", w = to.0, h = to.1);
+        self.float_placed(base, img, at);
       } else if open && !cancel {
         self.expand_dialog = Some((name, img, o));
       } else {
@@ -3376,6 +3441,14 @@ impl EditorApp {
   /// `p` is the pixel under the pointer, `q` the same moved onto the board (if wrap-around is shown).
   fn cursor_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), q: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
     if resp.clicked() && self.move_drag.is_none() {
+      // A click on the placed layer leaves it floating; off it, sets it down
+      if let Some(p) = self.placed_live() {
+        let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+        if (q.0 - p.at.0).rem_euclid(w) < p.img.width() as i64 && (q.1 - p.at.1).rem_euclid(h) < p.img.height() as i64 {
+          return;
+        }
+      }
+      self.placed = None;
       if self.rc.is_none() || self.stale() {
         self.compile();
       }
@@ -3392,6 +3465,7 @@ impl EditorApp {
     if resp.drag_started_by(egui::PointerButton::Primary) && self.move_drag.is_none() && !self.cursor_pan {
       let start = pointer.press_origin().map(&to_px).unwrap_or(p);
       let what = match (self.sel_rect, &self.region_sel, self.region_anchor) {
+        _ if self.placed_live().is_some() => Some(Moving::Placed(self.placed.as_ref().unwrap().at)),
         (Some((a, b)), _, _) => Some(Moving::Rect(a, b)),
         (None, Some(sel), Some(anchor)) => Some(Moving::Pixels(sel.xys.clone(), anchor)),
         _ => None,
@@ -3400,14 +3474,16 @@ impl EditorApp {
         self.move_drag = Some(MoveDrag { before: self.img.clone(), start, offset: (0, 0), what });
       }
     }
-    if let Some(m) = self.move_drag.as_mut() {
+    if let Some(mut m) = self.move_drag.take() {
       let offset = (p.0 - m.start.0, p.1 - m.start.1);
       if offset != m.offset {
         m.offset = offset;
         match &m.what {
+          &Moving::Placed(at) => self.redraw_placed((at.0 + offset.0, at.1 + offset.1)),
           Moving::Rect(a, b) => {
             self.img = doc::move_area(&m.before, Some((*a, *b)), offset.0, offset.1);
             self.sel_rect = Some(doc::moved_rect(&m.before, *a, *b, offset.0, offset.1));
+            self.after_edit();
           }
           Moving::Pixels(xys, anchor) => {
             self.img = doc::move_pixels(&m.before, xys, offset.0, offset.1);
@@ -3417,19 +3493,26 @@ impl EditorApp {
               sel.xys = self.moved_xys.clone().unwrap();
             }
             self.sel_outline = None;
+            self.after_edit();
           }
         }
-        self.after_edit();
       }
+      self.move_drag = Some(m);
     }
     if resp.drag_stopped() || !pointer.any_down() {
       if let Some(m) = self.move_drag.take() {
         if m.offset != (0, 0) {
-          self.history.push(m.before);
+          // (The placed layer's undo step is its placing)
+          if !matches!(m.what, Moving::Placed(_)) {
+            self.history.push(m.before);
+          }
           let (w, h) = (self.img.width() as i64, self.img.height() as i64);
           self.message = tr!("msg-moved", x = m.offset.0.rem_euclid(w), y = m.offset.1.rem_euclid(h));
           // Moving always recompiles, so the selection follows what moved
           self.compile();
+          if let Some(p) = self.placed.as_mut() {
+            p.gen = self.edit_gen;
+          }
         }
       }
     }
@@ -5032,6 +5115,48 @@ mod tests {
     assert_eq!(h.px(1, 1), doc::CLEAR, "the old spot is cleared to transparent");
     h.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(h.px(1, 1), block);
+  }
+
+  #[test]
+  fn a_placed_paste_floats_until_clicked_off() {
+    let mut h = Harness::new();
+    let (inp, out) = (doc::px_of(Resel::Input), doc::px_of(Resel::Output));
+    let mut board = doc::blank(12, 10);
+    board.put_pixel(6, 6, out);
+    h.app.set_image(board.clone());
+    h.frame(vec![]);
+    let clip = RgbaImage::from_pixel(2, 2, inp);
+    h.app.float(clip.clone());
+    h.click(4, 4); // about the pointer: (4, 4) to (5, 5)
+    assert!(!h.app.pasting);
+    assert_eq!(h.app.tool, Tool::Cursor, "the Cursor, to move it");
+    assert_eq!(h.app.sel_rect, Some(((4, 4), (5, 5))));
+    // Dragged over the output pixel and off again: the output is still there
+    h.drag((4, 4), (6, 6));
+    assert_eq!((h.px(6, 6), h.px(4, 4)), (inp, EMPTY));
+    h.drag((6, 6), (8, 3));
+    assert_eq!(h.app.sel_rect, Some(((8, 3), (9, 4))));
+    assert_eq!((h.px(6, 6), h.px(8, 3), h.px(9, 4)), (out, inp, inp));
+    // A click on it keeps it floating; Shift+R turns just it
+    h.click(8, 3);
+    h.key(Key::R, Modifiers::SHIFT);
+    assert!(h.app.placed_live().is_some());
+    h.drag((8, 3), (5, 6));
+    assert_eq!(h.px(6, 6), inp);
+    // One undo takes back the placing, moves and all
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.img, board);
+    h.key(Key::Z, Modifiers::SHIFT | Modifiers::COMMAND);
+    // A click off it sets it down: dragging it now moves it as any selection, leaving a hole
+    h.app.float(clip);
+    h.click(3, 3);
+    h.click(9, 9);
+    assert!(h.app.placed.is_none() && h.app.sel_rect.is_none());
+    h.app.sel_rect = Some(((3, 3), (4, 4)));
+    h.drag((3, 3), (6, 6));
+    assert_eq!(h.px(6, 6), inp);
+    h.drag((6, 6), (8, 8));
+    assert_eq!(h.px(6, 6), doc::CLEAR, "set down, it covered the output for good");
   }
 
   #[test]

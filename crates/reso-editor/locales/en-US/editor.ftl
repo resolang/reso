@@ -468,6 +468,8 @@ msg-back-to = Back to step { $steps }
 msg-reset = Reset to the start of the run
 msg-copied = Copied { $w }x{ $h }
 msg-paste = Click to place. Esc or right-click to cancel.
+# Status bar, just after a paste or component is placed: it still floats, selected.
+msg-placed = Placed. Drag it to move it; click anywhere else to set it down
 # A paste placed over the board's edge: the board wraps around (a torus).
 msg-paste-wrapped = Placed across the edge: it wraps around to the other side (View > Show wrap-around shows it)
 msg-component-place = Click to place { $name }. Esc or right-click to cancel.

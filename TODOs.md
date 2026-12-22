@@ -104,6 +104,14 @@ A new website for Reso, featuring a logo which can be directly edited, and examp
 - Examples to add: adders, calculators, CPUs. (Done: a hex counter on a seven-segment display, `examples/seven_segment/`; an oscillator, OR/AND/XOR gates, a half adder, a latch and a full adder, `examples/basics/`.) Each is a `<figure>` in `.examples` (a grid) in `website/index.html`, with its circuit and GIF added to `website/build.sh`.
 
 
+## New logo
+
+**Status: proposal** in `logo/`, not used anywhere yet. One closed three-wire track writes "reso" and crosses itself in the e and the o; taps drive the three diamonds through XOR, OR and AND. `logo/gen_logo.py` draws it, simulates it and writes the PNGs and GIFs, with and without "v0.1.1" (`--check` only checks). Remaining: Lynn's go-ahead or changes (weak spots: the r runs into the e; busy below about 200 px wide); then replace `reso_logo.png` and its GIFs, with a layout check of the README and website (about 3:1, the current logo is 2:1), the editor's embedded copy, and an engine test that pins it.
+
+## Toward an 8-bit CPU
+
+The goal: new circuits, with elements, building up to a full 8-bit CPU with RAM. Not planned yet. Existing pieces: `examples/basics/` (gates, half and full adder, latch), `examples/seven_segment/` (a counter and hex decoder), and the editor's components panel.
+
 ## Translations (editor and player)
 
 The editor and player interface in other languages, especially Chinese. Interface text goes in Fluent files (`crates/reso-editor/locales/<lang>/*.ftl`; `en-US` is the source), looked up with `tr`/`tr!` (`src/i18n.rs`). The book is not part of this yet.

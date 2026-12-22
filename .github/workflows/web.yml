@@ -9,7 +9,7 @@ name: Web
 
 on:
   push:
-    branches: [main, editor]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
     inputs:

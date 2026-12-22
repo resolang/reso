@@ -2164,7 +2164,7 @@ impl EditorApp {
         if ui.add(egui::Button::new(tr("view-fit")).shortcut_text(sc("0"))).clicked() {
           self.fit_pending = true;
         }
-        if ui.add_enabled(self.min_zoom() <= 1.0, egui::Button::new(tr("view-actual-pixels"))).clicked() {
+        if ui.button(tr("view-actual-pixels")).clicked() {
           self.zoom_to(1.0, self.last_canvas.center());
         }
         ui.separator();
@@ -3136,16 +3136,12 @@ impl EditorApp {
     let (w, h) = (self.img.width() as f32, self.img.height() as f32);
 
     if self.fit_pending {
-      self.zoom = self.fit_zoom();
+      self.zoom = ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(MIN_ZOOM, 64.0);
       if self.zoom >= 1.0 {
         self.zoom = self.zoom.floor();
       }
       self.pan = Vec2::ZERO;
       self.fit_pending = false;
-    }
-    // The window may have grown, or the board shrunk
-    if self.zoom < self.min_zoom() {
-      self.zoom_to(self.zoom, area.center());
     }
 
     // Zoom (pinch / ctrl+scroll) about the cursor, and scroll to pan
@@ -3173,6 +3169,9 @@ impl EditorApp {
     }
 
     let size = Vec2::new(w, h) * self.zoom;
+    // However it was moved or zoomed, some of the board stays in view
+    let reach = (area.size() + size) / 2.0 - size.min(Vec2::splat(KEEP_IN_VIEW)).min(area.size());
+    self.pan = self.pan.clamp(-reach, reach);
     let img_rect = Rect::from_center_size(area.center() + self.pan, size);
     self.last_img_rect = img_rect;
     let zoom = self.zoom;
@@ -3468,25 +3467,9 @@ impl EditorApp {
     });
   }
 
-  /// The zoom at which the whole board just fits the canvas
-  fn fit_zoom(&self) -> f32 {
-    let (w, h) = (self.img.width() as f32, self.img.height() as f32);
-    let area = self.last_canvas;
-    ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(MIN_ZOOM, 64.0)
-  }
-
-  /// As far out as it zooms: the board at half the size that fits, or with
-  /// wrap-around shown, a third, so the copies around it all fit.
-  fn min_zoom(&self) -> f32 {
-    if !self.last_canvas.is_positive() {
-      return MIN_ZOOM;
-    }
-    (self.fit_zoom() / if self.show_wrap { 3.0 } else { 2.0 }).max(MIN_ZOOM)
-  }
-
   /// Set the zoom, keeping the board point under screen point `about` still.
   fn zoom_to(&mut self, zoom: f32, about: Pos2) {
-    let zoom = zoom.clamp(self.min_zoom(), MAX_ZOOM);
+    let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
     if self.last_canvas.is_positive() {
       let center = self.last_canvas.center() + self.pan;
       self.pan += (about - center) * (1.0 - zoom / self.zoom);
@@ -3505,12 +3488,15 @@ impl EditorApp {
     self.zoom_to(next, self.last_canvas.center());
   }
 
-  /// Fit, then 1×, then 8×, then fit again (skipping what is too far out for the board).
+  /// Fit, then 1×, then 8×, then fit again.
   fn zoom_cycle(&mut self) {
-    let next = if self.zoom == 8.0 { None } else if self.zoom == 1.0 { Some(8.0) } else { Some(1.0) };
-    match next.map(|z| if z < self.min_zoom() { 8.0 } else { z }).filter(|&z| z >= self.min_zoom()) {
-      Some(z) => self.zoom_to(z, self.last_canvas.center()),
-      None => self.fit_pending = true,
+    let center = self.last_canvas.center();
+    if self.zoom == 1.0 {
+      self.zoom_to(8.0, center);
+    } else if self.zoom == 8.0 {
+      self.fit_pending = true;
+    } else {
+      self.zoom_to(1.0, center);
     }
   }
 
@@ -4173,6 +4159,10 @@ fn palette_key(resel: Resel) -> Option<String> {
 const MIN_ZOOM: f32 = 0.25;
 const MAX_ZOOM: f32 = 128.0;
 
+/// How much of the board stays in view when panning, each way, in screen
+/// pixels (all of it, if it is smaller)
+const KEEP_IN_VIEW: f32 = 64.0;
+
 /// Where the zoom buttons and keys stop
 const ZOOM_LEVELS: [f32; 16] = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0];
 
@@ -4582,10 +4572,6 @@ mod tests {
     h.key(Key::Num0, Modifiers::COMMAND);
     assert_eq!(h.app.zoom, fit);
     // The level in the status bar cycles 1x, 8x, fit
-    h.app.set_image(doc::blank(1200, 700));
-    h.frame(vec![]);
-    let fit = h.app.zoom;
-    assert!(fit < 1.0);
     h.app.zoom_cycle();
     assert_eq!(h.app.zoom, 1.0);
     h.app.zoom_cycle();
@@ -6729,21 +6715,39 @@ mod tests {
   }
 
   #[test]
-  fn zoom_stops_near_the_board() {
+  fn some_of_the_board_stays_in_view() {
     let mut h = board(16, 16, &[]);
-    let fit = h.app.fit_zoom();
-    for _ in 0..20 { h.key(Key::Minus, Modifiers::COMMAND); }
-    assert!((h.app.zoom - fit / 2.0).abs() < 0.01, "{} of {fit}", h.app.zoom);
-    // The level in the status bar: 1x is too far out for this board
-    h.app.zoom_cycle();
+    let seen = |h: &Harness| h.app.last_canvas.intersect(h.app.last_img_rect).size();
+    for zoom in [0.25, 1.0, 8.0, 128.0] {
+      h.app.zoom_to(zoom, h.app.last_canvas.center());
+      assert_eq!(h.app.zoom, zoom, "as far out as ever");
+      let keep = (16.0 * zoom).min(KEEP_IN_VIEW);
+      for (x, y) in [(1e6, 1e6), (-1e6, 1e6), (1e6, -1e6), (-1e6, -1e6)] {
+        h.app.pan = Vec2::new(x, y);
+        h.frame(vec![]);
+        let s = seen(&h);
+        assert!((s.x - keep).abs() < 0.1 && (s.y - keep).abs() < 0.1, "{s:?} at {zoom}");
+      }
+    }
+    // Zooming in about a point far from the board can't push it out of view either
+    h.app.fit_pending = true;
     h.frame(vec![]);
-    assert!(h.app.zoom >= fit / 2.0);
-    h.app.show_wrap = true;
-    h.app.zoom_to(0.1, h.app.last_canvas.center());
-    assert!((h.app.zoom - fit / 3.0).abs() < 0.01, "room for the copies around");
-    // A smaller part of a big board is as before
-    let h2 = board(3000, 3000, &[]);
-    assert_eq!(h2.app.min_zoom(), MIN_ZOOM);
+    let corner = h.app.last_canvas.left_top();
+    h.app.zoom_to(128.0, corner);
+    h.frame(vec![]);
+    assert!(seen(&h).min_elem() >= KEEP_IN_VIEW - 0.1);
+    // Dragged past the limit with the Cursor, then back: it follows at once
+    h.app.tool = Tool::Cursor;
+    h.app.zoom_to(8.0, h.app.last_canvas.center());
+    h.app.pan = Vec2::new(1e6, 0.0);
+    h.frame(vec![]);
+    let limit = h.app.pan.x;
+    let (a, b) = (h.app.last_canvas.center(), h.app.last_canvas.center() - Vec2::new(80.0, 0.0));
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for i in 1..=8 { h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]); }
+    h.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert!(h.app.pan.x < limit - 40.0);
   }
 
   #[test]

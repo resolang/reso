@@ -71,6 +71,22 @@ OO+OO    <- all one orange wire!
 
 Use different colors, or a bigger crossing like the `+`-shape at the top of this page.
 
+## Counting wires at an input
+<!-- Claude-written section -->
+
+An input counts each separate piece of wire that touches it, even when a crossing links those pieces. This only matters for XOR:
+
+```
+ OOO        O+O
+ O O        O O
+ O+O        O+O
+  ^          ^
+  =          =
+  s          s
+```
+
+On the left, one wire touches the lower input twice, and counts once: when it is on, the XOR is on. On the right, two linked wires touch it, and count as two. They are always on or off together, so the XOR is always off.
+
 ## See it run
 
 `crates/reso/src/testing/demo_all_features.png`, simulated with `reso --gif`: a 3-phase ring drives a half adder, and the results cross a wide crossing.

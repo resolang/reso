@@ -99,6 +99,8 @@ Rules, as implemented in `wiregroup.rs`:
 
 Wire groups do not change regions: `RegionMap` and `IncidenceMap` are as before, and each region keeps its own color when drawn. Instead, `WireGroups` (`wire_to_group[wi]`, `group_to_wires[gi]`, indexed by dense wire index) is applied in `ResoCircuit` at two points: when reading initial wire states, and at the end of each `iterate()`. Each time, every wire in a group is set to the OR over the group. So a group with mixed on/off wires starts on.
 
+Since `IncidenceMap` is per region, an input counts linked wires separately: if two regions of one group touch the same input, it collects the shared state twice, so an XOR of just those two is always off. (One region touching an input in two places counts once.) AND and OR come out the same either way. `test_xor_counts_linked_wires_separately` pins this.
+
 One gotcha: wires are 8-connected, so same-color wires that touch diagonally around a single `+` are already one region:
 
 ```
@@ -182,7 +184,7 @@ for (x,y) in (width, height):
 | `doc.rs` | Pure pixel operations on the document (`RgbaImage`): pencil/line/rect/fill, torus shift, resize, copy/paste, wire recolor, PNG encode/decode. |
 | `history.rs` | Undo/redo as whole-image snapshots, capped by count and bytes. |
 | `gesture.rs` | Multi-finger taps on touch screens (two: undo, three: redo; optional). While a touch has two or more fingers, the canvas ignores the pointer, since browsers make the first finger a mouse. |
-| `sim.rs` | Compile the image with the engine, write wire state back into pixels, region/wire-group selection, stats. |
+| `sim.rs` | Compile the image with the engine, step it (within a time limit per frame, `FRAME_BUDGET`, while running), write wire state back into pixels, region/wire-group selection, stats. |
 | `io.rs` | Open/save: `rfd` dialogs natively, file picker + download on the web; `fetch_url` (ehttp; local paths too, natively) and `query_param`. |
 | `theme.rs` | The look: bundled Nunito (SIL OFL, `assets/fonts/`; no system or web fonts), "web 2.0" visuals in a light and a dark `Palette` (`c()` is the current one; `sync` follows the context's theme each frame, which follows the OS unless overridden), top-down gradient panels and glossy buttons (`vgradient`), engraved text (1px shadow), vector icons (run controls, tools, undo/redo), and touch sizing (`touch`: a coarse pointer or a touch seen; taller side-panel buttons). |
 | `i18n.rs` | Interface text in Fluent (`fluent-templates`): `locales/<lang>/*.ftl` are compiled in (works the same on `file://`), `en-US` is the source and the fallback for missing messages. `tr("id")` and `tr!("id", name = value)` look up in the current language (`set_language`). Bidi-isolation marks are off (no glyphs for them). Tests check that every id used in code is in `en-US` and that translations add no ids of their own. |

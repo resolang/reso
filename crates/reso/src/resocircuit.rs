@@ -225,6 +225,33 @@ impl ResoCircuit{
 }
 
 #[cfg(test)]
+mod crossing_count_tests {
+  use super::*;
+  use crate::reselboard::ascii_to_reselboard;
+
+  /// An input counts each wire region touching it, even if a crossing links
+  /// them. One region touching it twice counts once.
+  #[test]
+  fn test_xor_counts_linked_wires_separately() {
+    for (top, expected) in [(".OOO.", true), (".O+O.", false)] {
+      let mut rc = ResoCircuit::from(ascii_to_reselboard(&[
+        ".....",
+        top,
+        ".O.O.",
+        ".O+O.",
+        "..^..",
+        "..=..",
+        "..s..",
+        ".....",
+      ]));
+      let wi = rc.rm.reverse_dense[rc.rm.xy_to_region[2][6]];
+      rc.iterate();
+      assert_eq!(rc.wire_state[wi], expected, "{top}");
+    }
+  }
+}
+
+#[cfg(test)]
 mod resocircuit_tests {
   use crate::reselboard::{load_image_from_filename, load_image_from_filename_string};
 

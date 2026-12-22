@@ -3,6 +3,7 @@
 use clap::{Parser};
 
 
+use std::io::{BufWriter, Write};
 use std::process::ExitCode;
 use std::time::{SystemTime, SystemTimeError, Duration};
 
@@ -68,12 +69,15 @@ fn run(args: Args) -> Result<(), String> {
 
   // Optional GIF recorder; frame 0 is the input image
   let gif_error = |e: &dyn std::fmt::Display| format!("could not write {}: {e}", args.gif.as_deref().unwrap_or_default());
-  let mut gif_recorder = match &args.gif {
+  let mut gif_file = match &args.gif {
     None => None,
-    Some(path) => {
-      let file = std::fs::File::create(path).map_err(|e| gif_error(&e))?;
+    Some(path) => Some(BufWriter::new(std::fs::File::create(path).map_err(|e| gif_error(&e))?)),
+  };
+  let mut gif_recorder = match gif_file.as_mut() {
+    None => None,
+    Some(file) => {
       let options = GifOptions { delay_ms: args.gif_delay, scale: args.gif_scale };
-      let mut recorder = GifRecorder::new(std::io::BufWriter::new(file), options)
+      let mut recorder = GifRecorder::new(file, options)
         .map_err(|e| gif_error(&e))?;
       recorder.push(&rc).map_err(|e| gif_error(&e))?;
       Some(recorder)
@@ -113,8 +117,12 @@ fn run(args: Args) -> Result<(), String> {
     }
   }
 
-  // Finish the GIF (flushes and closes the file)
+  // Finish the GIF: dropping the recorder writes the end of it, then flush
+  // here, since dropping the file would hide a failed write
   drop(gif_recorder);
+  if let Some(mut file) = gif_file {
+    file.flush().map_err(|e| gif_error(&e))?;
+  }
   if args.verbose {
     if let Some(path) = &args.gif {
       println!("Saved {} frames to {}", args.numiter + 1, path);

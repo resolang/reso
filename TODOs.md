@@ -110,7 +110,7 @@ A new website for Reso, featuring a logo which can be directly edited, and examp
 
 ## Toward an 8-bit CPU
 
-The goal: new circuits, with elements, building up to a full 8-bit CPU with RAM. Not planned yet. Existing pieces: `examples/basics/` (gates, half and full adder, latch), `examples/seven_segment/` (a counter and hex decoder), and the editor's components panel.
+The goal: new circuits, with elements, building up to a full 8-bit CPU with RAM. "Elements" are reusable components in the editor's panel. Done (`datapath.rs`): register (1 and 8 bits), bus gate, adder/subtractor, 16-byte RAM; a test joins two registers and the adder into an accumulator. Next: program counter (with jump), instruction decoder and control, then the whole CPU; and a way for the user to give input to a running circuit (to be brainstormed). Existing pieces: `examples/basics/` (gates, half and full adder, latch), `examples/seven_segment/` (a counter and hex decoder), and the editor's components panel.
 
 ## Translations (editor and player)
 

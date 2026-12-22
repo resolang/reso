@@ -323,6 +323,18 @@ comp-seven-segment = Seven-segment display
 comp-seven-segment-hint = Each pin lights one segment. Pins top to bottom: b a f g e d c (a is the top segment, then clockwise; g is the middle).
 comp-hex-decoder = Hex decoder
 comp-hex-decoder-hint = Four bits in (pins on top, the lowest bit on the left) light the segments of their hex digit, 0-9 and A b C d E F. Its pins on the right meet the display's: place it touching the display's left side, tops level. Three steps.
+# Parts for a CPU. "Pulse" is a signal that is on for one step. Bits are counted
+# from 0, the lowest.
+comp-register-1 = Register, 1 bit
+comp-register-1-hint = Remembers a bit: a one-step pulse on write (top) stores the input (left), and the output (right) shows it. Keep the input steady for a step after the pulse. Two steps.
+comp-register-8 = Register, 8 bits
+comp-register-8-hint = Remembers a byte: a one-step pulse on write (top) stores the inputs (left), and the outputs (right) show it. Bit 0 at the top. Keep the inputs steady for a step after the pulse. Two steps.
+comp-gate-8 = Bus gate, 8 bits
+comp-gate-8-hint = Lets a byte through (left to right) while enable (top) is on; all off otherwise. Several can share one set of wires, one enabled at a time. One step.
+comp-add-sub-8 = Add / subtract, 8 bits
+comp-add-sub-8-hint = a (left, bit 0 at the top) plus b (top, bit 0 at the right), or minus b while subtract (left, above a) is on. Result on the right, carry out below it (when subtracting, on if there was no borrow). A register turned clockwise fits on top for b. Up to 11 steps.
+comp-ram-16 = RAM, 16 bytes
+comp-ram-16-hint = Left, top to bottom: 4 address bits (bit 0 first), write, 8 data bits. Right: the byte at the address, always. Set the address, wait 3 steps, then pulse write for one step to store the data. Keep address and data steady for 3 steps after.
 
 # Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)

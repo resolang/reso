@@ -1,0 +1,450 @@
+//! datapath.rs: Built-in components toward an 8-bit CPU: registers, a bus
+//! gate, an adder/subtractor and RAM, drawn by code.
+//!
+//! They share one plan, so that they connect when placed edge to edge:
+//!
+//! - Data runs left to right, one bit every `PITCH` rows, bit 0 at the top.
+//! - Control lines come in at the top (the RAM's at the left, above its data).
+//! - A part with two operands takes the second at the top, bit 0 at the
+//!   right: where a register turned clockwise has its outputs.
+//! - Outputs that share a wire are ORed, so a bus is just a wire: each part
+//!   that may write to it goes through a gate that is off when it is not its turn.
+//!
+//! Time: a write is a pulse of one step. A register reads its data one step
+//! after the pulse and shows it on the next, so registers written by the same
+//! pulse can feed each other, as with a clock edge.
+
+use image::RgbaImage;
+use std::collections::HashMap;
+
+use crate::components::{from_ascii, settle};
+
+/// Rows from one bit's pin to the next bit's.
+pub const PITCH: usize = 4;
+
+/// A drawing in progress. `put` refuses to draw one thing over another, so a
+/// layout can't silently collide.
+#[derive(Default)]
+struct Grid(HashMap<(usize, usize), char>);
+
+impl Grid {
+  fn put(&mut self, x: usize, y: usize, c: char) {
+    let old = self.0.insert((x, y), c);
+    assert!(old.is_none() || old == Some(c), "({x}, {y}) is {old:?}, not {c}");
+  }
+
+  /// Rows of ASCII with their top left corner at (x, y); `.` leaves a pixel alone.
+  fn art(&mut self, x: usize, y: usize, rows: &[&str]) {
+    for (j, row) in rows.iter().enumerate() {
+      for (i, c) in row.chars().enumerate().filter(|(_, c)| *c != '.') {
+        self.put(x + i, y + j, c);
+      }
+    }
+  }
+
+  fn down(&mut self, x: usize, ys: std::ops::RangeInclusive<usize>, c: char) {
+    for y in ys {
+      self.put(x, y, c);
+    }
+  }
+
+  /// A wire to the right. Where it meets a wire of another color, the two cross.
+  fn across(&mut self, xs: std::ops::RangeInclusive<usize>, y: usize, c: char) {
+    for x in xs {
+      match self.0.get(&(x, y)) {
+        Some(&o) if "oOsSlL".contains(o) && !o.eq_ignore_ascii_case(&c) => {
+          self.0.insert((x, y), '+');
+        }
+        _ => self.put(x, y, c),
+      }
+    }
+  }
+
+  /// The component: boxed in white, but for the pins, and settled for `steps` steps.
+  fn finish(self, w: usize, h: usize, steps: usize) -> RgbaImage {
+    assert!(self.0.keys().all(|&(x, y)| x < w && y < h), "drawn outside the box");
+    let edge = |x, y| x == 0 || y == 0 || x == w - 1 || y == h - 1;
+    let rows: Vec<String> = (0..h).map(|y| (0..w).map(|x| *self.0.get(&(x, y)).unwrap_or(if edge(x, y) { &'#' } else { &'.' })).collect()).collect();
+    let rows: Vec<&str> = rows.iter().map(|r| r.as_str()).collect();
+    settle(&from_ascii(&rows), steps)
+  }
+}
+
+/// From a write wire (its row is the first), the two lines that run down a
+/// column of memory bits: "load" (lime, a copy) and "keep" (sapphire, its
+/// complement, by XOR with a constant 1). One step.
+const LOAD_KEEP: &[&str] = &[
+  "oooo...",
+  "+.L+^=S",
+  "=.LLL.S",
+  "l..+=.S",
+];
+
+/// The rows of a register's first bit pin.
+pub const REGISTER_PIN: usize = 7;
+
+/// A register of `bits` bits: data on the left, outputs on the right, write on
+/// top. Each bit is a wire that feeds itself: Q' = (D and load) or (Q and keep).
+/// Two steps from the write pulse to the outputs.
+pub fn register(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  g.put(1, 0, 'o');
+  g.art(1, 1, LOAD_KEEP);
+  for k in 0..bits {
+    g.art(0, 5 + PITCH * k, &[
+      ".l.....S.",
+      ".l+&=..S.",
+      "o+o.=oo+o",
+      ".l..=&+S.",
+    ]);
+  }
+  g.finish(9, 5 + PITCH * bits + 1, 4)
+}
+
+/// The row of a gate's first bit pin.
+pub const GATE_PIN: usize = 4;
+
+/// A gate for `bits` bits: the outputs (right) are the inputs (left) while
+/// enable (top) is on, else off. One step.
+pub fn gate(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  g.art(1, 0, &["o", "+"]);
+  for k in 0..bits {
+    g.art(0, 2 + PITCH * k, &[
+      ".l....",
+      ".l+&=.",
+      "o+o.=o",
+      ".l....",
+    ]);
+  }
+  g.finish(6, 2 + PITCH * bits + 1, 2)
+}
+
+/// The row of the adder's first bit pin, and the column of its top pin for bit 0.
+pub const ADD_SUB_PIN: usize = 10;
+pub const fn add_sub_top_pin(bits: usize, k: usize) -> usize {
+  2 + PITCH * (bits - 1 - k)
+}
+
+/// The most steps the adder takes: one for b, one for the first half adders,
+/// one per bit for the carry, and one for the last sum.
+#[cfg(test)]
+pub const fn add_sub_delay(bits: usize) -> usize {
+  bits + 3
+}
+
+/// Adder and subtractor: a (left) plus b (top), or minus b while subtract
+/// (left, above a) is on. Sum on the right, and under it the carry out (in a
+/// subtraction, on when there was no borrow).
+///
+/// Subtracting adds b's complement (b XOR subtract) and 1 (subtract is also
+/// the carry in). Each bit is two half adders; the carry runs down.
+pub fn add_sub(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  let top = ADD_SUB_PIN - 2; // row 0 of bit 0
+  let fa = add_sub_top_pin(bits, 0) + 3; // the adders' first column
+  let carry = fa + 5;
+  // Subtract comes in, orange as every pin, and turns lime (a crossing may)
+  // b, and b XOR subtract under the subtract line; then down to its bit
+  for k in 0..bits {
+    let x = add_sub_top_pin(bits, k);
+    g.art(x, 0, &["o.", "o.", "o.", "o+", ".^", ".="]);
+    g.down(x + 1, 6..=top + PITCH * k + 4, 's');
+  }
+  g.art(0, 2, &["o+"]);
+  g.across(add_sub_top_pin(bits, bits - 1)..=carry, 2, 'l');
+  g.down(carry, 3..=top + 1, 'l');
+  for k in 0..bits {
+    let y = top + PITCH * k;
+    g.across(add_sub_top_pin(bits, k) + 1..=fa - 1, y + 4, 's');
+    g.across(0..=fa - 1, y + 2, 'o');
+    g.art(fa, y + 2, &[
+      "+^=oo+^=o",
+      "+....&...",
+      "+&====...",
+      ".....s...",
+    ]);
+  }
+  // The last carry goes out
+  let y = top + PITCH * bits + 1;
+  g.art(carry + 1, y, &["s+o"]);
+  g.finish(fa + 9, y + 2, 3 * bits)
+}
+
+/// The RAM: words, and bits in a word.
+pub const RAM_WORDS: usize = 16;
+pub const RAM_BITS: usize = 8;
+const RAM_ADDR: usize = 4;
+/// The rows of its pins: address bit 0, write, and data bit 0.
+pub const RAM_ADDR_PIN: usize = 3;
+pub const RAM_WRITE_PIN: usize = RAM_ADDR_PIN + 4 * RAM_ADDR + 6;
+pub const RAM_DATA_PIN: usize = RAM_WRITE_PIN + 9;
+
+/// RAM, 16 bytes: address, write and data in on the left, data out on the
+/// right. The outputs always show the byte at the address.
+///
+/// Each word is a block of columns. At the top, the address bits and their
+/// complements run across, and each word taps its own four into an AND, its
+/// select line. Select AND write gives the word's load and keep lines, as in
+/// `register`. Under them each bit has a data line in, its cell, and a line
+/// out, which every word's bit joins through an AND with its select line.
+pub fn ram() -> RgbaImage {
+  const WORD: usize = 12; // columns per word
+  const ROW: usize = 2 * PITCH; // rows per bit
+  let fan = 2 * RAM_BITS + 1; // columns for the data wires to spread out
+  let word_x = |w: usize| fan + WORD * w;
+  let end = word_x(RAM_WORDS);
+  let width = end + fan;
+  let mut g = Grid::default();
+
+  // Address: a constant 1 down the left, and each bit's two lines
+  g.art(2, 1, &["+=", "LL"]);
+  let lines_end = word_x(RAM_WORDS - 1) + 8;
+  for j in 0..RAM_ADDR {
+    let y = RAM_ADDR_PIN + 4 * j;
+    g.down(2, y..=y + if j + 1 < RAM_ADDR { 3 } else { 1 }, 'L');
+    g.across(0..=4, y, 'o');
+    g.art(3, y, &["..+=", "+^..", ".^=."]);
+  }
+  let bar = RAM_ADDR_PIN + 4 * RAM_ADDR;
+  let (select, write, load) = (bar + 3, RAM_WRITE_PIN, RAM_WRITE_PIN + 4);
+  let cells = load + 5; // a row apart, or the constant 1 would drive data line 0
+  for w in 0..RAM_WORDS {
+    let x = word_x(w);
+    // A tap per address bit: its line's color at first, then lime
+    for j in 0..RAM_ADDR {
+      let from = RAM_ADDR_PIN + 4 * j + if w >> j & 1 == 1 { 0 } else { 2 };
+      for y in from + 1..bar {
+        let first = if w >> j & 1 == 1 { 'o' } else { 's' };
+        g.put(x + 2 + 2 * j, y, if y == from + 1 { first } else { 'l' });
+      }
+    }
+    g.art(x + 2, bar, &["+++++++", "&&&&&&&", "...=..."]);
+    g.across(x + 3..=x + 11, select, 'l');
+    g.down(x + 3, select..=write + 1, 'l');
+    g.down(x + 11, select..=cells + ROW * RAM_BITS - 2, 'l');
+    g.art(x + 2, write + 1, &["+", "&", "="]);
+    g.art(x + 1, load, LOAD_KEEP);
+    g.down(x + 1, cells - 1..=cells + ROW * RAM_BITS - 2, 'l');
+    g.down(x + 7, cells - 1..=cells + ROW * RAM_BITS - 2, 'S');
+    for k in 0..RAM_BITS {
+      let y = cells + ROW * k;
+      g.0.insert((x + 7, y + 2), '+'); // the bit crosses its keep line
+      g.art(x + 2, y + 1, &[
+        "+&.......",
+        ".&=oo.oo+",
+        "..=&+..&&",
+        ".......=.",
+      ]);
+    }
+  }
+  for j in 0..RAM_ADDR {
+    let y = RAM_ADDR_PIN + 4 * j;
+    g.across(7..=lines_end, y, 'o');
+    g.across(6..=lines_end, y + 2, 's');
+  }
+  g.across(0..=word_x(RAM_WORDS - 1) + 3, write, 'o');
+  // Data: pins every PITCH rows, spread out to the cells and back
+  assert_eq!(cells, RAM_DATA_PIN);
+  for k in 0..RAM_BITS {
+    let (pin, y) = (cells + PITCH * k, cells + ROW * k);
+    let lane = 1 + 2 * (RAM_BITS - 1 - k);
+    g.across(0..=lane, pin, 'o');
+    g.down(lane, pin..=y, 'o');
+    g.across(lane..=word_x(RAM_WORDS - 1) + 2, y, 'o');
+    let (out, lane) = (y + 5, width - 1 - lane);
+    g.across(word_x(0) + 9..=lane, out, 'o');
+    g.down(lane, pin..=out, 'o');
+    g.across(lane..=width - 1, pin, 'o');
+  }
+  g.finish(width, cells + ROW * RAM_BITS, 12)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::components::Bench;
+
+  /// The pins of a number, bit 0 first: at column x, from row y.
+  fn port(x: usize, y: usize, bits: usize) -> Vec<(usize, usize)> {
+    (0..bits).map(|k| (x, y + PITCH * k)).collect()
+  }
+
+  fn hold(pins: &[(usize, usize)], v: usize) -> Vec<((usize, usize), bool)> {
+    pins.iter().enumerate().map(|(k, &p)| (p, v >> k & 1 == 1)).collect()
+  }
+
+  fn read(b: &Bench, pins: &[(usize, usize)]) -> usize {
+    pins.iter().enumerate().map(|(k, &p)| usize::from(b.get(p)) << k).sum()
+  }
+
+  #[test]
+  fn everything_starts_settled() {
+    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram())] {
+      let mut b = Bench::of(&img);
+      let before = b.rc.wire_state.clone();
+      b.run(&[], 3);
+      assert_eq!(b.rc.wire_state, before, "{name}");
+    }
+  }
+
+  /// A part must leave its inputs to whoever drives them.
+  #[test]
+  fn nothing_drives_its_own_inputs() {
+    let top: Vec<_> = (0..8).map(|k| (add_sub_top_pin(8, k), 0)).collect();
+    for (name, img, ins) in [
+      ("register", register(8), [port(0, REGISTER_PIN, 8), vec![(1, 0)]].concat()),
+      ("gate", gate(8), [port(0, GATE_PIN, 8), vec![(1, 0)]].concat()),
+      ("add_sub", add_sub(8), [port(0, ADD_SUB_PIN, 8), top, vec![(0, 2)]].concat()),
+      ("ram", ram(), [port(0, RAM_ADDR_PIN, RAM_ADDR), port(0, RAM_DATA_PIN, 8), vec![(0, RAM_WRITE_PIN)]].concat()),
+    ] {
+      let b = Bench::of(&img);
+      for pin in ins {
+        let group = b.rc.wg.wire_to_group[b.wire(pin)];
+        for &w in &b.rc.wg.group_to_wires[group] {
+          assert!(b.rc.im.wire_inc_outputs[w].is_empty(), "{name}: the input at {pin:?} is driven from inside");
+        }
+      }
+      // And every pin is orange, so that parts connect
+      let (w, h) = img.dimensions();
+      for (x, y, px) in img.enumerate_pixels().filter(|(x, y, _)| *x == 0 || *y == 0 || *x == w - 1 || *y == h - 1) {
+        let c = crate::doc::WireColor::of(crate::doc::resel_of(*px));
+        assert!(matches!(c, None | Some(crate::doc::WireColor::Orange)), "{name}: pin at ({x}, {y})");
+      }
+    }
+  }
+
+  #[test]
+  fn register_loads_on_a_pulse_and_holds() {
+    for bits in [1, 8] {
+      let (d, q, w) = (port(0, REGISTER_PIN, bits), port(8, REGISTER_PIN, bits), (1, 0));
+      let mut b = Bench::of(&register(bits));
+      let all = (1 << bits) - 1;
+      let mut last = 0;
+      for v in [0xa5 & all, 0x5a & all, all, 0, 1] {
+        // Data alone changes nothing
+        let data = hold(&d, v);
+        b.run(&[data.clone(), vec![(w, false)]].concat(), 5);
+        assert_eq!(read(&b, &q), last);
+        // A pulse of one step, and the data one step longer
+        b.run(&[data.clone(), vec![(w, true)]].concat(), 1);
+        b.run(&[data, vec![(w, false)]].concat(), 1);
+        assert_eq!(read(&b, &q), v);
+        b.run(&[hold(&d, !v & all), vec![(w, false)]].concat(), 9);
+        assert_eq!(read(&b, &q), v, "holds");
+        last = v;
+      }
+    }
+  }
+
+  #[test]
+  fn gate_passes_only_while_enabled() {
+    let (d, q) = (port(0, GATE_PIN, 8), port(5, GATE_PIN, 8));
+    let mut b = Bench::of(&gate(8));
+    for v in 0..256 {
+      for on in [false, true] {
+        b.run(&[hold(&d, v), vec![((1, 0), on)]].concat(), 1);
+        assert_eq!(read(&b, &q), if on { v } else { 0 });
+      }
+    }
+  }
+
+  #[test]
+  fn add_sub_adds_and_subtracts() {
+    let img = add_sub(8);
+    let right = img.width() as usize - 1;
+    let (a, s) = (port(0, ADD_SUB_PIN, 8), port(right, ADD_SUB_PIN, 9));
+    // (The carry out is one row up from where a ninth bit would be)
+    let carry = (right, s[8].1 - 1);
+    let top: Vec<_> = (0..8).map(|k| (add_sub_top_pin(8, k), 0)).collect();
+    let mut b = Bench::of(&img);
+    let interesting = [0, 1, 2, 3, 0x0f, 0x10, 0x55, 0x7f, 0x80, 0xaa, 0xc3, 0xfe, 0xff];
+    for x in interesting {
+      for y in interesting {
+        for sub in [false, true] {
+          let held = [hold(&a, x), hold(&top, y), vec![((0, 2), sub)]].concat();
+          b.run(&held, add_sub_delay(8));
+          let want = if sub { x + (!y & 0xff) + 1 } else { x + y };
+          let got = read(&b, &s[..8]) | usize::from(b.get(carry)) << 8;
+          assert_eq!(got, want, "{x:#x} {} {y:#x}", if sub { '-' } else { '+' });
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn ram_keeps_every_byte_apart() {
+    let img = ram();
+    let right = img.width() as usize - 1;
+    let (addr, write) = (port(0, RAM_ADDR_PIN, RAM_ADDR), (0, RAM_WRITE_PIN));
+    let (d, q) = (port(0, RAM_DATA_PIN, 8), port(right, RAM_DATA_PIN, 8));
+    let mut b = Bench::of(&img);
+    let mut go = |a: usize, v: usize, w: bool| {
+      let held = [hold(&addr, a), hold(&d, v)].concat();
+      b.run(&[held.clone(), vec![(write, false)]].concat(), 3); // the address settles
+      if w {
+        b.run(&[held.clone(), vec![(write, true)]].concat(), 1);
+      }
+      b.run(&[held, vec![(write, false)]].concat(), 4);
+      read(&b, &q)
+    };
+    let byte = |a: usize| (a * 37 + 0x5b) & 0xff;
+    for a in 0..RAM_WORDS {
+      assert_eq!(go(a, 0xff, false), 0, "empty at first");
+    }
+    for a in 0..RAM_WORDS {
+      assert_eq!(go(a, byte(a), true), byte(a), "written");
+    }
+    for a in (0..RAM_WORDS).rev() {
+      assert_eq!(go(a, !byte(a) & 0xff, false), byte(a), "kept at {a}");
+    }
+    assert_eq!(go(5, 0, true), 0, "overwritten");
+    assert_eq!(go(4, 0, false), byte(4));
+  }
+
+  /// Placed edge to edge they connect: b's register turned clockwise on top of
+  /// the adder, a's at its left, and the sum wired back to a. Each pulse adds b.
+  #[test]
+  fn an_accumulator_from_parts() {
+    use crate::doc;
+    let (reg, add) = (register(8), add_sub(8));
+    let top_reg = doc::turn_image(&reg, doc::Turn::Cw);
+    let (x, y) = (40i64, 24i64); // the adder's corner
+    let mut board = doc::blank(130, 100);
+    doc::paste(&mut board, &add, x, y);
+    let ax = x - reg.width() as i64;
+    let ay = y + ADD_SUB_PIN as i64 - REGISTER_PIN as i64;
+    doc::paste(&mut board, &reg, ax, ay);
+    // Turned clockwise, row r of the register is column (height - 1 - r)
+    let bx = x + add_sub_top_pin(8, 0) as i64 - (reg.height() as i64 - 1 - REGISTER_PIN as i64);
+    let by = y - reg.height().min(reg.width()) as i64;
+    doc::paste(&mut board, &top_reg, bx, by);
+    // The feedback: right, down, left under everything, and up to a's data
+    let orange = doc::px_of(reso::Resel::from("o"));
+    let (sx, bottom) = (x + add.width() as i64, y + add.height() as i64);
+    for k in 0..8i64 {
+      let row = y + ADD_SUB_PIN as i64 + 4 * k;
+      let (r, l, under) = (sx + 2 + 2 * (7 - k), ax - 2 - 2 * (7 - k), bottom + 2 + 2 * (7 - k));
+      let mut dot = |x: i64, y: i64| board.put_pixel(x as u32, y as u32, orange);
+      (sx..=r).for_each(|x| dot(x, row));
+      (row..=under).for_each(|y| dot(r, y));
+      (l..=r).for_each(|x| dot(x, under));
+      (row..=under).for_each(|y| dot(l, y));
+      (l..ax).for_each(|x| dot(x, row));
+    }
+    let mut b = Bench::of(&board);
+    let at = |x: i64, y: i64| (x as usize, y as usize);
+    let sum: Vec<_> = (0..8).map(|k| at(sx, y + ADD_SUB_PIN as i64 + 4 * k)).collect();
+    let b_in: Vec<_> = (0..8).map(|k| at(x + add_sub_top_pin(8, k as usize) as i64, by)).collect();
+    let write_a = at(ax + 1, ay);
+    let write_b = at(bx + reg.height() as i64 - 1, by + 1);
+    b.run(&[hold(&b_in, 7), vec![(write_b, true)]].concat(), 1);
+    b.run(&hold(&b_in, 7), 1);
+    for n in 1..=40usize {
+      b.run(&[], add_sub_delay(8));
+      assert_eq!(read(&b, &sum), n * 7 & 0xff, "after {n} additions");
+      b.run(&[(write_a, true)], 1);
+      b.run(&[(write_a, false)], 2);
+    }
+  }
+}

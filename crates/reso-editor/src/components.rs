@@ -15,6 +15,7 @@
 use image::{Rgba, RgbaImage};
 use reso::Resel;
 
+use crate::datapath;
 use crate::doc::{self, Px, WireColor};
 
 /// The box around a built-in component (white: decoration, never a circuit).
@@ -215,10 +216,20 @@ pub fn from_ascii(rows: &[&str]) -> RgbaImage {
   })
 }
 
-/// All built-in components: those drawn as ASCII, then the hex decoder (made by `hex_decoder`).
+/// All built-in components: those drawn as ASCII, then those drawn by code
+/// (`hex_decoder` and `datapath`).
 pub fn builtins() -> Vec<Component> {
   let mut all: Vec<Component> = BUILTINS.iter().map(|b| Component { name: b.id.to_string(), img: from_ascii(b.rows), builtin: true }).collect();
   all.push(Component { name: "comp-hex-decoder".into(), img: hex_decoder(), builtin: true });
+  for (id, img) in [
+    ("comp-register-1", datapath::register(1)),
+    ("comp-register-8", datapath::register(8)),
+    ("comp-gate-8", datapath::gate(8)),
+    ("comp-add-sub-8", datapath::add_sub(8)),
+    ("comp-ram-16", datapath::ram()),
+  ] {
+    all.push(Component { name: id.into(), img, builtin: true });
+  }
   all
 }
 
@@ -420,7 +431,7 @@ fn hex_decoder() -> RgbaImage {
 
 /// A component after `steps` steps with its inputs off: wires that start in
 /// the state they settle to, so nothing flickers when it is placed.
-fn settle(img: &RgbaImage, steps: usize) -> RgbaImage {
+pub(crate) fn settle(img: &RgbaImage, steps: usize) -> RgbaImage {
   let mut board = doc::blank(img.width() + 2, img.height() + 2);
   doc::paste(&mut board, img, 1, 1);
   let mut rc = crate::sim::compile(&board);
@@ -706,48 +717,52 @@ mod zip {
   }
 }
 
+/// A component under test, with its pins at (x, y) on its edge.
+#[cfg(test)]
+pub(crate) struct Bench {
+  pub rc: reso::ResoCircuit,
+}
+
+#[cfg(test)]
+impl Bench {
+  pub fn new(rows: &[&str]) -> Self {
+    Self::of(&from_ascii(rows))
+  }
+
+  pub fn of(img: &RgbaImage) -> Self {
+    // A black margin, so nothing touches across the torus's edges
+    let mut board = doc::blank(img.width() + 2, img.height() + 2);
+    doc::paste(&mut board, img, 1, 1);
+    Bench { rc: crate::sim::compile(&board) }
+  }
+
+  pub fn wire(&self, (x, y): (usize, usize)) -> usize {
+    let ri = self.rc.rm.xy_to_region[x + 1][y + 1];
+    self.rc.rm.wire_regions.iter().position(|&r| r == ri).expect("a pin is a wire")
+  }
+
+  pub fn get(&self, pin: (usize, usize)) -> bool {
+    self.rc.wire_state[self.wire(pin)]
+  }
+
+  /// Hold the inputs at these values for `steps` steps.
+  pub fn run(&mut self, inputs: &[((usize, usize), bool)], steps: usize) {
+    for _ in 0..steps {
+      // The pin's whole wire group, as a wire driven from outside would be
+      for &(pin, v) in inputs {
+        let g = self.rc.wg.wire_to_group[self.wire(pin)];
+        for wi in self.rc.wg.group_to_wires[g].clone() {
+          self.rc.wire_state[wi] = v;
+        }
+      }
+      self.rc.iterate();
+    }
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
-  use reso::ResoCircuit;
-
-  /// A component under test, with its pins at (x, y) on its edge.
-  struct Bench {
-    rc: ResoCircuit,
-  }
-
-  impl Bench {
-    fn new(rows: &[&str]) -> Self {
-      // A black margin, so nothing touches across the torus's edges
-      let img = from_ascii(rows);
-      let mut board = doc::blank(img.width() + 2, img.height() + 2);
-      doc::paste(&mut board, &img, 1, 1);
-      Bench { rc: crate::sim::compile(&board) }
-    }
-
-    fn wire(&self, (x, y): (usize, usize)) -> usize {
-      let ri = self.rc.rm.xy_to_region[x + 1][y + 1];
-      self.rc.rm.wire_regions.iter().position(|&r| r == ri).expect("a pin is a wire")
-    }
-
-    fn get(&self, pin: (usize, usize)) -> bool {
-      self.rc.wire_state[self.wire(pin)]
-    }
-
-    /// Hold the inputs at these values for `steps` steps.
-    fn run(&mut self, inputs: &[((usize, usize), bool)], steps: usize) {
-      for _ in 0..steps {
-        // The pin's whole wire group, as a wire driven from outside would be
-        for &(pin, v) in inputs {
-          let g = self.rc.wg.wire_to_group[self.wire(pin)];
-          for wi in self.rc.wg.group_to_wires[g].clone() {
-            self.rc.wire_state[wi] = v;
-          }
-        }
-        self.rc.iterate();
-      }
-    }
-  }
 
   /// Check a gate's truth table: inputs held for `delay` steps, then each output.
   fn truth_table(rows: &[&str], ins: &[(usize, usize)], outs: &[(usize, usize)], delay: usize, f: impl Fn(&[bool]) -> Vec<bool>) {
@@ -849,8 +864,8 @@ mod tests {
       for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(*img.get_pixel(x, y), BOX, "{}: corner", c.name);
       }
-      // Small, but for the display and its decoder
-      if !matches!(c.name.as_str(), "comp-seven-segment" | "comp-hex-decoder") {
+      // Small, but for the display, its decoder and the CPU's parts
+      if !matches!(c.name.as_str(), "comp-seven-segment" | "comp-hex-decoder" | "comp-register-1" | "comp-register-8" | "comp-gate-8" | "comp-add-sub-8" | "comp-ram-16") {
         assert!(w <= 12 && h <= 8, "{}: {w}x{h}", c.name);
       }
     }

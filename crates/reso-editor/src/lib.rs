@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod components;
+pub mod datapath;
 pub mod doc;
 pub mod gesture;
 pub mod history;

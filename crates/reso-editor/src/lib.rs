@@ -8,6 +8,7 @@ pub mod gesture;
 pub mod history;
 pub mod i18n;
 pub mod io;
+pub mod layer;
 pub mod outline;
 pub mod player;
 pub mod recent;

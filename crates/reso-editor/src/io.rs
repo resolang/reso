@@ -75,6 +75,10 @@ pub fn fetch_url(url: &str, inbox: Inbox, ctx: eframe::egui::Context) {
 /// which is plenty for small circuits.
 pub const SHARE_MAX: usize = 7000;
 
+/// A board with more bytes than this never fits: a PNG is at best about 1/1032
+/// of its pixels, and base64 adds a third.
+pub const SHARE_MAX_RAW: usize = SHARE_MAX / 4 * 3 * 1032;
+
 /// The board as a link fragment, `png=<base64url PNG>`, or None if it's too big;
 /// then `&name=<its name>`, if it has one and there is room.
 pub fn share_fragment(png: &[u8], name: &str) -> Option<String> {

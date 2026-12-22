@@ -5,6 +5,8 @@
 
 use image::RgbaImage;
 
+use crate::layer::Held;
+
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_STEPS: usize = 200;
 
@@ -15,6 +17,8 @@ struct Entry {
   name: Option<String>,
   /// The watched pixels, if this step changed them (they move with the wires)
   watches: Option<Watches>,
+  /// The selection, if this step moved it
+  held: Option<Held>,
 }
 
 /// Watched wire groups, by a pixel in each
@@ -29,13 +33,13 @@ pub struct History {
 impl History {
   /// Record the image as it was before an edit. Clears redo.
   pub fn push(&mut self, before: RgbaImage) {
-    self.push_entry(Entry { img: before, name: None, watches: None });
+    self.push_entry(Entry { img: before, name: None, watches: None, held: None });
   }
 
   /// Record the board as it was before another one replaced it (new, open,
   /// example): its image, its name and its watches. Clears redo.
   pub fn push_doc(&mut self, before: RgbaImage, name: String, watches: Watches) {
-    self.push_entry(Entry { img: before, name: Some(name), watches: Some(watches) });
+    self.push_entry(Entry { img: before, name: Some(name), watches: Some(watches), held: None });
   }
 
   /// The last step recorded also moved the watches: keep them as they were.
@@ -43,6 +47,24 @@ impl History {
     if let Some(e) = self.undo.last_mut() {
       e.watches.get_or_insert(before);
     }
+  }
+
+  /// The last step recorded also moved the selection: keep it as it was.
+  pub fn note_held(&mut self, before: Held) {
+    if let Some(e) = self.undo.last_mut() {
+      e.held.get_or_insert(before);
+    }
+    self.trim();
+  }
+
+  /// Whether the next undo gives a selection back
+  pub fn undo_restores_held(&self) -> bool {
+    self.undo.last().is_some_and(|e| e.held.is_some())
+  }
+
+  /// Whether the next redo gives a selection back
+  pub fn redo_restores_held(&self) -> bool {
+    self.redo.last().is_some_and(|e| e.held.is_some())
   }
 
   /// Whether the next undo goes back to another board
@@ -61,12 +83,12 @@ impl History {
     self.trim();
   }
 
-  /// Swap the current image (and name and watches, if the step changed them) for the last
+  /// Swap the current image (and what else the step changed) for the last
   /// undo snapshot. Returns whether anything changed.
-  pub fn undo(&mut self, img: &mut RgbaImage, name: &mut String, watches: &mut Watches) -> bool {
+  pub fn undo(&mut self, img: &mut RgbaImage, name: &mut String, watches: &mut Watches, held: &mut Held) -> bool {
     match self.undo.pop() {
       Some(prev) => {
-        let next = swap(prev, img, name, watches);
+        let next = swap(prev, img, name, watches, held);
         self.redo.push(next);
         true
       }
@@ -74,10 +96,10 @@ impl History {
     }
   }
 
-  pub fn redo(&mut self, img: &mut RgbaImage, name: &mut String, watches: &mut Watches) -> bool {
+  pub fn redo(&mut self, img: &mut RgbaImage, name: &mut String, watches: &mut Watches, held: &mut Held) -> bool {
     match self.redo.pop() {
       Some(next) => {
-        let prev = swap(next, img, name, watches);
+        let prev = swap(next, img, name, watches, held);
         self.undo.push(prev);
         true
       }
@@ -99,20 +121,22 @@ impl History {
   }
 
   fn trim(&mut self) {
-    let mut bytes: usize = self.undo.iter().map(|e| e.img.as_raw().len()).sum();
+    let size = |e: &Entry| e.img.as_raw().len() + e.held.as_ref().map_or(0, Held::bytes);
+    let mut bytes: usize = self.undo.iter().map(size).sum();
     while self.undo.len() > 1 && (self.undo.len() > MAX_STEPS || bytes > MAX_BYTES) {
-      bytes -= self.undo.remove(0).img.as_raw().len();
+      bytes -= size(&self.undo.remove(0));
     }
   }
 }
 
-/// Put `entry` in place of the current image (and name and watches), returning the
+/// Put `entry` in place of the current image (and what else it changed), returning the
 /// current state as an entry for the other stack.
-fn swap(entry: Entry, img: &mut RgbaImage, name: &mut String, watches: &mut Watches) -> Entry {
+fn swap(entry: Entry, img: &mut RgbaImage, name: &mut String, watches: &mut Watches, held: &mut Held) -> Entry {
   let old_img = std::mem::replace(img, entry.img);
   let old_name = entry.name.map(|n| std::mem::replace(name, n));
   let old_watches = entry.watches.map(|w| std::mem::replace(watches, w));
-  Entry { img: old_img, name: old_name, watches: old_watches }
+  let old_held = entry.held.map(|h| std::mem::replace(held, h));
+  Entry { img: old_img, name: old_name, watches: old_watches, held: old_held }
 }
 
 #[cfg(test)]
@@ -133,15 +157,15 @@ mod tests {
     cur = img(1);
     h.push(cur.clone());
     cur = img(2);
-    assert!(h.undo(&mut cur, &mut name, &mut vec![]));
+    assert!(h.undo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
     assert_eq!(cur, img(1));
-    assert!(h.undo(&mut cur, &mut name, &mut vec![]));
+    assert!(h.undo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
     assert_eq!(cur, img(0));
-    assert!(!h.undo(&mut cur, &mut name, &mut vec![]));
-    assert!(h.redo(&mut cur, &mut name, &mut vec![]));
-    assert!(h.redo(&mut cur, &mut name, &mut vec![]));
+    assert!(!h.undo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
+    assert!(h.redo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
+    assert!(h.redo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
     assert_eq!(cur, img(2));
-    assert!(!h.redo(&mut cur, &mut name, &mut vec![]));
+    assert!(!h.redo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
   }
 
   #[test]
@@ -152,11 +176,11 @@ mod tests {
     (cur, name) = (img(1), "second".to_string());
     h.push(cur.clone());
     cur = img(2);
-    assert!(h.undo(&mut cur, &mut name, &mut vec![]));
+    assert!(h.undo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
     assert_eq!((&cur, name.as_str()), (&img(1), "second"), "a plain edit keeps the name");
-    assert!(h.undo(&mut cur, &mut name, &mut vec![]));
+    assert!(h.undo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
     assert_eq!((&cur, name.as_str()), (&img(0), "first"));
-    assert!(h.redo(&mut cur, &mut name, &mut vec![]));
+    assert!(h.redo(&mut cur, &mut name, &mut vec![], &mut Held::default()));
     assert_eq!((&cur, name.as_str()), (&img(1), "second"));
   }
 
@@ -165,7 +189,7 @@ mod tests {
     let mut h = History::default();
     let mut cur = img(0);
     h.push(cur.clone());
-    h.undo(&mut cur, &mut String::new(), &mut vec![]);
+    h.undo(&mut cur, &mut String::new(), &mut vec![], &mut Held::default());
     h.push(cur.clone());
     assert!(!h.can_redo());
     for i in 0..(MAX_STEPS + 10) {

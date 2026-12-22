@@ -440,66 +440,43 @@ pub fn paste_wrapped(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) -> bo
   changed
 }
 
-/// Paste as `paste_wrapped` does; with `shape`, the `CLEAR` pixels of `src` are
-/// not part of it, and leave the board as it is there.
-pub fn paste_shape(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64, shape: bool) -> bool {
-  let mut changed = false;
-  for (sx, sy, px) in src.enumerate_pixels() {
-    if !(shape && *px == CLEAR) {
-      changed |= put_wrapped(img, x + sx as i64, y + sy as i64, *px);
-    }
-  }
-  changed
-}
-
 /// Copy a set of pixels (e.g. a selected region) in the smallest box around
 /// them on the torus, so one that runs over an edge stays in one piece. The
 /// rest of the box is `CLEAR`.
 pub fn copy_pixels(img: &RgbaImage, xys: &[(usize, usize)]) -> RgbaImage {
-  let (w, h) = (img.width() as usize, img.height() as usize);
-  let (x0, cw) = torus_span(xys.iter().map(|p| p.0), w);
-  let (y0, ch) = torus_span(xys.iter().map(|p| p.1), h);
-  let mut out = RgbaImage::from_pixel(cw as u32, ch as u32, CLEAR);
-  for &(x, y) in xys {
-    out.put_pixel(((x + w - x0) % w) as u32, ((y + h - y0) % h) as u32, *img.get_pixel(x as u32, y as u32));
+  let (_, part) = pixel_box(img, xys);
+  let size = |at: fn(&(usize, usize)) -> usize| part.iter().map(at).max().map_or(1, |m| m as u32 + 1);
+  let mut out = RgbaImage::from_pixel(size(|p| p.0), size(|p| p.1), CLEAR);
+  for (&(x, y), &(u, v)) in xys.iter().zip(&part) {
+    out.put_pixel(u as u32, v as u32, *img.get_pixel(x as u32, y as u32));
   }
   out
 }
 
-/// The shortest stretch of a circle of `n` that holds all of `at`: (start, length)
-fn torus_span(at: impl Iterator<Item = usize>, n: usize) -> (usize, usize) {
+/// The top left of the box `copy_pixels` copies, and where in it each pixel goes
+pub fn pixel_box(img: &RgbaImage, xys: &[(usize, usize)]) -> ((i64, i64), Vec<(usize, usize)>) {
+  let (w, h) = (img.width() as usize, img.height() as usize);
+  let x0 = torus_start(xys.iter().map(|p| p.0), w);
+  let y0 = torus_start(xys.iter().map(|p| p.1), h);
+  ((x0 as i64, y0 as i64), xys.iter().map(|&(x, y)| ((x + w - x0) % w, (y + h - y0) % h)).collect())
+}
+
+/// Where a stretch of a circle of `n` that holds all of `at` starts: at the
+/// first, or if they reach both ends, after the widest gap (they run over the edge).
+fn torus_start(at: impl Iterator<Item = usize>, n: usize) -> usize {
   let mut at: Vec<usize> = at.collect();
   at.sort_unstable();
   at.dedup();
-  let (Some(&first), Some(&last)) = (at.first(), at.last()) else { return (0, 1) };
-  // All but the widest gap; the gap over the edge first, to stay on the board if it can
-  let (mut start, mut gap) = (first, first + n - last);
-  for pair in at.windows(2) {
-    if pair[1] - pair[0] > gap {
-      (start, gap) = (pair[1], pair[1] - pair[0]);
+  let (Some(&first), Some(&last)) = (at.first(), at.last()) else { return 0 };
+  let (mut start, mut gap) = (first, 1);
+  if first == 0 && last == n - 1 {
+    for pair in at.windows(2) {
+      if pair[1] - pair[0] > gap {
+        (start, gap) = (pair[1], pair[1] - pair[0]);
+      }
     }
   }
-  (start, n - gap + 1)
-}
-
-/// Move the pixels in `rect` (or the whole board, if None) by (dx, dy),
-/// wrapping around the torus. The area left behind is cleared to `CLEAR`.
-pub fn move_area(img: &RgbaImage, rect: Option<((i64, i64), (i64, i64))>, dx: i64, dy: i64) -> RgbaImage {
-  let Some((a, b)) = rect else { return shift(img, dx, dy) };
-  let (x0, y0, _, _) = span(img, a, b);
-  let lifted = copy_rect(img, a, b);
-  let mut out = img.clone();
-  clear_rect(&mut out, a, b);
-  paste_wrapped(&mut out, &lifted, x0 + dx, y0 + dy);
-  out
-}
-
-/// Where a rectangle ends up after `move_area`, with its top-left corner
-/// wrapped back onto the board.
-pub fn moved_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), dx: i64, dy: i64) -> ((i64, i64), (i64, i64)) {
-  let (x0, y0, w, h) = span(img, a, b);
-  let (nx, ny) = wrap_point(img, (x0 + dx, y0 + dy));
-  ((nx, ny), (nx + w as i64 - 1, ny + h as i64 - 1))
+  start
 }
 
 /// A rectangle by two opposite corners (inclusive)
@@ -539,7 +516,7 @@ impl Turn {
 
   /// Where the turned box's top-left corner goes, from the box's, keeping
   /// its center (rounding toward the box's, so turning back returns it)
-  fn origin(self, (x0, y0): (i64, i64), w: i64, h: i64) -> (i64, i64) {
+  pub fn origin(self, (x0, y0): (i64, i64), w: i64, h: i64) -> (i64, i64) {
     let (tw, th) = self.size(w, h);
     (x0 + (w - tw) / 2, y0 + (h - th) / 2)
   }
@@ -555,69 +532,7 @@ pub fn turn_image(img: &RgbaImage, turn: Turn) -> RgbaImage {
   }
 }
 
-/// Flip or turn the pixels in a rectangle about its center, wrapping around
-/// the torus; the area left uncovered is cleared to `CLEAR`. Returns the new
-/// image and rectangle, or None if the turned rectangle is bigger than the board.
-pub fn turn_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), turn: Turn) -> Option<(RgbaImage, Corners)> {
-  let (x0, y0, w, h) = span(img, a, b);
-  let (w, h) = (w as i64, h as i64);
-  let (tw, th) = turn.size(w, h);
-  if tw > img.width() as i64 || th > img.height() as i64 {
-    return None;
-  }
-  let turned = turn_image(&copy_rect(img, a, b), turn);
-  let (nx, ny) = turn.origin((x0, y0), w, h);
-  let mut out = img.clone();
-  clear_rect(&mut out, a, b);
-  paste_wrapped(&mut out, &turned, nx, ny);
-  let (nx, ny) = wrap_point(img, (nx, ny));
-  Some((out, ((nx, ny), (nx + tw - 1, ny + th - 1))))
-}
-
-/// Flip or turn a set of pixels (e.g. a selected region) about the center of
-/// the box around them, wrapping around the torus. The pixels left behind are
-/// cleared to `CLEAR`. Returns the new image and where each pixel went.
-pub fn turn_pixels(img: &RgbaImage, xys: &[(usize, usize)], turn: Turn) -> (RgbaImage, Vec<(usize, usize)>) {
-  if xys.is_empty() {
-    return (img.clone(), Vec::new());
-  }
-  let x0 = xys.iter().map(|p| p.0).min().unwrap() as i64;
-  let y0 = xys.iter().map(|p| p.1).min().unwrap() as i64;
-  let w = xys.iter().map(|p| p.0).max().unwrap() as i64 - x0 + 1;
-  let h = xys.iter().map(|p| p.1).max().unwrap() as i64 - y0 + 1;
-  let (nx, ny) = turn.origin((x0, y0), w, h);
-  let moved: Vec<(usize, usize)> = xys
-    .iter()
-    .map(|&(x, y)| {
-      let (u, v) = turn.point((x as i64 - x0, y as i64 - y0), w, h);
-      let (x, y) = wrap_point(img, (nx + u, ny + v));
-      (x as usize, y as usize)
-    })
-    .collect();
-  let mut out = img.clone();
-  for &(x, y) in xys {
-    put(&mut out, x as i64, y as i64, CLEAR);
-  }
-  for (&(x, y), &(mx, my)) in xys.iter().zip(&moved) {
-    put(&mut out, mx as i64, my as i64, *img.get_pixel(x as u32, y as u32));
-  }
-  (out, moved)
-}
-
-/// Move a set of pixels (e.g. a selected region) by (dx, dy), wrapping
-/// around the torus. The pixels left behind are cleared to `CLEAR`.
-pub fn move_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> RgbaImage {
-  let mut out = img.clone();
-  for &(x, y) in xys {
-    put(&mut out, x as i64, y as i64, CLEAR);
-  }
-  for (&(x, y), &(nx, ny)) in xys.iter().zip(&moved_pixels(img, xys, dx, dy)) {
-    put(&mut out, nx as i64, ny as i64, *img.get_pixel(x as u32, y as u32));
-  }
-  out
-}
-
-/// Where `move_pixels` puts each pixel.
+/// Pixels moved by (dx, dy), wrapping around the torus.
 pub fn moved_pixels(img: &RgbaImage, xys: &[(usize, usize)], dx: i64, dy: i64) -> Vec<(usize, usize)> {
   xys
     .iter()
@@ -741,11 +656,9 @@ mod tests {
     assert_eq!(c.dimensions(), (3, 2));
     let row = |y| (0..3).map(|x| *c.get_pixel(x, y)).collect::<Vec<_>>();
     assert_eq!((row(0), row(1)), (vec![on, on, CLEAR], vec![CLEAR, CLEAR, on]));
-    // Pasted as a shape, the rest of its box leaves the board alone
-    let deco = Rgba([9, 9, 9, 255]);
-    let mut to = RgbaImage::from_pixel(8, 6, deco);
-    assert!(paste_shape(&mut to, &c, 7, 2, true));
-    assert_eq!((*to.get_pixel(7, 2), *to.get_pixel(1, 2), *to.get_pixel(1, 3)), (on, deco, on));
+    assert_eq!(pixel_box(&img, &xys), ((7, 2), vec![(0, 0), (1, 0), (2, 1)]));
+    // Two parts with a wide gap, not over the edge: in the order they are
+    assert_eq!(pixel_box(&img, &[(1, 0), (6, 0)]), ((1, 0), vec![(0, 0), (5, 0)]));
     assert_eq!(copy_pixels(&img, &[(4, 4)]).dimensions(), (1, 1));
     let all: Vec<_> = (0..8).map(|x| (x, 0)).collect();
     assert_eq!(copy_pixels(&img, &all).dimensions(), (8, 1));
@@ -909,33 +822,12 @@ mod tests {
   }
 
   #[test]
-  fn turn_board_rect_and_pixels() {
+  fn turn_whole_board() {
     let img = from_ascii(&["+=..", "&..."]);
     assert_eq!(ascii(&turn_image(&img, Turn::FlipH)), ["..=+", "...&"]);
     assert_eq!(ascii(&turn_image(&img, Turn::FlipV)), ["&...", "+=.."]);
     assert_eq!(ascii(&turn_image(&img, Turn::Cw)), ["&+", ".=", "..", ".."]);
     assert_eq!(ascii(&turn_image(&img, Turn::Ccw)), ["..", "..", "=.", "+&"]);
-    // A 3x1 rectangle turns about its middle pixel; four turns bring it back
-    let img = from_ascii(&[".....", ".+=&.", "....."]);
-    let (cw, r) = turn_rect(&img, (1, 1), (3, 1), Turn::Cw).unwrap();
-    assert_eq!(ascii(&cw), ["..+..", ". = .", "..&.."]);
-    assert_eq!(r, ((2, 0), (2, 2)));
-    let (mut back, mut r) = (cw, r);
-    for _ in 0..3 {
-      (back, r) = turn_rect(&back, r.0, r.1, Turn::Cw).unwrap();
-    }
-    assert_eq!(r, ((1, 1), (3, 1)));
-    assert_eq!(ascii(&back), [".. ..", ".+=&.", ".. .."]);
-    let (flipped, r) = turn_rect(&img, (1, 1), (3, 1), Turn::FlipH).unwrap();
-    assert_eq!((ascii(&flipped)[1].as_str(), r), (".&=+.", ((1, 1), (3, 1))));
-    // Too tall once turned
-    assert!(turn_rect(&from_ascii(&["....", "...."]), (0, 0), (3, 0), Turn::Cw).is_none());
-    // A region: only its pixels move; decoration around it stays
-    let img = from_ascii(&["?....", "+++..", "+...."]);
-    let xys = [(0, 1), (1, 1), (2, 1), (0, 2)];
-    let (out, moved) = turn_pixels(&img, &xys, Turn::FlipH);
-    assert_eq!(ascii(&out), ["?....", "+++..", " .+.."]);
-    assert_eq!(moved, [(2, 1), (1, 1), (0, 1), (2, 2)]);
   }
 
   #[test]
@@ -1022,20 +914,6 @@ mod tests {
   }
 
   #[test]
-  fn move_selection_wraps_and_leaves_empty() {
-    let img = from_ascii(&["O+..", "s&..", "...."]);
-    let moved = move_area(&img, Some(((0, 0), (1, 1))), 3, 2);
-    // the 2x2 block lands at (3, 2) and wraps onto columns 3,0 and rows 2,0
-    assert_eq!(ascii(&moved), ["& .s", "  ..", "+..O"]);
-    assert_eq!(moved_rect(&img, (0, 0), (1, 1), 3, 2), ((3, 2), (4, 3)));
-    // moving the whole board is a torus shift
-    assert_eq!(move_area(&img, None, 1, 0), shift(&img, 1, 0));
-    // a selection hanging off the board wraps: columns 3 and 0
-    let moved = move_area(&img, Some(((-1, 0), (0, 0))), 0, 1);
-    assert_eq!(ascii(&moved), [" +. ", "O&..", "...."]);
-  }
-
-  #[test]
   fn recolor_keeps_state_and_skips_non_wires() {
     let mut img = from_ascii(&["Oo+?"]);
     let xys = [(0, 0), (1, 0), (2, 0), (3, 0)];
@@ -1048,20 +926,6 @@ mod tests {
     let img = from_ascii(&["O?", "?+"]);
     assert_eq!(decode_png(&encode_png(&img).unwrap()).unwrap(), img);
   }
-
-  #[test]
-  fn move_pixels_wraps_and_clears() {
-    let mut img = blank(4, 3);
-    let red = Rgba([200, 0, 0, 255]);
-    put(&mut img, 3, 1, red);
-    put(&mut img, 0, 0, red);
-    let out = move_pixels(&img, &[(3, 1)], 2, -2);
-    assert_eq!(*out.get_pixel(3, 1), CLEAR);
-    assert_eq!(*out.get_pixel(1, 2), red);
-    assert_eq!(*out.get_pixel(0, 0), red, "unselected pixels stay");
-    assert_eq!(moved_pixels(&img, &[(3, 1)], 2, -2), vec![(1, 2)]);
-  }
-
 
   #[test]
   fn tile_repeats_the_board() {

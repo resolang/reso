@@ -13,6 +13,7 @@ use crate::recent;
 use crate::i18n::tr;
 use crate::tr;
 use crate::io::{self, Inbox};
+use crate::layer::{Held, Kind, Layer};
 use crate::outline::{self, Outline};
 use crate::sim::{self, Selection, Stats};
 use crate::theme::{self, Backdrop, Edge, Icon};
@@ -144,40 +145,15 @@ struct Drag {
   drew: bool,
 }
 
-/// A Cursor drag that moves the selection
+/// A Cursor drag that moves the selection (or the paste just placed)
 struct MoveDrag {
   before: RgbaImage,
+  /// The selection before it, to put back
+  held: Held,
+  /// The layer where the drag started
+  from: Layer,
   start: (i64, i64),
   offset: (i64, i64),
-  what: Moving,
-}
-
-/// What a move drag carries
-enum Moving {
-  Rect((i64, i64), (i64, i64)),
-  /// The placed layer, from where it was
-  Placed((i64, i64)),
-  /// A region selection: its pixels, and the clicked pixel
-  Pixels(Vec<(usize, usize)>, (usize, usize)),
-}
-
-/// Something just placed, still floating over the board as it was: dragging
-/// it with the Cursor moves it without leaving a hole, and turning it turns
-/// only it. A click off it, or any other edit, sets it down.
-struct Placed {
-  /// The board under it
-  base: RgbaImage,
-  img: RgbaImage,
-  /// Its top left, on the board
-  at: (i64, i64),
-  /// `edit_gen` when last drawn: any other edit sets it down
-  gen: u64,
-  /// `img_gen` when last drawn: if it moved on, the circuit ran since
-  img_gen: u64,
-  /// Its `CLEAR` pixels are not part of it (a copied region)
-  shape: bool,
-  /// Placing it made an undo step (it changed the board)
-  undoable: bool,
 }
 
 struct GifDialog {
@@ -253,8 +229,11 @@ pub struct EditorApp {
   // Canvas interaction
   drag: Option<Drag>,
   move_drag: Option<MoveDrag>,
-  /// What was just placed, while it still floats
-  placed: Option<Placed>,
+  /// Whether the board fits in a share link, and the `edit_gen` this is of
+  share_fits: Option<(u64, bool)>,
+  /// The selection or paste, once moved, turned or placed: it floats over
+  /// the board until a click off it or any other edit sets it down
+  layer: Option<Layer>,
   /// The current Cursor drag pans the view (it didn't start on the selection)
   cursor_pan: bool,
   sel_rect: Option<((i64, i64), (i64, i64))>,
@@ -410,34 +389,27 @@ impl EditorApp {
     io::fetch_url(url, self.inbox.clone(), ctx.clone());
   }
 
-  /// Move the selection (or the whole board) by one step, wrapping. Recompiles.
-  fn nudge(&mut self, dx: i64, dy: i64) {
-    if let Some(m) = self.sel_mask.clone() {
-      self.sel_mask = Some(doc::moved_pixels(&self.img, &m, dx, dy));
-      self.sel_outline = None;
-      self.transform(|img| doc::move_pixels(img, &m, dx, dy));
-      return self.move_watches(dx, dy, |_, w| m.contains(&w));
+  /// Whether the board is small enough for a share link (as of the last edit).
+  fn fits_share_link(&mut self) -> bool {
+    match self.share_fits {
+      Some((gen, fits)) if gen == self.edit_gen => fits,
+      _ => {
+        let fits = self.img.as_raw().len() <= io::SHARE_MAX_RAW && doc::encode_png(&self.img).is_ok_and(|png| io::share_fragment(&png, "").is_some());
+        self.share_fits = Some((self.edit_gen, fits));
+        fits
+      }
     }
-    if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
-      let (x, y) = doc::moved_pixels(&self.img, &[anchor], dx, dy)[0];
-      self.region_anchor = Some((x, y));
-      self.moved_xys = Some(doc::moved_pixels(&self.img, &sel.xys, dx, dy));
-      self.transform(|img| doc::move_pixels(img, &sel.xys, dx, dy));
-      return self.move_watches(dx, dy, |_, w| sel.xys.contains(&w));
-    }
-    let rect = self.sel_rect;
-    if let Some((a, b)) = rect {
-      self.sel_rect = Some(doc::moved_rect(&self.img, a, b, dx, dy));
-    }
-    self.transform(|img| doc::move_area(img, rect, dx, dy));
-    self.move_watches(dx, dy, |img, (x, y)| rect.is_none_or(|(a, b)| doc::in_rect(img, a, b, (x as i64, y as i64))));
   }
 
-  /// Watches go with the pixels they are on: those that `moved` move by
-  /// (dx, dy). Call it after the move's undo step is recorded.
-  fn move_watches(&mut self, dx: i64, dy: i64, moved: impl Fn(&RgbaImage, (usize, usize)) -> bool) {
-    let img = &self.img;
-    let to = self.watches.iter().map(|&w| if moved(img, w) { doc::moved_pixels(img, &[w], dx, dy)[0] } else { w }).collect();
+  /// Move the selection (or the whole board) by one step, wrapping. Recompiles.
+  fn nudge(&mut self, dx: i64, dy: i64) {
+    let held = self.held();
+    if self.lift() {
+      self.change_layer(held, None, |l| l.at = (l.at.0 + dx, l.at.1 + dy));
+      return;
+    }
+    self.transform(|img| doc::shift(img, dx, dy));
+    let to = doc::moved_pixels(&self.img, &self.watches, dx, dy);
     self.set_watches(to);
   }
 
@@ -462,155 +434,191 @@ impl EditorApp {
       }
       return;
     }
-    if self.placed_live().is_some() {
-      // Turn the layer about its center, over the board as it was
-      self.sync_placed();
-      let p = self.placed.as_mut().unwrap();
-      let (w0, h0) = (p.img.width() as i64, p.img.height() as i64);
-      p.img = doc::turn_image(&p.img, turn);
-      let (w1, h1) = (p.img.width() as i64, p.img.height() as i64);
-      let at = (p.at.0 + (w0 - w1) / 2, p.at.1 + (h0 - h1) / 2);
-      self.redraw_placed(at);
-      self.compile();
-      return;
-    }
     self.turn(turn);
   }
 
-  /// The placed layer, if it still floats: nothing else edited since, the
-  /// Cursor out, and it still selected
-  fn placed_live(&self) -> Option<&Placed> {
-    self.placed.as_ref().filter(|p| {
-      p.gen == self.edit_gen && self.tool == Tool::Cursor && self.sel_rect == Some(Self::placed_rect(p.at, &p.img))
+  /// The floating layer, if it still floats: nothing else edited since, and
+  /// it is still what is selected
+  fn layer_live(&self) -> Option<&Layer> {
+    self.layer.as_ref().filter(|l| {
+      l.gen == self.edit_gen
+        && match (l.kind, self.sel_rect) {
+          (Kind::Rect, rect) => rect == Some(l.rect()),
+          (Kind::Pixels, None) => self.region_anchor.is_none() && self.sel_mask.as_ref().is_some_and(|m| l.is_at(m)),
+          (Kind::Region(_), None) => self.region_anchor.is_some() && self.moved_xys.as_ref().is_some_and(|m| l.is_at(m)),
+          _ => false,
+        }
     })
   }
 
-  fn placed_rect(at: (i64, i64), img: &RgbaImage) -> ((i64, i64), (i64, i64)) {
-    (at, (at.0 + img.width() as i64 - 1, at.1 + img.height() as i64 - 1))
+  /// The selection as it is now, with its layer (brought up to date if the
+  /// circuit ran since it was drawn) if it floats
+  fn held(&mut self) -> Held {
+    if self.layer_live().is_none() {
+      self.layer = None;
+    }
+    if let Some(l) = self.layer.as_mut().filter(|l| l.img_gen != self.img_gen) {
+      l.sync(&self.img);
+      l.img_gen = self.img_gen;
+    }
+    Held {
+      sel_rect: self.sel_rect,
+      sel_mask: self.sel_mask.clone(),
+      region_anchor: self.region_anchor,
+      moved_xys: self.moved_xys.clone(),
+      layer: self.layer.clone(),
+    }
+  }
+
+  /// Put a selection back, with the board as it was then. Compile after it.
+  fn set_held(&mut self, held: Held) {
+    self.sel_rect = held.sel_rect;
+    self.sel_mask = held.sel_mask;
+    self.region_anchor = held.region_anchor;
+    self.moved_xys = held.moved_xys;
+    self.sel_outline = None;
+    self.layer = held.layer;
+    self.stamp_layer();
+  }
+
+  /// The layer is on the board as it is now
+  fn stamp_layer(&mut self) {
+    if let Some(l) = self.layer.as_mut() {
+      (l.gen, l.img_gen) = (self.edit_gen, self.img_gen);
+    }
+  }
+
+  /// Make the selection float, if it does not yet (call `held` first). False
+  /// if nothing is selected.
+  fn lift(&mut self) -> bool {
+    if self.layer.is_some() {
+      return true;
+    }
+    let mut l = if let Some(rect) = self.sel_rect {
+      Layer::lift_rect(&self.img, rect)
+    } else if let (Some(sel), Some(anchor)) = (&self.region_sel, self.region_anchor) {
+      let clicked = sel.xys.iter().position(|&p| p == anchor).unwrap_or(0);
+      Layer::lift_pixels(&self.img, &sel.xys, Kind::Region(clicked))
+    } else if let Some(m) = self.sel_mask.as_ref().filter(|m| !m.is_empty()) {
+      Layer::lift_pixels(&self.img, m, Kind::Pixels)
+    } else {
+      return false;
+    };
+    l.find_under(&self.watches);
+    self.layer = Some(l);
+    self.stamp_layer();
+    self.select_layer();
+    true
+  }
+
+  /// Select what floats, where it is.
+  fn select_layer(&mut self) {
+    let Some(l) = &self.layer else { return };
+    match l.kind {
+      Kind::Rect => self.sel_rect = Some(l.rect()),
+      Kind::Pixels => self.sel_mask = Some(l.xys()),
+      Kind::Region(clicked) => {
+        let xys = l.xys();
+        self.region_anchor = xys.get(clicked).copied();
+        if let Some(sel) = self.region_sel.as_mut() {
+          sel.xys = xys.clone();
+        }
+        self.moved_xys = Some(xys);
+      }
+    }
+    self.sel_outline = None;
+  }
+
+  /// Draw the layer again, after it moved or turned.
+  fn redraw_layer(&mut self) {
+    let Some(l) = self.layer.as_mut() else { return };
+    l.at = doc::wrap_point(&l.base, l.at);
+    self.img = l.draw();
+    self.after_edit();
+    self.stamp_layer();
+    self.select_layer();
+  }
+
+  /// Move or turn the layer, as one undo step. `held` is the selection before
+  /// it was lifted.
+  fn change_layer(&mut self, held: Held, turn: Option<doc::Turn>, f: impl FnOnce(&mut Layer)) {
+    let Some(l) = self.layer.as_mut() else { return };
+    let was = l.clone();
+    f(l);
+    let before = self.img.clone();
+    self.redraw_layer();
+    self.layer_step(before, held, &was, turn);
+  }
+
+  /// The layer went from where `was` is: record the undo step, take its
+  /// watches along, and recompile.
+  fn layer_step(&mut self, before: RgbaImage, held: Held, was: &Layer, turn: Option<doc::Turn>) {
+    let Some(l) = self.layer.as_mut() else { return };
+    // (A paste's undo step is its placing, unless that changed nothing)
+    if l.steps || !l.undoable {
+      self.history.push(before);
+      self.history.note_held(held);
+      l.undoable = true;
+    }
+    let watches = l.carry_watches(was, turn, &self.watches);
+    self.set_watches(watches);
+    self.compile();
   }
 
   /// Start floating `img`, just put on `base` at `at` (already drawn, with an
-  /// undo step if `undoable`)
-  fn float_placed(&mut self, base: RgbaImage, img: RgbaImage, at: (i64, i64), undoable: bool) {
-    let (w, h) = (base.width() as i64, base.height() as i64);
-    let at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
-    self.sel_rect = Some(Self::placed_rect(at, &img));
+  /// undo step if `undoable`). `shape`: its `CLEAR` pixels are not part of it.
+  fn float_placed(&mut self, base: RgbaImage, img: RgbaImage, at: (i64, i64), shape: bool, undoable: bool) {
     self.region_sel = None;
     self.region_anchor = None;
+    self.moved_xys = None;
     self.sel_mask = None;
-    self.sel_outline = None;
     self.tool = Tool::Cursor;
-    self.placed = Some(Placed { base, img, at, gen: self.edit_gen, img_gen: self.img_gen, shape: self.paste_shape, undoable });
+    let mut l = Layer::placed(base, img, at, shape);
+    (l.undoable, l.under) = (undoable, self.watches.clone());
+    self.layer = Some(l);
+    self.stamp_layer();
+    self.select_layer();
   }
 
-  /// Draw the placed layer again, at `at` (no undo step: undo takes back the placing)
-  fn redraw_placed(&mut self, at: (i64, i64)) {
-    self.sync_placed();
-    let Some(mut p) = self.placed.take() else { return };
-    // Placing it changed nothing, so it left no undo step: this move is one
-    if !p.undoable {
-      self.history.push(self.img.clone());
-      p.undoable = true;
-    }
-    let (w, h) = (p.base.width() as i64, p.base.height() as i64);
-    p.at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
-    let mut img = p.base.clone();
-    doc::paste_shape(&mut img, &p.img, p.at.0, p.at.1, p.shape);
-    self.img = img;
-    self.sel_rect = Some(Self::placed_rect(p.at, &p.img));
-    self.after_edit();
-    p.gen = self.edit_gen;
-    p.img_gen = self.img_gen;
-    self.placed = Some(p);
-  }
-
-  /// If the circuit ran since the placed layer was drawn, bring the layer and
-  /// the board under it up to date, so moving it does not turn wires back.
-  /// A wire under it takes the state of its uncovered part.
-  fn sync_placed(&mut self) {
-    let Some(p) = self.placed.as_mut().filter(|p| p.img_gen != self.img_gen) else { return };
-    let (a, b) = Self::placed_rect(p.at, &p.img);
-    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
-    // Whether the layer covers a board pixel: all of its box, or a region's own pixels
-    let (img, layer, at, shape) = (&self.img, &p.img, p.at, p.shape);
-    let covers = |x: usize, y: usize| {
-      let (x, y) = (x as i64, y as i64);
-      let (u, v) = ((x - at.0).rem_euclid(w), (y - at.1).rem_euclid(h));
-      doc::in_rect(img, a, b, (x, y)) && !(shape && *layer.get_pixel(u as u32, v as u32) == doc::CLEAR)
-    };
-    let mut rc = sim::compile(&p.base);
-    for wires in &rc.wg.group_to_wires {
-      let mut seen = None;
-      for &wi in wires {
-        let ri = rc.rm.wire_regions[wi];
-        let color = WireColor::of(rc.rm.region_to_resel[ri]);
-        for &(x, y) in &rc.rm.region_to_xys[ri] {
-          let now = doc::resel_of(*self.img.get_pixel(x as u32, y as u32));
-          if WireColor::of(now) == color && !covers(x, y) {
-            seen = Some(seen == Some(true) || now.wire_state() == Some(true));
-          }
-        }
+  /// Recolor the selected wires. If they float, they go on floating.
+  fn recolor_selected(&mut self, xys: &[(usize, usize)], color: WireColor) {
+    let held = self.held();
+    if self.edit(|img| doc::recolor_wires(img, xys, color)) && self.layer.is_some() {
+      self.history.note_held(held);
+      if let Some(l) = self.layer.as_mut() {
+        l.read(&self.img);
       }
-      if let Some(on) = seen {
-        for &wi in wires {
-          rc.wire_state[wi] = on;
-        }
-      }
+      self.stamp_layer();
     }
-    sim::write_state(&rc, &mut p.base);
-    if p.img.width() <= self.img.width() && p.img.height() <= self.img.height() {
-      let now = doc::copy_rect(&self.img, a, b);
-      for (px, now) in p.img.pixels_mut().zip(now.pixels()) {
-        if !(p.shape && *px == doc::CLEAR) {
-          *px = *now;
-        }
-      }
-    }
-    p.img_gen = self.img_gen;
   }
 
   /// Flip or turn the selection (or the whole board) about its center. Recompiles.
   fn turn(&mut self, turn: doc::Turn) {
-    if let Some(m) = self.sel_mask.clone() {
-      let (img, moved) = doc::turn_pixels(&self.img, &m, turn);
-      self.sel_mask = Some(moved.clone());
-      self.sel_outline = None;
-      self.transform(|_| img);
-      return self.turn_watches(|w| m.iter().position(|&p| p == w).map(|i| moved[i]));
-    }
-    if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
-      let (img, moved) = doc::turn_pixels(&self.img, &sel.xys, turn);
-      self.region_anchor = sel.xys.iter().position(|&p| p == anchor).map(|i| moved[i]).or(moved.first().copied());
-      self.moved_xys = Some(moved.clone());
-      self.transform(|_| img);
-      return self.turn_watches(|w| sel.xys.iter().position(|&p| p == w).map(|i| moved[i]));
-    }
     let (w, h) = (self.img.width() as i64, self.img.height() as i64);
-    if let Some((a, b)) = self.sel_rect {
+    // All of the board selected: turn the board, which may change its shape
+    let whole = self.sel_rect.is_some_and(|(a, b)| {
       let (x0, y0, x1, y1) = doc::rect_bounds(a, b);
-      // All of the board: turn the board, which may change its shape
-      if x1 - x0 + 1 < w || y1 - y0 + 1 < h {
-        match doc::turn_rect(&self.img, a, b, turn) {
-          Some((img, rect)) => {
-            self.sel_rect = Some(rect);
-            self.transform(|_| img);
-            let ((nx, ny), (rw, rh)) = (rect.0, (x1 - x0 + 1, y1 - y0 + 1));
-            self.turn_watches(|(x, y)| {
-              let (u, v) = ((x as i64 - x0).rem_euclid(w), (y as i64 - y0).rem_euclid(h));
-              let (tu, tv) = turn.point((u, v), rw, rh);
-              (u < rw && v < rh).then(|| ((nx + tu).rem_euclid(w) as usize, (ny + tv).rem_euclid(h) as usize))
-            });
-          }
-          None => self.message = tr("msg-turn-too-big"),
-        }
-        return;
+      x1 - x0 + 1 >= w && y1 - y0 + 1 >= h
+    });
+    let held = self.held();
+    if !whole && self.lift() {
+      if self.layer.clone().is_some_and(|mut l| l.turn(turn)) {
+        self.change_layer(held, Some(turn), |l| {
+          l.turn(turn);
+        });
+      } else {
+        self.message = tr("msg-turn-too-big");
+        self.set_held(held);
+        self.compile();
       }
+      return;
     }
     self.transform(|img| doc::turn_image(img, turn));
-    self.turn_watches(|(x, y)| {
+    let turned = |&(x, y): &(usize, usize)| {
       let (x, y) = turn.point((x as i64, y as i64), w, h);
-      (x >= 0 && y >= 0).then_some((x as usize, y as usize))
-    });
+      (x.max(0) as usize, y.max(0) as usize)
+    };
+    self.set_watches(self.watches.iter().map(turned).collect());
     if self.sel_rect.is_some() {
       let (w, h) = self.img.dimensions();
       self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
@@ -618,12 +626,6 @@ impl EditorApp {
     if (self.img.width() as i64, self.img.height() as i64) != (w, h) {
       self.fit_pending = true;
     }
-  }
-
-  /// Watches on pixels that `turned` moves go along with them.
-  fn turn_watches(&mut self, turned: impl Fn((usize, usize)) -> Option<(usize, usize)>) {
-    let to = self.watches.iter().map(|&w| turned(w).unwrap_or(w)).collect();
-    self.set_watches(to);
   }
 
   fn with_storage(storage: Option<&dyn eframe::Storage>) -> Self {
@@ -666,7 +668,8 @@ impl EditorApp {
       show_minimap: true,
       drag: None,
       move_drag: None,
-      placed: None,
+      layer: None,
+      share_fits: None,
       cursor_pan: false,
       sel_rect: None,
       clipboard: None,
@@ -903,6 +906,7 @@ impl EditorApp {
   fn load_image(&mut self, img: RgbaImage) {
     self.img = img;
     self.stop_run();
+    self.layer = None;
     self.sel_rect = None;
     self.pasting = false;
     self.region_anchor = None;
@@ -977,20 +981,25 @@ impl EditorApp {
 
   fn undo(&mut self) {
     let switched = self.history.undo_switches_board();
-    if self.history.undo(&mut self.img, &mut self.name, &mut self.watches) {
-      self.after_history(switched);
+    let restores = self.history.undo_restores_held();
+    let mut held = self.held();
+    if self.history.undo(&mut self.img, &mut self.name, &mut self.watches, &mut held) {
+      self.after_history(switched, restores.then_some(held));
     }
   }
 
   fn redo(&mut self) {
     let switched = self.history.redo_switches_board();
-    if self.history.redo(&mut self.img, &mut self.name, &mut self.watches) {
-      self.after_history(switched);
+    let restores = self.history.redo_restores_held();
+    let mut held = self.held();
+    if self.history.redo(&mut self.img, &mut self.name, &mut self.watches, &mut held) {
+      self.after_history(switched, restores.then_some(held));
     }
   }
 
-  /// After an undo or redo; `switched` if it went to another board.
-  fn after_history(&mut self, switched: bool) {
+  /// After an undo or redo; `switched` if it went to another board, `held` if
+  /// it gave a selection back.
+  fn after_history(&mut self, switched: bool, held: Option<Held>) {
     self.after_edit();
     if switched {
       // The run, and what was selected, were the other board's
@@ -999,8 +1008,15 @@ impl EditorApp {
       self.sel_mask = None;
       self.region_anchor = None;
       self.moved_xys = None;
-      self.placed = None;
+      self.layer = None;
       self.fit_pending = true;
+      self.compile();
+      return;
+    }
+    if let Some(held) = held {
+      let resized = self.size_changed();
+      self.set_held(held);
+      self.fit_pending |= resized;
       self.compile();
       return;
     }
@@ -1256,7 +1272,12 @@ impl EditorApp {
   }
 
   fn copy(&mut self) {
-    let copied = if let Some((a, b)) = self.sel_rect {
+    let layer = self.held().layer;
+    let copied = if let Some(l) = layer.filter(|l| l.kind == Kind::Rect) {
+      // What floats, not the board under it
+      self.clipboard_shape = l.is_shape();
+      (*l.img).clone()
+    } else if let Some((a, b)) = self.sel_rect {
       self.clipboard_shape = false;
       doc::copy_rect(&self.img, a, b)
     } else if let Some(sel) = &self.region_sel {
@@ -1281,6 +1302,7 @@ impl EditorApp {
   fn select_all(&mut self) {
     let (w, h) = self.img.dimensions();
     self.tool = Tool::Select;
+    self.layer = None;
     self.region_anchor = None;
     self.moved_xys = None;
     self.sel_mask = None;
@@ -1288,7 +1310,18 @@ impl EditorApp {
     self.refresh_region_selection();
   }
 
+  /// Clear the selection. What floats is taken away, and the board under it
+  /// is as it was.
   fn delete_selection(&mut self) {
+    let held = self.held();
+    if let Some(l) = self.layer.take() {
+      let before = std::mem::replace(&mut self.img, (*l.base).clone());
+      self.history.push(before);
+      self.history.note_held(held);
+      self.after_edit();
+      self.deselect();
+      return;
+    }
     if let Some((a, b)) = self.sel_rect {
       self.edit(|img| doc::clear_rect(img, a, b));
     } else if let Some(m) = self.sel_mask.clone() {
@@ -1658,27 +1691,21 @@ impl EditorApp {
     }
     if let Some(m) = self.move_drag.take() {
       // Put back what was being moved, still selected
-      match m.what {
-        Moving::Placed(at) => self.redraw_placed(at),
-        Moving::Rect(a, b) => {
-          self.img = m.before;
-          self.sel_rect = Some((a, b));
-          self.after_edit();
-        }
-        Moving::Pixels(xys, anchor) => {
-          self.img = m.before;
-          self.region_anchor = Some(anchor);
-          self.moved_xys = Some(xys);
-          self.after_edit();
-        }
-      }
+      self.img = m.before;
+      self.after_edit();
+      self.set_held(m.held);
       self.compile();
       return;
     }
+    self.deselect();
+  }
+
+  fn deselect(&mut self) {
     self.sel_rect = None;
     self.region_anchor = None;
     self.moved_xys = None;
     self.sel_mask = None;
+    self.layer = None;
     self.refresh_region_selection();
   }
 
@@ -1705,6 +1732,7 @@ impl EditorApp {
     }
     let inverted: Vec<(usize, usize)> = (0..h as usize).flat_map(|y| (0..w as usize).map(move |x| (x, y))).filter(|&(x, y)| !selected(x, y)).collect();
     drop(selected);
+    self.layer = None;
     self.sel_rect = None;
     self.region_anchor = None;
     self.moved_xys = None;
@@ -1748,13 +1776,21 @@ impl EditorApp {
       let (w, h) = (self.img.width() as i64, self.img.height() as i64);
       let o = if self.show_wrap { o } else { (o.0.rem_euclid(w), o.1.rem_euclid(h)) };
       let (cw, ch) = (clip.width() as i64, clip.height() as i64);
+      let held = self.held();
       let base = self.img.clone();
       let shape = self.paste_shape;
-      let changed = self.edit(|img| doc::paste_shape(img, &clip, o.0, o.1, shape));
+      let placed = Layer::placed(base.clone(), clip.clone(), o, shape).draw();
+      let changed = placed != base && self.edit(|img| {
+        *img = placed;
+        true
+      });
+      if changed {
+        self.history.note_held(held);
+      }
       // It floats, selected whole (hanging off the edge where it wraps), for the Cursor to move
       let off = o.0 < 0 || o.1 < 0 || o.0 + cw > w || o.1 + ch > h;
       self.message = if off && !self.show_wrap { tr("msg-paste-wrapped") } else { tr("msg-placed") };
-      self.float_placed(base, clip, o, changed);
+      self.float_placed(base, clip, o, shape, changed);
     }
     self.pasting = false;
   }
@@ -2010,10 +2046,11 @@ impl EditorApp {
           self.save_png();
         }
         let web = io::page_url().is_some();
+        let fits = web && self.fits_share_link();
         if ui
-          .add_enabled(web, egui::Button::new(tr("file-share-link")))
+          .add_enabled(web && fits, egui::Button::new(tr("file-share-link")))
           .on_hover_text(tr("file-share-link-hint"))
-          .on_disabled_hover_text(tr("file-share-link-web-only"))
+          .on_disabled_hover_text(tr(if web { "msg-share-too-big" } else { "file-share-link-web-only" }))
           .clicked()
         {
           self.copy_share_link(ui.ctx());
@@ -2127,7 +2164,7 @@ impl EditorApp {
         if ui.add(egui::Button::new(tr("view-fit")).shortcut_text(sc("0"))).clicked() {
           self.fit_pending = true;
         }
-        if ui.button(tr("view-actual-pixels")).clicked() {
+        if ui.add_enabled(self.min_zoom() <= 1.0, egui::Button::new(tr("view-actual-pixels"))).clicked() {
           self.zoom_to(1.0, self.last_canvas.center());
         }
         ui.separator();
@@ -2486,7 +2523,7 @@ impl EditorApp {
             let resp = color_chip(ui, px, 18.0).on_hover_text(color.name());
             if resp.clicked() {
               let xys = sel.xys.clone();
-              self.edit(|img| doc::recolor_wires(img, &xys, color));
+              self.recolor_selected(&xys, color);
               if !self.live {
                 self.compile();
               }
@@ -3044,12 +3081,14 @@ impl EditorApp {
         let base = doc::resize(&self.img, to.0, to.1);
         let mut big = base.clone();
         doc::paste_wrapped(&mut big, &img, at.0, at.1);
+        let held = self.held();
         self.transform(|_| big);
+        self.history.note_held(held);
         self.fit_pending = true;
         self.paste_img = None;
         self.paste_from_component = None;
         self.message = tr!("msg-board-expanded", w = to.0, h = to.1);
-        self.float_placed(base, img, at, true);
+        self.float_placed(base, img, at, false, true);
       } else if open && !cancel {
         self.expand_dialog = Some((name, img, o));
       } else {
@@ -3097,12 +3136,16 @@ impl EditorApp {
     let (w, h) = (self.img.width() as f32, self.img.height() as f32);
 
     if self.fit_pending {
-      self.zoom = ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(MIN_ZOOM, 64.0);
+      self.zoom = self.fit_zoom();
       if self.zoom >= 1.0 {
         self.zoom = self.zoom.floor();
       }
       self.pan = Vec2::ZERO;
       self.fit_pending = false;
+    }
+    // The window may have grown, or the board shrunk
+    if self.zoom < self.min_zoom() {
+      self.zoom_to(self.zoom, area.center());
     }
 
     // Zoom (pinch / ctrl+scroll) about the cursor, and scroll to pan
@@ -3425,9 +3468,25 @@ impl EditorApp {
     });
   }
 
+  /// The zoom at which the whole board just fits the canvas
+  fn fit_zoom(&self) -> f32 {
+    let (w, h) = (self.img.width() as f32, self.img.height() as f32);
+    let area = self.last_canvas;
+    ((area.width() - 32.0) / w).min((area.height() - 32.0) / h).clamp(MIN_ZOOM, 64.0)
+  }
+
+  /// As far out as it zooms: the board at half the size that fits, or with
+  /// wrap-around shown, a third, so the copies around it all fit.
+  fn min_zoom(&self) -> f32 {
+    if !self.last_canvas.is_positive() {
+      return MIN_ZOOM;
+    }
+    (self.fit_zoom() / if self.show_wrap { 3.0 } else { 2.0 }).max(MIN_ZOOM)
+  }
+
   /// Set the zoom, keeping the board point under screen point `about` still.
   fn zoom_to(&mut self, zoom: f32, about: Pos2) {
-    let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    let zoom = zoom.clamp(self.min_zoom(), MAX_ZOOM);
     if self.last_canvas.is_positive() {
       let center = self.last_canvas.center() + self.pan;
       self.pan += (about - center) * (1.0 - zoom / self.zoom);
@@ -3446,15 +3505,12 @@ impl EditorApp {
     self.zoom_to(next, self.last_canvas.center());
   }
 
-  /// Fit, then 1×, then 8×, then fit again.
+  /// Fit, then 1×, then 8×, then fit again (skipping what is too far out for the board).
   fn zoom_cycle(&mut self) {
-    let center = self.last_canvas.center();
-    if self.zoom == 1.0 {
-      self.zoom_to(8.0, center);
-    } else if self.zoom == 8.0 {
-      self.fit_pending = true;
-    } else {
-      self.zoom_to(1.0, center);
+    let next = if self.zoom == 8.0 { None } else if self.zoom == 1.0 { Some(8.0) } else { Some(1.0) };
+    match next.map(|z| if z < self.min_zoom() { 8.0 } else { z }).filter(|&z| z >= self.min_zoom()) {
+      Some(z) => self.zoom_to(z, self.last_canvas.center()),
+      None => self.fit_pending = true,
     }
   }
 
@@ -3552,6 +3608,7 @@ impl EditorApp {
             }
           }
           if self.tool == Tool::Select {
+            self.layer = None;
             self.region_anchor = None;
             self.moved_xys = None;
             self.refresh_region_selection();
@@ -3671,14 +3728,11 @@ impl EditorApp {
   /// `p` is the pixel under the pointer, `q` the same moved onto the board (if wrap-around is shown).
   fn cursor_input(&mut self, resp: &egui::Response, pointer: &egui::PointerState, p: (i64, i64), q: (i64, i64), to_px: impl Fn(Pos2) -> (i64, i64)) {
     if resp.clicked() && self.move_drag.is_none() {
-      // A click on the placed layer leaves it floating; off it, sets it down
-      if let Some(p) = self.placed_live() {
-        let (w, h) = (self.img.width() as i64, self.img.height() as i64);
-        if (q.0 - p.at.0).rem_euclid(w) < p.img.width() as i64 && (q.1 - p.at.1).rem_euclid(h) < p.img.height() as i64 {
-          return;
-        }
+      // A click on what floats leaves it floating; off it, sets it down
+      if self.layer_live().is_some() && self.on_selection(q) {
+        return;
       }
-      self.placed = None;
+      self.layer = None;
       if self.rc.is_none() || self.stale() {
         self.compile();
       }
@@ -3694,63 +3748,33 @@ impl EditorApp {
     }
     if resp.drag_started_by(egui::PointerButton::Primary) && self.move_drag.is_none() && !self.cursor_pan {
       let start = pointer.press_origin().map(&to_px).unwrap_or(p);
-      let what = match (self.sel_rect, &self.region_sel, self.region_anchor) {
-        _ if self.placed_live().is_some() => Some(Moving::Placed(self.placed.as_ref().unwrap().at)),
-        (Some((a, b)), _, _) => Some(Moving::Rect(a, b)),
-        (None, Some(sel), Some(anchor)) => Some(Moving::Pixels(sel.xys.clone(), anchor)),
-        _ => None,
-      };
-      if let Some(what) = what {
-        self.move_drag = Some(MoveDrag { before: self.img.clone(), start, offset: (0, 0), what });
+      let held = self.held();
+      if self.lift() {
+        if let Some(from) = self.layer.clone() {
+          self.move_drag = Some(MoveDrag { before: self.img.clone(), held, from, start, offset: (0, 0) });
+        }
       }
     }
     if let Some(mut m) = self.move_drag.take() {
       let offset = (p.0 - m.start.0, p.1 - m.start.1);
       if offset != m.offset {
         m.offset = offset;
-        match &m.what {
-          &Moving::Placed(at) => self.redraw_placed((at.0 + offset.0, at.1 + offset.1)),
-          Moving::Rect(a, b) => {
-            self.img = doc::move_area(&m.before, Some((*a, *b)), offset.0, offset.1);
-            self.sel_rect = Some(doc::moved_rect(&m.before, *a, *b, offset.0, offset.1));
-            self.after_edit();
-          }
-          Moving::Pixels(xys, anchor) => {
-            self.img = doc::move_pixels(&m.before, xys, offset.0, offset.1);
-            self.region_anchor = Some(doc::moved_pixels(&m.before, &[*anchor], offset.0, offset.1)[0]);
-            self.moved_xys = Some(doc::moved_pixels(&m.before, xys, offset.0, offset.1));
-            if let Some(sel) = self.region_sel.as_mut() {
-              sel.xys = self.moved_xys.clone().unwrap();
-            }
-            self.sel_outline = None;
-            self.after_edit();
-          }
+        if let Some(l) = self.layer.as_mut() {
+          l.at = (m.from.at.0 + offset.0, m.from.at.1 + offset.1);
         }
+        self.redraw_layer();
       }
       self.move_drag = Some(m);
     }
     if resp.drag_stopped() || !pointer.any_down() {
       if let Some(m) = self.move_drag.take() {
         if m.offset != (0, 0) {
-          // (The placed layer's undo step is its placing)
-          let (dx, dy) = m.offset;
-          match m.what {
-            Moving::Placed(_) => {}
-            Moving::Rect(a, b) => {
-              self.placed = None;
-              self.history.push(m.before);
-              self.move_watches(dx, dy, |img, (x, y)| doc::in_rect(img, a, b, (x as i64, y as i64)));
-            }
-            Moving::Pixels(xys, _) => {
-              self.placed = None;
-              self.history.push(m.before);
-              self.move_watches(dx, dy, |_, w| xys.contains(&w));
-            }
-          }
           let (w, h) = (self.img.width() as i64, self.img.height() as i64);
           self.message = tr!("msg-moved", x = m.offset.0.rem_euclid(w), y = m.offset.1.rem_euclid(h));
           // Moving always recompiles, so the selection follows what moved
-          self.compile();
+          self.layer_step(m.before, m.held, &m.from, None);
+        } else {
+          self.set_held(m.held);
         }
       }
     }
@@ -4558,6 +4582,10 @@ mod tests {
     h.key(Key::Num0, Modifiers::COMMAND);
     assert_eq!(h.app.zoom, fit);
     // The level in the status bar cycles 1x, 8x, fit
+    h.app.set_image(doc::blank(1200, 700));
+    h.frame(vec![]);
+    let fit = h.app.zoom;
+    assert!(fit < 1.0);
     h.app.zoom_cycle();
     assert_eq!(h.app.zoom, 1.0);
     h.app.zoom_cycle();
@@ -5179,7 +5207,9 @@ mod tests {
     // Selected whole, hanging off the right and bottom edges
     assert_eq!(h.app.sel_rect, Some(((9, 7), (11, 9))));
     h.key(Key::Delete, Modifiers::NONE);
-    assert_eq!((h.px(9, 7), h.px(1, 1), h.px(0, 0)), (doc::CLEAR, doc::CLEAR, doc::CLEAR));
+    assert_eq!((h.px(9, 7), h.px(1, 1), h.px(0, 0)), (EMPTY, EMPTY, EMPTY), "taken away: the board is as it was");
+    h.app.undo();
+    assert!(h.px(9, 7) == inp && h.app.layer_live().is_some(), "undo: back, still floating");
   }
 
   #[test]
@@ -5401,7 +5431,7 @@ mod tests {
     // A click on it keeps it floating; Shift+R turns just it
     h.click(8, 3);
     h.key(Key::R, Modifiers::SHIFT);
-    assert!(h.app.placed_live().is_some());
+    assert!(h.app.layer_live().is_some());
     h.drag((8, 3), (5, 6));
     assert_eq!(h.px(6, 6), inp);
     // One undo takes back the placing, moves and all
@@ -5412,12 +5442,18 @@ mod tests {
     h.app.float(clip);
     h.click(3, 3);
     h.click(9, 9);
-    assert!(h.app.placed.is_none() && h.app.sel_rect.is_none());
+    assert!(h.app.layer.is_none() && h.app.sel_rect.is_none());
     h.app.sel_rect = Some(((3, 3), (4, 4)));
     h.drag((3, 3), (6, 6));
     assert_eq!(h.px(6, 6), inp);
     h.drag((6, 6), (8, 8));
-    assert_eq!(h.px(6, 6), doc::CLEAR, "set down, it covered the output for good");
+    assert_eq!(h.px(6, 6), inp, "a rectangle floats once moved, too: this is what was there");
+    // Set down there, it covers for good
+    h.drag((8, 8), (6, 6));
+    h.click(1, 1);
+    h.app.sel_rect = Some(((6, 6), (7, 7)));
+    h.drag((6, 6), (9, 2));
+    assert_eq!(h.px(6, 6), doc::CLEAR);
   }
 
   #[test]
@@ -5442,13 +5478,21 @@ mod tests {
     let sel = h.app.region_sel.clone().expect("selected");
     let before = h.app.img.clone();
     h.drag((1, 1), (1, 2));
-    let moved = doc::move_pixels(&before, &sel.xys, 0, 1);
+    // The region's pixels moved from where they were at first, whatever they passed over
+    let moved_by = |dx, dy| {
+      let mut out = before.clone();
+      doc::clear_pixels(&mut out, &sel.xys);
+      for (&(x, y), &(nx, ny)) in sel.xys.iter().zip(&doc::moved_pixels(&before, &sel.xys, dx, dy)) {
+        out.put_pixel(nx as u32, ny as u32, *before.get_pixel(x as u32, y as u32));
+      }
+      out
+    };
+    let moved = moved_by(0, 1);
     assert!(h.app.img == moved);
     assert!(h.app.region_sel.as_ref().is_some_and(|s| s.xys.contains(&(1, 2))), "the selection follows");
     assert!(!h.app.stale());
-    let moved_xys = doc::moved_pixels(&before, &sel.xys, 0, 1);
     h.key(Key::ArrowRight, Modifiers::SHIFT);
-    assert!(h.app.img == doc::move_pixels(&moved, &moved_xys, 1, 0), "nudge moves the same pixels again");
+    assert!(h.app.img == moved_by(1, 1), "nudge moves the same pixels again");
     let n = h.app.region_sel.as_ref().map(|s| s.xys.len());
     assert_eq!(n, Some(sel.xys.len()), "the selection stays what was moved, even if it merged");
     h.key(Key::Z, Modifiers::COMMAND);
@@ -6410,7 +6454,7 @@ mod tests {
     for i in 1..=8 { h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]); }
     assert!(h.app.img != placed);
     h.key(Key::Escape, Modifiers::NONE);
-    assert!(h.app.img == placed && h.app.placed_live().is_some());
+    assert!(h.app.img == placed && h.app.layer_live().is_some());
   }
 
   #[test]
@@ -6613,5 +6657,110 @@ mod tests {
     h.app.step(1);
     h.frame(vec![Event::PointerButton { pos: h.at(10, 8), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
     assert!(!h.app.history.can_undo(), "only the run changed pixels");
+  }
+
+  #[test]
+  fn a_turned_selection_keeps_what_it_passes_over() {
+    let xor = Resel::XOR;
+    // A 3x1 wire, with a node above and below its middle
+    let dots = [(4, 5, ON), (5, 5, ON), (6, 5, ON), (5, 3, xor), (5, 7, xor), (5, 4, Resel::Input), (5, 6, Resel::Input)];
+    for region in [false, true] {
+      let mut h = board(12, 12, &dots);
+      let start = h.app.img.clone();
+      h.app.tool = Tool::Cursor;
+      if region { h.click(5, 5) } else { h.app.sel_rect = Some(((4, 5), (6, 5))) }
+      h.frame(vec![]);
+      h.key(Key::R, Modifiers::SHIFT);
+      assert_eq!((h.px(5, 4), h.px(5, 6), h.px(4, 5)), (doc::px_of(ON), doc::px_of(ON), doc::CLEAR));
+      for _ in 0..3 { h.key(Key::R, Modifiers::SHIFT); }
+      assert!(h.app.img == start, "all the way round: nothing lost (region: {region})");
+      // Turn, move away by key, then by mouse: the inputs come back
+      h.key(Key::R, Modifiers::SHIFT);
+      h.key(Key::ArrowRight, Modifiers::SHIFT);
+      h.drag((6, 5), (9, 8));
+      let input = doc::px_of(Resel::Input);
+      assert_eq!((h.px(5, 4), h.px(5, 6), h.px(9, 7)), (input, input, doc::px_of(ON)));
+      // Undo goes back a step at a time, and it still floats
+      h.app.undo();
+      assert_eq!(h.px(6, 4), doc::px_of(ON));
+      h.app.undo();
+      assert_eq!(h.px(5, 4), doc::px_of(ON));
+      assert!(h.app.layer_live().is_some());
+      h.key(Key::R, Modifiers::SHIFT | Modifiers::ALT);
+      assert!(h.app.img == start);
+      h.app.undo();
+      h.app.undo();
+      h.app.redo();
+      h.key(Key::ArrowLeft, Modifiers::SHIFT);
+      assert_eq!(h.px(5, 4), doc::px_of(Resel::Input), "redone, it still floats");
+      // Delete takes it away; a click off it sets it down
+      h.app.delete_selection();
+      assert_eq!((h.px(5, 4), h.px(4, 5), h.px(4, 4)), (input, doc::CLEAR, EMPTY));
+    }
+  }
+
+  #[test]
+  fn inverted_pixels_float_too() {
+    let mut h = board(8, 8, &[(1, 1, ON), (5, 1, Resel::AND)]);
+    h.app.sel_mask = Some(vec![(1, 1), (1, 2)]);
+    let start = h.app.img.clone();
+    for _ in 0..4 { h.app.nudge(1, 0); }
+    assert_eq!((h.px(5, 1), h.px(4, 1)), (doc::px_of(ON), EMPTY));
+    h.app.nudge(1, 0);
+    assert_eq!(h.px(5, 1), doc::px_of(Resel::AND));
+    for _ in 0..5 { h.app.undo(); }
+    assert!(h.app.img == start);
+    assert_eq!(h.app.sel_mask, Some(vec![(1, 1), (1, 2)]), "undo gives the selection back");
+  }
+
+  #[test]
+  fn a_floating_region_can_be_recolored_and_run() {
+    let mut h = board(12, 12, &[(2, 2, ON), (3, 2, ON), (6, 2, Resel::AND), (9, 9, ON)]);
+    h.app.tool = Tool::Cursor;
+    h.click(2, 2);
+    h.drag((2, 2), (6, 2));
+    let xys = h.app.region_sel.as_ref().unwrap().xys.clone();
+    h.app.recolor_selected(&xys, WireColor::Lime);
+    h.app.compile();
+    h.app.step(1);
+    h.drag((6, 2), (2, 6));
+    assert_eq!(h.px(6, 2), doc::px_of(Resel::AND), "still floating after the recolor");
+    assert_eq!((h.px(2, 6), h.px(9, 9)), (doc::px_of(Resel::WireLimeOff), doc::px_of(OFF)), "with the states of the run");
+  }
+
+  #[test]
+  fn zoom_stops_near_the_board() {
+    let mut h = board(16, 16, &[]);
+    let fit = h.app.fit_zoom();
+    for _ in 0..20 { h.key(Key::Minus, Modifiers::COMMAND); }
+    assert!((h.app.zoom - fit / 2.0).abs() < 0.01, "{} of {fit}", h.app.zoom);
+    // The level in the status bar: 1x is too far out for this board
+    h.app.zoom_cycle();
+    h.frame(vec![]);
+    assert!(h.app.zoom >= fit / 2.0);
+    h.app.show_wrap = true;
+    h.app.zoom_to(0.1, h.app.last_canvas.center());
+    assert!((h.app.zoom - fit / 3.0).abs() < 0.01, "room for the copies around");
+    // A smaller part of a big board is as before
+    let h2 = board(3000, 3000, &[]);
+    assert_eq!(h2.app.min_zoom(), MIN_ZOOM);
+  }
+
+  #[test]
+  fn only_small_boards_fit_a_link() {
+    let mut h = board(16, 16, &[(1, 1, ON)]);
+    assert!(h.app.fits_share_link());
+    // Noise does not compress
+    let mut n = 1u32;
+    h.app.edit(|img| {
+      *img = RgbaImage::from_fn(200, 200, |_, _| {
+        n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+        Rgba(n.to_le_bytes())
+      });
+      true
+    });
+    assert!(!h.app.fits_share_link());
+    h.app.undo();
+    assert!(h.app.fits_share_link());
   }
 }

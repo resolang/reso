@@ -68,6 +68,8 @@ With the Cursor, a click selects the whole region under the pointer: one node, o
 
 **Shift+Arrows** nudges the selection one pixel, or the whole board when nothing is selected.
 
+A selection you move, flip or rotate floats over the board: what it passes over comes back when it moves on. Clicking anywhere else, or drawing, sets it down, and it then replaces what is under it. Delete removes only what floats. <!-- Claude-written -->
+
 **Invert selection** in the Edit menu selects every pixel that is not selected; Delete clears them and Shift+Arrows moves them (copy and cut need a rectangle or a region). **Esc** first cancels a paste or a drag, and pressed again, deselects. A paste follows the pointer, centered on it; the arrow keys move it, R and F turn it, and Enter places it. Over the board's edge, it wraps around to the other side. Once placed, it floats with the Cursor tool: drag it to move it again, without disturbing what is under it, and click anywhere else to set it down. <!-- Claude-written -->
 
 ## The torus

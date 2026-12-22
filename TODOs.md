@@ -90,6 +90,7 @@ Later (planned, not in the first version):
 - **Custom palettes.** Engine: make the palette a value (`Palette` struct) instead of `const` tables, passed into `ReselBoard::from`. Editor: palette picker, and save the palette alongside the image (PNG text chunk). Old TODO.
 - ~~**Share by URL.**~~ Done for small boards: File > Copy share link puts the PNG as base64url in the fragment (`#png=`, at most `io::SHARE_MAX` chars); bigger boards are told to share the file. The player reads it too.
 - **Faster drawing of big boards.** Each frame of a run writes every wire's state back into the image (`sim::write_state`) and re-uploads the whole texture, so large boards are slow in the browser. Plan: track which wire groups changed in `iterate()`, write only their pixels, and upload only the dirty rows or tiles of the texture. Measure first with a large board, in the browser, to see whether rendering or `iterate()` dominates.
+- **Reloading a `?src=` link reopens the original over your edits.** The edited board goes to File > Recent, if it fits. Share links (`#png=`) don't, as they are dropped from the address once read (`io::clear_fragment`). `src` could be dropped the same way once the board loads, but then the address no longer points to the circuit.
 - **Select-and-move with auto-generated crossings.** Shelved, see above.
 
 ## New website

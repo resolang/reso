@@ -174,6 +174,8 @@ struct Placed {
   gen: u64,
   /// `img_gen` when last drawn: if it moved on, the circuit ran since
   img_gen: u64,
+  /// Its `CLEAR` pixels are not part of it (a copied region)
+  shape: bool,
   /// Placing it made an undo step (it changed the board)
   undoable: bool,
 }
@@ -257,8 +259,12 @@ pub struct EditorApp {
   cursor_pan: bool,
   sel_rect: Option<((i64, i64), (i64, i64))>,
   clipboard: Option<RgbaImage>,
+  /// The clipboard is a region: only its pixels, not the `CLEAR` ones around them
+  clipboard_shape: bool,
   /// What a paste places while `pasting`: the clipboard, or a component
   paste_img: Option<RgbaImage>,
+  /// `paste_img` is a region, as `clipboard_shape`
+  paste_shape: bool,
   paste_texture: Option<TextureHandle>,
   /// The pixel the paste was last shown over: it stays there while the
   /// pointer is off the board (on the turn bar, say)
@@ -354,6 +360,8 @@ pub struct EditorApp {
   message_seen: String,
   message_at: f64,
   saved_gen: u64,
+  /// The last autosave did not fit in the browser's storage
+  autosave_failed: bool,
   /// `edit_gen` when the board was last opened or saved to a file: unsaved changes when it differs
   file_gen: u64,
   /// The window title last set, to set it only when it changes
@@ -387,7 +395,7 @@ impl EditorApp {
       self.message = tr("msg-share-web-only");
       return;
     };
-    self.message = match doc::encode_png(&self.img).map(|png| io::share_fragment(&png)) {
+    self.message = match doc::encode_png(&self.img).map(|png| io::share_fragment(&png, &self.name)) {
       Ok(Some(frag)) => {
         ctx.copy_text(format!("{page}#{frag}"));
         tr("msg-share-copied")
@@ -492,7 +500,7 @@ impl EditorApp {
     self.sel_mask = None;
     self.sel_outline = None;
     self.tool = Tool::Cursor;
-    self.placed = Some(Placed { base, img, at, gen: self.edit_gen, img_gen: self.img_gen, undoable });
+    self.placed = Some(Placed { base, img, at, gen: self.edit_gen, img_gen: self.img_gen, shape: self.paste_shape, undoable });
   }
 
   /// Draw the placed layer again, at `at` (no undo step: undo takes back the placing)
@@ -507,7 +515,7 @@ impl EditorApp {
     let (w, h) = (p.base.width() as i64, p.base.height() as i64);
     p.at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
     let mut img = p.base.clone();
-    doc::paste_wrapped(&mut img, &p.img, p.at.0, p.at.1);
+    doc::paste_shape(&mut img, &p.img, p.at.0, p.at.1, p.shape);
     self.img = img;
     self.sel_rect = Some(Self::placed_rect(p.at, &p.img));
     self.after_edit();
@@ -522,6 +530,14 @@ impl EditorApp {
   fn sync_placed(&mut self) {
     let Some(p) = self.placed.as_mut().filter(|p| p.img_gen != self.img_gen) else { return };
     let (a, b) = Self::placed_rect(p.at, &p.img);
+    let (w, h) = (self.img.width() as i64, self.img.height() as i64);
+    // Whether the layer covers a board pixel: all of its box, or a region's own pixels
+    let (img, layer, at, shape) = (&self.img, &p.img, p.at, p.shape);
+    let covers = |x: usize, y: usize| {
+      let (x, y) = (x as i64, y as i64);
+      let (u, v) = ((x - at.0).rem_euclid(w), (y - at.1).rem_euclid(h));
+      doc::in_rect(img, a, b, (x, y)) && !(shape && *layer.get_pixel(u as u32, v as u32) == doc::CLEAR)
+    };
     let mut rc = sim::compile(&p.base);
     for wires in &rc.wg.group_to_wires {
       let mut seen = None;
@@ -530,7 +546,7 @@ impl EditorApp {
         let color = WireColor::of(rc.rm.region_to_resel[ri]);
         for &(x, y) in &rc.rm.region_to_xys[ri] {
           let now = doc::resel_of(*self.img.get_pixel(x as u32, y as u32));
-          if WireColor::of(now) == color && !doc::in_rect(&self.img, a, b, (x as i64, y as i64)) {
+          if WireColor::of(now) == color && !covers(x, y) {
             seen = Some(seen == Some(true) || now.wire_state() == Some(true));
           }
         }
@@ -543,7 +559,12 @@ impl EditorApp {
     }
     sim::write_state(&rc, &mut p.base);
     if p.img.width() <= self.img.width() && p.img.height() <= self.img.height() {
-      p.img = doc::copy_rect(&self.img, a, b);
+      let now = doc::copy_rect(&self.img, a, b);
+      for (px, now) in p.img.pixels_mut().zip(now.pixels()) {
+        if !(p.shape && *px == doc::CLEAR) {
+          *px = *now;
+        }
+      }
     }
     p.img_gen = self.img_gen;
   }
@@ -649,7 +670,9 @@ impl EditorApp {
       cursor_pan: false,
       sel_rect: None,
       clipboard: None,
+      clipboard_shape: false,
       paste_img: None,
+      paste_shape: false,
       paste_texture: None,
       paste_at: None,
       paste_from_component: None,
@@ -705,6 +728,7 @@ impl EditorApp {
       component_dialog: None,
       components_auto: true,
       saved_gen: 0,
+      autosave_failed: false,
       file_gen: 0,
       title: String::new(),
       themed: false,
@@ -1225,18 +1249,28 @@ impl EditorApp {
 
   // ---------------------------------------------------------------- clipboard
 
-  fn copy(&mut self) {
-    if let Some((a, b)) = self.sel_rect {
-      self.clipboard = Some(doc::copy_rect(&self.img, a, b));
-      if let Some(c) = &self.clipboard {
-        self.message = tr!("msg-copied", w = c.width(), h = c.height());
-      }
-    }
+  /// A rectangle or a region can be copied (not a pixel selection).
+  fn can_copy(&self) -> bool {
+    self.sel_rect.is_some() || self.region_sel.is_some()
   }
 
-  /// (Only a rectangle: a pixel selection can't be copied, so it isn't deleted either.)
+  fn copy(&mut self) {
+    let copied = if let Some((a, b)) = self.sel_rect {
+      self.clipboard_shape = false;
+      doc::copy_rect(&self.img, a, b)
+    } else if let Some(sel) = &self.region_sel {
+      self.clipboard_shape = true;
+      doc::copy_pixels(&self.img, &sel.xys)
+    } else {
+      return;
+    };
+    self.message = tr!("msg-copied", w = copied.width(), h = copied.height());
+    self.clipboard = Some(copied);
+  }
+
+  /// (What can't be copied isn't deleted either.)
   fn cut(&mut self) {
-    if self.sel_rect.is_some() {
+    if self.can_copy() {
       self.copy();
       self.delete_selection();
     }
@@ -1257,13 +1291,20 @@ impl EditorApp {
     if let Some((a, b)) = self.sel_rect {
       self.edit(|img| doc::clear_rect(img, a, b));
     } else if let Some(m) = self.sel_mask.clone() {
-      self.edit(|img| m.iter().fold(false, |changed, &(x, y)| doc::put(img, x as i64, y as i64, doc::CLEAR) | changed));
+      self.edit(|img| doc::clear_pixels(img, &m));
+    } else if let Some(sel) = self.region_sel.take() {
+      self.edit(|img| doc::clear_pixels(img, &sel.xys));
+      // The region is gone, and its selection with it
+      self.region_anchor = None;
+      self.moved_xys = None;
+      self.refresh_region_selection();
     }
   }
 
   fn start_paste(&mut self) {
     if let Some(clip) = self.clipboard.clone() {
       self.float(clip);
+      self.paste_shape = self.clipboard_shape;
       self.message = tr("msg-paste");
     }
   }
@@ -1271,6 +1312,7 @@ impl EditorApp {
   /// Pick up `img` to place: it follows the pointer until a click places it.
   fn float(&mut self, img: RgbaImage) {
     self.paste_img = Some(img);
+    self.paste_shape = false;
     self.paste_texture = None;
     self.paste_at = None;
     self.paste_from_component = None;
@@ -1324,12 +1366,18 @@ impl EditorApp {
 
   fn import_components(&mut self, name: &str, bytes: &[u8]) {
     match components::import(name, bytes) {
-      Ok(found) if found.is_empty() => self.message = tr!("msg-components-none", name = name),
-      Ok(found) => {
+      Ok((found, skipped)) if found.is_empty() && skipped.is_empty() => self.message = tr!("msg-components-none", name = name),
+      Ok((found, skipped)) => {
         let n = found.len();
-        if self.add_components(found) {
-          self.message = tr!("msg-components-imported", count = n, name = name);
+        if n > 0 && !self.add_components(found) {
+          return; // no room: it has said so
         }
+        let bad = skipped.join(", ");
+        self.message = match (n, skipped.is_empty()) {
+          (_, true) => tr!("msg-components-imported", count = n, name = name),
+          (0, _) => tr!("msg-components-all-unreadable", name = name, files = bad),
+          _ => format!("{}. {}", tr!("msg-components-imported", count = n, name = name), tr!("msg-components-skipped", files = bad)),
+        };
       }
       Err(e) => self.message = tr!("msg-components-not-imported", name = name, error = e),
     }
@@ -1700,7 +1748,8 @@ impl EditorApp {
       let o = if self.show_wrap { o } else { (o.0.rem_euclid(w), o.1.rem_euclid(h)) };
       let (cw, ch) = (clip.width() as i64, clip.height() as i64);
       let base = self.img.clone();
-      let changed = self.edit(|img| doc::paste_wrapped(img, &clip, o.0, o.1));
+      let shape = self.paste_shape;
+      let changed = self.edit(|img| doc::paste_shape(img, &clip, o.0, o.1, shape));
       // It floats, selected whole (hanging off the edge where it wraps), for the Cursor to move
       let off = o.0 < 0 || o.1 < 0 || o.0 + cw > w || o.1 + ch > h;
       self.message = if off && !self.show_wrap { tr("msg-paste-wrapped") } else { tr("msg-placed") };
@@ -2014,13 +2063,13 @@ impl EditorApp {
           self.redo();
         }
         ui.separator();
-        let has_sel = self.sel_rect.is_some();
-        // Copy and cut take a rectangle; a pixel selection can be deleted
-        let can_delete = has_sel || self.sel_mask.is_some();
-        if ui.add_enabled(has_sel, egui::Button::new(tr("edit-copy")).shortcut_text(sc("C"))).clicked() {
+        let can_copy = self.can_copy();
+        // Copy and cut take a rectangle or a region; a pixel selection can be deleted
+        let can_delete = can_copy || self.sel_mask.is_some();
+        if ui.add_enabled(can_copy, egui::Button::new(tr("edit-copy")).shortcut_text(sc("C"))).clicked() {
           self.copy();
         }
-        if ui.add_enabled(has_sel, egui::Button::new(tr("edit-cut")).shortcut_text(sc("X"))).clicked() {
+        if ui.add_enabled(can_copy, egui::Button::new(tr("edit-cut")).shortcut_text(sc("X"))).clicked() {
           self.cut();
         }
         if ui.add_enabled(self.clipboard.is_some(), egui::Button::new(tr("edit-paste")).shortcut_text(sc("V"))).clicked() {
@@ -2823,6 +2872,9 @@ impl EditorApp {
           ui.label(tr!("status-file", name = self.shown_name(), w = self.img.width(), h = self.img.height()));
           if self.stale() {
             ui.colored_label(theme::c().WARN, tr("status-not-compiled"));
+          }
+          if self.autosave_failed {
+            ui.colored_label(theme::c().WARN, tr("status-not-autosaved")).on_hover_text(tr("status-not-autosaved-hint"));
           }
         });
       }
@@ -3712,19 +3764,29 @@ impl eframe::App for EditorApp {
   fn save(&mut self, storage: &mut dyn eframe::Storage) {
     if self.saved_gen != self.img_gen {
       if let Ok(bytes) = doc::encode_png(&self.img) {
-        storage.set_string(KEY_DOC, base64::engine::general_purpose::STANDARD.encode(bytes));
-        storage.set_string(KEY_NAME, self.name.clone());
+        let kept = store(storage, KEY_DOC, base64::engine::general_purpose::STANDARD.encode(bytes));
+        // The name goes with the board: not kept, storage still has the one before
+        if kept {
+          storage.set_string(KEY_NAME, self.name.clone());
+        } else if !self.autosave_failed {
+          self.message = tr("msg-autosave-failed");
+        }
+        self.autosave_failed = !kept;
         self.saved_gen = self.img_gen;
       }
     }
-    storage.set_string(KEY_UNSAVED, if self.unsaved() { "1" } else { "0" }.into());
+    if !self.autosave_failed {
+      storage.set_string(KEY_UNSAVED, if self.unsaved() { "1" } else { "0" }.into());
+    }
     storage.set_string(KEY_SETTINGS, self.settings_string());
     if self.recent.dirty {
       storage.set_string(KEY_RECENT, self.recent.to_storage());
       self.recent.dirty = false;
     }
     if self.components_dirty {
-      storage.set_string(KEY_COMPONENTS, components::to_storage(&self.custom_components));
+      if !store(storage, KEY_COMPONENTS, components::to_storage(&self.custom_components)) {
+        self.message = tr("msg-components-not-stored");
+      }
       self.components_dirty = false;
     }
   }
@@ -3737,6 +3799,13 @@ impl eframe::App for EditorApp {
   fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
     Some(&mut *self)
   }
+}
+
+/// Store a value, and check that it was kept: browsers refuse what does not
+/// fit, which eframe only logs.
+fn store(storage: &mut dyn eframe::Storage, key: &str, value: String) -> bool {
+  storage.set_string(key, value.clone());
+  storage.get_string(key).as_ref() == Some(&value)
 }
 
 /// The segments of the status bar, each shown or not.
@@ -6233,6 +6302,70 @@ mod tests {
     h.app.invert_selection();
     h.frame(vec![Event::Cut]);
     assert!(h.app.clipboard.is_some() || h.px(1, 1) == doc::px_of(ON), "nothing copied, so nothing deleted");
+  }
+
+  #[test]
+  fn a_region_can_be_copied_cut_and_deleted() {
+    let input = doc::px_of(Resel::Input);
+    // An L of wire with an input in its corner
+    let mut h = board(16, 16, &[(2, 2, ON), (2, 3, ON), (3, 3, ON), (3, 2, Resel::Input), (11, 10, Resel::Input)]);
+    let start = h.app.img.clone();
+    h.app.tool = Tool::Cursor;
+    h.click(2, 2);
+    h.frame(vec![Event::Copy]);
+    assert_eq!(h.app.clipboard.as_ref().unwrap().dimensions(), (2, 2));
+    assert!(h.app.img == start);
+    h.app.start_paste();
+    h.app.place_paste((10, 10));
+    h.frame(vec![]);
+    assert_eq!((h.px(10, 10), h.px(10, 11), h.px(11, 11)), (doc::px_of(ON), doc::px_of(ON), doc::px_of(ON)));
+    assert_eq!(h.px(11, 10), input, "only the region lands, not the rest of its box");
+    // Moved after a step: what shows through its corner stays on the board
+    h.app.step(1);
+    h.drag((10, 10), (6, 6));
+    assert_eq!((h.px(6, 6), h.px(7, 6), h.px(11, 10), h.px(10, 10)), (doc::px_of(OFF), EMPTY, input, EMPTY));
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.app.sel_rect = None;
+    h.click(2, 2);
+    h.key(Key::Delete, Modifiers::NONE);
+    assert_eq!((h.px(2, 2), h.px(3, 3), h.px(3, 2)), (doc::CLEAR, doc::CLEAR, input));
+    assert!(h.app.region_sel.is_none());
+    h.click(3, 2);
+    h.frame(vec![Event::Cut]);
+    assert_eq!(h.px(3, 2), doc::CLEAR);
+    assert_eq!(h.app.clipboard.as_ref().unwrap().dimensions(), (1, 1));
+  }
+
+  #[test]
+  fn a_full_storage_is_reported() {
+    /// Storage with room for values up to `max` bytes, like a browser's
+    struct Small {
+      max: usize,
+      kv: std::collections::HashMap<String, String>,
+    }
+    impl eframe::Storage for Small {
+      fn get_string(&self, k: &str) -> Option<String> { self.kv.get(k).cloned() }
+      fn set_string(&mut self, k: &str, v: String) { if v.len() <= self.max { self.kv.insert(k.into(), v); } }
+      fn remove_string(&mut self, k: &str) { self.kv.remove(k); }
+      fn flush(&mut self) {}
+    }
+    let mut st = Small { max: 1 << 20, kv: Default::default() };
+    let mut h = board(8, 8, &[(1, 1, ON)]);
+    h.app.name = "first".into();
+    eframe::App::save(&mut h.app, &mut st);
+    assert!(!h.app.autosave_failed);
+    st.max = 10;
+    h.app.name = "second".into();
+    h.app.edit(|img| doc::put(img, 5, 5, EMPTY) | doc::put(img, 6, 6, doc::px_of(ON)));
+    eframe::App::save(&mut h.app, &mut st);
+    assert!(h.app.autosave_failed);
+    assert_eq!(h.app.message, tr("msg-autosave-failed"));
+    assert_eq!(st.kv[KEY_NAME], "first", "the name stored is still the stored board's");
+    h.frame(vec![]);
+    st.max = 1 << 20;
+    h.app.edit(|img| doc::put(img, 6, 6, EMPTY));
+    eframe::App::save(&mut h.app, &mut st);
+    assert!(!h.app.autosave_failed && st.kv[KEY_NAME] == "second");
   }
 
   #[test]

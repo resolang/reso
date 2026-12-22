@@ -403,6 +403,11 @@ pub fn clear_rect(img: &mut RgbaImage, a: (i64, i64), b: (i64, i64)) -> bool {
   draw_rect(img, a, b, CLEAR, true, true)
 }
 
+/// Clear a set of pixels (to `CLEAR`).
+pub fn clear_pixels(img: &mut RgbaImage, xys: &[(usize, usize)]) -> bool {
+  xys.iter().fold(false, |changed, &(x, y)| put(img, x as i64, y as i64, CLEAR) | changed)
+}
+
 /// Whether (x, y) is inside the selection rectangle, counting its wrapped copies.
 pub fn in_rect(img: &RgbaImage, a: (i64, i64), b: (i64, i64), (x, y): (i64, i64)) -> bool {
   let (x0, y0, w, h) = span(img, a, b);
@@ -433,6 +438,48 @@ pub fn paste_wrapped(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) -> bo
     changed |= put(img, (x + sx as i64).rem_euclid(w), (y + sy as i64).rem_euclid(h), *px);
   }
   changed
+}
+
+/// Paste as `paste_wrapped` does; with `shape`, the `CLEAR` pixels of `src` are
+/// not part of it, and leave the board as it is there.
+pub fn paste_shape(img: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64, shape: bool) -> bool {
+  let mut changed = false;
+  for (sx, sy, px) in src.enumerate_pixels() {
+    if !(shape && *px == CLEAR) {
+      changed |= put_wrapped(img, x + sx as i64, y + sy as i64, *px);
+    }
+  }
+  changed
+}
+
+/// Copy a set of pixels (e.g. a selected region) in the smallest box around
+/// them on the torus, so one that runs over an edge stays in one piece. The
+/// rest of the box is `CLEAR`.
+pub fn copy_pixels(img: &RgbaImage, xys: &[(usize, usize)]) -> RgbaImage {
+  let (w, h) = (img.width() as usize, img.height() as usize);
+  let (x0, cw) = torus_span(xys.iter().map(|p| p.0), w);
+  let (y0, ch) = torus_span(xys.iter().map(|p| p.1), h);
+  let mut out = RgbaImage::from_pixel(cw as u32, ch as u32, CLEAR);
+  for &(x, y) in xys {
+    out.put_pixel(((x + w - x0) % w) as u32, ((y + h - y0) % h) as u32, *img.get_pixel(x as u32, y as u32));
+  }
+  out
+}
+
+/// The shortest stretch of a circle of `n` that holds all of `at`: (start, length)
+fn torus_span(at: impl Iterator<Item = usize>, n: usize) -> (usize, usize) {
+  let mut at: Vec<usize> = at.collect();
+  at.sort_unstable();
+  at.dedup();
+  let (Some(&first), Some(&last)) = (at.first(), at.last()) else { return (0, 1) };
+  // All but the widest gap; the gap over the edge first, to stay on the board if it can
+  let (mut start, mut gap) = (first, first + n - last);
+  for pair in at.windows(2) {
+    if pair[1] - pair[0] > gap {
+      (start, gap) = (pair[1], pair[1] - pair[0]);
+    }
+  }
+  (start, n - gap + 1)
 }
 
 /// Move the pixels in `rect` (or the whole board, if None) by (dx, dy),
@@ -680,6 +727,29 @@ pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn copied_pixels_keep_their_shape_over_the_edge() {
+    let on = px_of(Resel::WireOrangeOn);
+    let mut img = blank(8, 6);
+    // Over the right edge: columns 7, 0 and 1
+    let xys = [(7, 2), (0, 2), (1, 3)];
+    for (x, y) in xys {
+      img.put_pixel(x as u32, y as u32, on);
+    }
+    let c = copy_pixels(&img, &xys);
+    assert_eq!(c.dimensions(), (3, 2));
+    let row = |y| (0..3).map(|x| *c.get_pixel(x, y)).collect::<Vec<_>>();
+    assert_eq!((row(0), row(1)), (vec![on, on, CLEAR], vec![CLEAR, CLEAR, on]));
+    // Pasted as a shape, the rest of its box leaves the board alone
+    let deco = Rgba([9, 9, 9, 255]);
+    let mut to = RgbaImage::from_pixel(8, 6, deco);
+    assert!(paste_shape(&mut to, &c, 7, 2, true));
+    assert_eq!((*to.get_pixel(7, 2), *to.get_pixel(1, 2), *to.get_pixel(1, 3)), (on, deco, on));
+    assert_eq!(copy_pixels(&img, &[(4, 4)]).dimensions(), (1, 1));
+    let all: Vec<_> = (0..8).map(|x| (x, 0)).collect();
+    assert_eq!(copy_pixels(&img, &all).dimensions(), (8, 1));
+  }
 
   #[test]
   fn thumbnails_sample_big_boards() {

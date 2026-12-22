@@ -425,7 +425,7 @@ mod tests {
   #[test]
   fn loads_a_board_from_a_share_link() {
     let bytes = include_bytes!("../../reso/src/testing/test_half_adder.png");
-    let png = crate::io::share_fragment(bytes).unwrap().trim_start_matches("png=").to_string();
+    let png = crate::io::share_fragment(bytes, "").unwrap().trim_start_matches("png=").to_string();
     let opts = PlayerOptions::from_lookup(|k| (k == "png").then(|| png.clone()));
     let ctx = egui::Context::default();
     let mut p = Player::with_options(opts);

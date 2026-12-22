@@ -576,25 +576,29 @@ pub fn export_zip(custom: &[Component]) -> Result<Vec<u8>, String> {
   Ok(zip::write(&files))
 }
 
-/// Components from a .zip (each PNG in it) or a single PNG, named after their files.
-pub fn import(name: &str, bytes: &[u8]) -> Result<Vec<Component>, String> {
+/// Components from a .zip (each PNG in it) or a single PNG, named after their
+/// files; and the names of the PNGs in the .zip that could not be read.
+pub fn import(name: &str, bytes: &[u8]) -> Result<(Vec<Component>, Vec<String>), String> {
   let stem = |n: &str| {
     let file = n.rsplit(['/', '\\']).next().unwrap_or(n);
     clean_name(file.strip_suffix(".png").or_else(|| file.strip_suffix(".PNG")).unwrap_or(file))
   };
   if !bytes.starts_with(b"PK") {
-    return Ok(vec![Component { name: stem(name), img: doc::decode_png(bytes)?, builtin: false }]);
+    return Ok((vec![Component { name: stem(name), img: doc::decode_png(bytes)?, builtin: false }], Vec::new()));
   }
-  let mut out = Vec::new();
+  let (mut out, mut skipped) = (Vec::new(), Vec::new());
   for (file, data) in zip::read(bytes)? {
     let base = file.rsplit('/').next().unwrap_or(&file);
     // Skip folders, other files, and the hidden files macOS adds to zips
     if !base.to_lowercase().ends_with(".png") || base.starts_with("._") || file.starts_with("__MACOSX/") {
       continue;
     }
-    out.push(Component { name: stem(&file), img: doc::decode_png(&data)?, builtin: false });
+    match data.and_then(|d| doc::decode_png(&d)) {
+      Ok(img) => out.push(Component { name: stem(&file), img, builtin: false }),
+      Err(_) => skipped.push(clean_name(base)),
+    }
   }
-  Ok(out)
+  Ok((out, skipped))
 }
 
 /// Just enough of the .zip format: writing without compression (PNGs are
@@ -658,8 +662,11 @@ mod zip {
     b.get(i..i + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize).ok_or_else(|| "zip: cut short".to_string())
   }
 
-  /// Every file in the zip: (path, contents).
-  pub fn read(b: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+  /// A file in a zip: its path, and its contents or what is wrong with them
+  pub type File = (String, Result<Vec<u8>, String>);
+
+  /// Every file in the zip. Err if the zip's own directory can't be read.
+  pub fn read(b: &[u8]) -> Result<Vec<File>, String> {
     // The end record is last, before a comment of at most 64 KiB
     let end = (0..b.len().saturating_sub(21)).rev().take(65_536 + 22).find(|&i| u32_at(b, i) == Ok(END as usize)).ok_or("not a zip file")?;
     let count = u16_at(b, end + 10)?;
@@ -674,22 +681,28 @@ mod zip {
       let (extra, comment, local) = (u16_at(b, at + 30)?, u16_at(b, at + 32)?, u32_at(b, at + 42)?);
       let name = String::from_utf8_lossy(b.get(at + 46..at + 46 + name_len).ok_or("zip: cut short")?).into_owned();
       at += 46 + name_len + extra + comment;
-      if u32_at(b, local)? != LOCAL as usize {
-        return Err("zip: bad file header".into());
-      }
-      let start = local + 30 + u16_at(b, local + 26)? + u16_at(b, local + 28)?;
-      let raw = b.get(start..start + size).ok_or("zip: cut short")?;
-      let data = match method {
-        0 => raw.to_vec(),
-        8 => miniz_oxide::inflate::decompress_to_vec(raw).map_err(|e| format!("zip: {e:?}"))?,
-        m => return Err(format!("zip: {name}: unknown compression ({m})")),
-      };
-      if crc32fast::hash(&data) != crc {
-        return Err(format!("zip: {name} is damaged"));
-      }
+      let data = contents(b, local, size, method, crc);
       files.push((name, data));
     }
     Ok(files)
+  }
+
+  /// The contents of the file whose own header is at `local`
+  fn contents(b: &[u8], local: usize, size: usize, method: usize, crc: u32) -> Result<Vec<u8>, String> {
+    if u32_at(b, local)? != LOCAL as usize {
+      return Err("zip: bad file header".into());
+    }
+    let start = local + 30 + u16_at(b, local + 26)? + u16_at(b, local + 28)?;
+    let raw = b.get(start..start + size).ok_or("zip: cut short")?;
+    let data = match method {
+      0 => raw.to_vec(),
+      8 => miniz_oxide::inflate::decompress_to_vec(raw).map_err(|e| format!("zip: {e:?}"))?,
+      m => return Err(format!("zip: unknown compression ({m})")),
+    };
+    if crc32fast::hash(&data) != crc {
+      return Err("zip: damaged".into());
+    }
+    Ok(data)
   }
 }
 
@@ -957,7 +970,7 @@ mod tests {
     let bytes = export_zip(&custom).unwrap();
     let names: Vec<String> = zip::read(&bytes).unwrap().into_iter().map(|(n, _)| n).collect();
     assert_eq!(names, ["Adder.png", "adder 2.png", "a_b_c.png"]);
-    let back = import("parts.zip", &bytes).unwrap();
+    let back = import("parts.zip", &bytes).unwrap().0;
     assert_eq!(back.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Adder", "adder 2", "a_b_c"]);
     assert_eq!(back[1].img, custom[1].img);
   }
@@ -992,11 +1005,18 @@ mod tests {
     }
     let end = bytes.len() - 22;
     bytes[end + 16..end + 20].copy_from_slice(&(cd as u32).to_le_bytes());
-    let back = import("parts.zip", &bytes).unwrap();
+    let back = import("parts.zip", &bytes).unwrap().0;
     assert_eq!(back.len(), 1);
     assert_eq!((back[0].name.as_str(), &back[0].img), ("xor", &from_ascii(XOR)));
     // A single PNG works too; junk does not
-    assert_eq!(import("Mine.png", &png).unwrap()[0].name, "Mine");
+    assert_eq!(import("Mine.png", &png).unwrap().0[0].name, "Mine");
     assert!(import("x.zip", b"PK\x03\x04nonsense").is_err());
+    // A PNG that can't be read, or is damaged in the zip, doesn't keep the others out
+    let mut bytes = zip::write(&[("good.png".into(), png.clone()), ("sub/bad.png".into(), b"not a png".to_vec()), ("hurt.png".into(), png.clone())]);
+    let at = bytes.windows(8).position(|w| w == b"hurt.png").unwrap() + 8 + png.len() / 2;
+    bytes[at] ^= 0xff;
+    let (found, skipped) = import("x.zip", &bytes).unwrap();
+    assert_eq!(found.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["good"]);
+    assert_eq!(skipped, ["bad.png", "hurt.png"]);
   }
 }

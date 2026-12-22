@@ -63,11 +63,12 @@ When zoomed in, input, AND, XOR and output pixels show their symbols (+ & ^ =); 
 With the Cursor, a click selects the whole region under the pointer: one node, or a whole wire group (wires joined through [crossings](./crossings.md)). When zoomed in, what a click would select is outlined faintly under the pointer, and the selection has a white outline. The side panel then shows its class, state and neighbours. <!-- Claude-written --> From there you can:
 
 - **Recolor** a wire group to orange, sapphire or lime, keeping each wire's on or off state.
+- **Copy**, **cut** or **delete** it. Pasting a region places only its own pixels, not the box around them. <!-- Claude-written -->
 - **Watch** a wire group. While running, the editor pauses on the step where a watched group turns on or off, and says which. Watched groups have a yellow ring.
 
 **Shift+Arrows** nudges the selection one pixel, or the whole board when nothing is selected.
 
-**Invert selection** in the Edit menu selects every pixel that is not selected; Delete clears them and Shift+Arrows moves them (copy and cut need a rectangle). **Esc** first cancels a paste or a drag, and pressed again, deselects. A paste follows the pointer, centered on it; the arrow keys move it, R and F turn it, and Enter places it. Over the board's edge, it wraps around to the other side. Once placed, it floats with the Cursor tool: drag it to move it again, without disturbing what is under it, and click anywhere else to set it down. <!-- Claude-written -->
+**Invert selection** in the Edit menu selects every pixel that is not selected; Delete clears them and Shift+Arrows moves them (copy and cut need a rectangle or a region). **Esc** first cancels a paste or a drag, and pressed again, deselects. A paste follows the pointer, centered on it; the arrow keys move it, R and F turn it, and Enter places it. Over the board's edge, it wraps around to the other side. Once placed, it floats with the Cursor tool: drag it to move it again, without disturbing what is under it, and click anywhere else to set it down. <!-- Claude-written -->
 
 ## The torus
 
@@ -104,7 +105,7 @@ In the File menu:
 - **Recent** keeps the last five boards you moved away from (by opening another, or making a new one), with a picture of each, between visits. Opening a board can be undone. <!-- Claude-written -->
 - **Open URL…** opens a PNG from the web. In the browser, `?src=<url>` in the page address opens one at startup.
 - **Export GIF…** records the run as an animated GIF.
-- **Copy share link** (browser only) copies a link with the board itself inside it, after `#png=`. This works for small boards only; for bigger ones, share the PNG. The part after `#` stays in the browser and is never sent to a server.
+- **Copy share link** (browser only) copies a link with the board itself inside it, after `#png=`. This works for small boards only; for bigger ones, share the PNG. The part after `#` stays in the browser and is never sent to a server. The link also holds the board's name. <!-- Claude-written -->
 
 ## Theme
 

@@ -21,6 +21,8 @@
 - Editor: dropping a component too big for the board (or as big: it would touch itself across the edges) offers to expand the board to fit, with a pixel to spare on each side, and places it there. Cancel keeps it in hand; one undo takes back both.
 - Editor and player: the Play button no longer has a status light (it stays pressed in while running).
 - Editor: a components panel on the right, shown and hidden by the tab on its edge (it starts hidden in narrow windows). Built-in components are tiny circuits in white boxes, their pins the wires through the box's edge (inputs left, outputs right, orange, so components placed side by side connect): NOT, AND, OR, XOR, NAND, a half adder, a full adder, a set/reset latch, oscillators (2 and 4 steps), a pulse every 4 steps, a seven-segment display, and a hex decoder for it (four bits in; its outputs meet the display's pins when placed against its left side). Click one and click the board to place it, or drag it onto the board; the clipboard is left alone. Search by name at the top; Swap… changes the wire colors of what you place, as Board > Swap wire colors does, and a component turned while placing comes out turned the next time too (until Original colors and turn). Your own components: Add selection… keeps the selected rectangle (kept with the settings; right-click to rename or delete), and Export… and Import… move them as a .zip of PNGs (Import also takes one PNG, and a .zip dropped on the window imports too).
+- Editor: copy, cut and delete work on a region selected with the Cursor. Pasting one places only its own pixels, not the box around them.
+- Editor: share links carry the board's name.
 
 ### Fixed
 
@@ -30,6 +32,8 @@
 - Editor: tool, undo, paste and other board keys wait until a stroke or a move ends. Pressed in the middle of one, they could leave a stroke that could not be undone, or erase later edits.
 - Editor: moving a placed paste no longer turns the wires around it back to how they were when it was placed, or erases edits made since. The run holds still while part of the board is being dragged.
 - Editor: undoing the opening of a board also ends that board's run, so Reset can't bring it back under the other board's name.
+- Editor: a warning when an autosave does not fit in the browser's storage, in the status bar until one fits again.
+- Editor: importing a .zip of components skips PNGs that can't be read, and names them, instead of importing none.
 - Editor: Cut does nothing with a pixel selection (which can't be copied), instead of deleting it. Select all replaces a selected region. Esc during a move also puts the selection back.
 - Editor: watches move with their wires when the board or a selection is moved, flipped or rotated, and undo takes them back.
 - Editor: flipping and rotating from the Board menu act on what is in hand, like the keys.

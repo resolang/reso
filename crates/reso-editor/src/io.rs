@@ -75,11 +75,41 @@ pub fn fetch_url(url: &str, inbox: Inbox, ctx: eframe::egui::Context) {
 /// which is plenty for small circuits.
 pub const SHARE_MAX: usize = 7000;
 
-/// The board as a link fragment, `png=<base64url PNG>`, or None if it's too big.
-pub fn share_fragment(png: &[u8]) -> Option<String> {
+/// The board as a link fragment, `png=<base64url PNG>`, or None if it's too big;
+/// then `&name=<its name>`, if it has one and there is room.
+pub fn share_fragment(png: &[u8], name: &str) -> Option<String> {
   use base64::Engine as _;
   let frag = format!("png={}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(png));
-  (frag.len() <= SHARE_MAX).then_some(frag)
+  if frag.len() > SHARE_MAX {
+    return None;
+  }
+  let named = format!("{frag}&name={}", percent_encode(name));
+  Some(if !name.is_empty() && named.len() <= SHARE_MAX { named } else { frag })
+}
+
+/// Text made safe for a link: all but letters, digits and - _ . ~ as %XX (UTF-8).
+fn percent_encode(s: &str) -> String {
+  s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// %XX back to text; a % that starts no such code stays as it is.
+fn percent_decode(s: &str) -> String {
+  let b = s.as_bytes();
+  let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16));
+  let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+  while i < b.len() {
+    match (b[i], hex(i + 1), hex(i + 2)) {
+      (b'%', Some(hi), Some(lo)) => {
+        out.push((hi * 16 + lo) as u8);
+        i += 3;
+      }
+      (c, ..) => {
+        out.push(c);
+        i += 1;
+      }
+    }
+  }
+  String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Decode the `png` parameter of a share link.
@@ -93,7 +123,7 @@ pub fn decode_share(value: &str) -> Result<Vec<u8>, String> {
 fn param_in(list: &str, name: &str) -> Option<String> {
   list.trim_start_matches(['?', '#']).split('&').find_map(|kv| {
     let (k, v) = kv.split_once('=')?;
-    (k == name).then(|| v.to_string())
+    (k == name).then(|| percent_decode(v))
   })
 }
 
@@ -212,13 +242,21 @@ mod tests {
   #[test]
   fn share_links_roundtrip_and_are_capped() {
     let png = doc_png(8);
-    let frag = share_fragment(&png).expect("small boards fit");
+    let frag = share_fragment(&png, "").expect("small boards fit");
     let value = param_in(&format!("#{frag}&x=1"), "png").unwrap();
     assert!(!value.contains(['+', '/', '=']), "URL-safe");
     assert_eq!(decode_share(&value).unwrap(), png);
     assert!(decode_share("!!").is_err());
     // A big noisy board does not fit
-    assert!(share_fragment(&vec![7u8; SHARE_MAX]).is_none());
+    assert!(share_fragment(&vec![7u8; SHARE_MAX], "").is_none());
+    // With its name, whatever is in it
+    let name = "R&D #1: 50% = ½ + é";
+    let frag = share_fragment(&png, name).unwrap();
+    assert!(frag.is_ascii() && !frag.contains(' '));
+    assert_eq!(param_in(&frag, "name").as_deref(), Some(name));
+    assert_eq!(decode_share(&param_in(&frag, "png").unwrap()).unwrap(), png);
+    assert_eq!(percent_decode("100%&%zz%4"), "100%&%zz%4");
+    assert_eq!(share_fragment(&png, &"x".repeat(SHARE_MAX)), share_fragment(&png, ""), "too long a name is left out");
   }
 
   fn doc_png(side: u32) -> Vec<u8> {

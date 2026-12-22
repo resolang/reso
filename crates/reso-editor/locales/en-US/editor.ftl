@@ -412,6 +412,9 @@ status-inputs = inputs { $count }
 status-logic = logic { $count }
 status-outputs = outputs { $count }
 status-not-compiled = (not compiled)
+# After the board's name, while the last autosave did not fit in the browser's storage.
+status-not-autosaved = (not autosaved)
+status-not-autosaved-hint = Browser storage is full, so changes will be lost when this page closes. Save a PNG to keep them.
 # Number of wire groups being watched (see sel-watch).
 status-watching = watching { $count }
 status-clear = Clear
@@ -466,6 +469,8 @@ msg-watch-tripped = Paused at step { $steps }: a watched wire turned { $on ->
     }
 msg-back-to = Back to step { $steps }
 msg-reset = Reset to the start of the run
+# Shown once, when an autosave stops fitting in the browser's storage.
+msg-autosave-failed = Autosave failed: browser storage is full. Save a PNG to keep your changes
 msg-copied = Copied { $w }x{ $h }
 msg-paste = Click to place. Esc or right-click to cancel.
 # Status bar, just after a paste or component is placed: it still floats, selected.
@@ -481,6 +486,13 @@ msg-components-imported = { $count ->
         [one] Imported 1 component
        *[other] Imported { $count } components
     } from { $name }
+# Follows msg-components-imported and a period, when some PNGs in the .zip could
+# not be read. $files lists their names, separated by commas.
+msg-components-skipped = Skipped (not readable): { $files }
+# When none of the PNGs in the .zip could be read
+msg-components-all-unreadable = Nothing imported from { $name }. Not readable: { $files }
+# Status bar: the browser's storage is full, so the user's components will be gone after a reload.
+msg-components-not-stored = Your components were not stored: browser storage is full. Export them to keep them
 msg-components-not-imported = Could not import { $name }: { $error }
 msg-components-exported = { $count ->
         [one] Exported 1 component

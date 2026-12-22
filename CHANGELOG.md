@@ -22,6 +22,26 @@
 - Editor and player: the Play button no longer has a status light (it stays pressed in while running).
 - Editor: a components panel on the right, shown and hidden by the tab on its edge (it starts hidden in narrow windows). Built-in components are tiny circuits in white boxes, their pins the wires through the box's edge (inputs left, outputs right, orange, so components placed side by side connect): NOT, AND, OR, XOR, NAND, a half adder, a full adder, a set/reset latch, oscillators (2 and 4 steps), a pulse every 4 steps, a seven-segment display, and a hex decoder for it (four bits in; its outputs meet the display's pins when placed against its left side). Click one and click the board to place it, or drag it onto the board; the clipboard is left alone. Search by name at the top; Swap… changes the wire colors of what you place, as Board > Swap wire colors does, and a component turned while placing comes out turned the next time too (until Original colors and turn). Your own components: Add selection… keeps the selected rectangle (kept with the settings; right-click to rename or delete), and Export… and Import… move them as a .zip of PNGs (Import also takes one PNG, and a .zip dropped on the window imports too).
 
+### Fixed
+
+- Editor (native): opening a file with Cmd+O could freeze the editor.
+- Editor: Shift+Arrows on a moved region could crash after the board was made smaller. Undoing the move no longer leaves the wrong pixels selected.
+- Editor: moving a paste that had changed nothing where it was placed can be undone.
+- Editor: tool, undo, paste and other board keys wait until a stroke or a move ends. Pressed in the middle of one, they could leave a stroke that could not be undone, or erase later edits.
+- Editor: moving a placed paste no longer turns the wires around it back to how they were when it was placed, or erases edits made since. The run holds still while part of the board is being dragged.
+- Editor: undoing the opening of a board also ends that board's run, so Reset can't bring it back under the other board's name.
+- Editor: Cut does nothing with a pixel selection (which can't be copied), instead of deleting it. Select all replaces a selected region. Esc during a move also puts the selection back.
+- Editor: watches move with their wires when the board or a selection is moved, flipped or rotated, and undo takes them back.
+- Editor: flipping and rotating from the Board menu act on what is in hand, like the keys.
+- Editor: Reset no longer marks a board without edits as unsaved, and a stroke that draws nothing is not an undo step.
+- Editor: deleting a component while renaming another no longer renames the wrong one. Settings load even if the saved board can't. Names of opened files lose `.PNG` as well as `.png`.
+- Player: Space on the focused Play button works, and a `speed` that is not a number is ignored.
+- CLI: a GIF that could not be written completely is an error.
+
+### Changed
+
+- Engine: compiling is faster (about a third less time on big boards).
+
 ## 0.1.1 (2026-12-20)
 
 ### Added

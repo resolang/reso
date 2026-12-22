@@ -36,7 +36,7 @@ pub struct PlayerOptions {
 
 impl Default for PlayerOptions {
   fn default() -> Self {
-    PlayerOptions { src: None, autoplay: true, speed: 8.0, controls: true, theme: egui::ThemePreference::System, look: theme::Look::Aqua, png: None }
+    PlayerOptions { src: None, autoplay: true, speed: sim::SPEED_DEFAULT, controls: true, theme: egui::ThemePreference::System, look: theme::Look::Aqua, png: None }
   }
 }
 
@@ -230,7 +230,7 @@ impl Player {
 
     if !self.opts.controls {
       // Without controls, space and click still play/pause
-      if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+      if space_pressed(&ctx) {
         self.running = !self.running;
       }
     }
@@ -284,7 +284,7 @@ impl Player {
         }
       });
     });
-    if ui.input(|i| i.key_pressed(egui::Key::Space)) && ready {
+    if space_pressed(ui.ctx()) && ready {
       self.running = !self.running;
     }
   }
@@ -334,6 +334,11 @@ impl Player {
       painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Outside);
     }
   }
+}
+
+/// Space, unless a control has the keyboard focus: Space presses that instead.
+fn space_pressed(ctx: &egui::Context) -> bool {
+  !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Space))
 }
 
 impl eframe::App for Player {
@@ -428,5 +433,39 @@ mod tests {
     frames(&ctx, &mut p, 3, &mut t);
     assert!(matches!(p.status, Status::Ready), "status should be ready");
     assert_eq!(p.img.dimensions(), crate::doc::decode_png(bytes).unwrap().dimensions());
+  }
+
+  #[test]
+  fn a_speed_that_is_no_number_is_the_default() {
+    let speed = |v: &'static str| PlayerOptions::from_lookup(|k| (k == "speed").then(|| v.to_string())).speed;
+    assert_eq!((speed("nan"), speed("x"), speed("inf")), (8.0, 8.0, *sim::SPEED_TYPED.end()));
+  }
+
+  #[test]
+  fn space_on_the_focused_play_key_toggles_once() {
+    let ctx = egui::Context::default();
+    let mut p = Player::for_tests();
+    let mut t = 0.0;
+    frames(&ctx, &mut p, 2, &mut t);
+    let mut press = |p: &mut Player, key| {
+      t += 1.0 / 60.0;
+      let key = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+      let input = RawInput {
+        events: vec![key(true), key(false)],
+        time: Some(t),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 360.0))),
+        ..Default::default()
+      };
+      let mut out = ctx.run_ui(input, |ui| p.show(ui));
+      out.textures_delta.clear();
+    };
+    let was = p.running;
+    press(&mut p, egui::Key::Space);
+    assert_ne!(p.running, was, "nothing focused");
+    press(&mut p, egui::Key::Tab);
+    press(&mut p, egui::Key::A);
+    assert!(ctx.memory(|m| m.focused().is_some()), "Tab focused a key");
+    press(&mut p, egui::Key::Space);
+    assert_eq!(p.running, was, "Play focused");
   }
 }

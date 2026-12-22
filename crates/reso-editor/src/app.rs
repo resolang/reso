@@ -140,6 +140,8 @@ struct Drag {
   last: (i64, i64),
   /// Image before the drag, for undo (drawing tools only)
   before: Option<RgbaImage>,
+  /// The stroke changed a pixel (so it needs an undo step)
+  drew: bool,
 }
 
 /// A Cursor drag that moves the selection
@@ -170,6 +172,10 @@ struct Placed {
   at: (i64, i64),
   /// `edit_gen` when last drawn: any other edit sets it down
   gen: u64,
+  /// `img_gen` when last drawn: if it moved on, the circuit ran since
+  img_gen: u64,
+  /// Placing it made an undo step (it changed the board)
+  undoable: bool,
 }
 
 struct GifDialog {
@@ -285,6 +291,8 @@ pub struct EditorApp {
   live: bool,
   running: bool,
   run_start: Option<RgbaImage>,
+  /// The board had no unsaved changes when the run started (and no file was saved since)
+  run_start_clean: bool,
   steps: u64,
   speed: f32,
   step_acc: f64,
@@ -399,19 +407,37 @@ impl EditorApp {
     if let Some(m) = self.sel_mask.clone() {
       self.sel_mask = Some(doc::moved_pixels(&self.img, &m, dx, dy));
       self.sel_outline = None;
-      return self.transform(|img| doc::move_pixels(img, &m, dx, dy));
+      self.transform(|img| doc::move_pixels(img, &m, dx, dy));
+      return self.move_watches(dx, dy, |_, w| m.contains(&w));
     }
     if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
       let (x, y) = doc::moved_pixels(&self.img, &[anchor], dx, dy)[0];
       self.region_anchor = Some((x, y));
       self.moved_xys = Some(doc::moved_pixels(&self.img, &sel.xys, dx, dy));
-      return self.transform(|img| doc::move_pixels(img, &sel.xys, dx, dy));
+      self.transform(|img| doc::move_pixels(img, &sel.xys, dx, dy));
+      return self.move_watches(dx, dy, |_, w| sel.xys.contains(&w));
     }
     let rect = self.sel_rect;
     if let Some((a, b)) = rect {
       self.sel_rect = Some(doc::moved_rect(&self.img, a, b, dx, dy));
     }
     self.transform(|img| doc::move_area(img, rect, dx, dy));
+    self.move_watches(dx, dy, |img, (x, y)| rect.is_none_or(|(a, b)| doc::in_rect(img, a, b, (x as i64, y as i64))));
+  }
+
+  /// Watches go with the pixels they are on: those that `moved` move by
+  /// (dx, dy). Call it after the move's undo step is recorded.
+  fn move_watches(&mut self, dx: i64, dy: i64, moved: impl Fn(&RgbaImage, (usize, usize)) -> bool) {
+    let img = &self.img;
+    let to = self.watches.iter().map(|&w| if moved(img, w) { doc::moved_pixels(img, &[w], dx, dy)[0] } else { w }).collect();
+    self.set_watches(to);
+  }
+
+  /// Change the watches as part of the last undo step.
+  fn set_watches(&mut self, to: Vec<(usize, usize)>) {
+    if to != self.watches {
+      self.history.note_watches(std::mem::replace(&mut self.watches, to));
+    }
   }
 
   /// Flip or turn what is in hand: the paste being placed, else the selection,
@@ -430,6 +456,7 @@ impl EditorApp {
     }
     if self.placed_live().is_some() {
       // Turn the layer about its center, over the board as it was
+      self.sync_placed();
       let p = self.placed.as_mut().unwrap();
       let (w0, h0) = (p.img.width() as i64, p.img.height() as i64);
       p.img = doc::turn_image(&p.img, turn);
@@ -454,8 +481,9 @@ impl EditorApp {
     (at, (at.0 + img.width() as i64 - 1, at.1 + img.height() as i64 - 1))
   }
 
-  /// Start floating `img`, just put on `base` at `at` (already drawn)
-  fn float_placed(&mut self, base: RgbaImage, img: RgbaImage, at: (i64, i64)) {
+  /// Start floating `img`, just put on `base` at `at` (already drawn, with an
+  /// undo step if `undoable`)
+  fn float_placed(&mut self, base: RgbaImage, img: RgbaImage, at: (i64, i64), undoable: bool) {
     let (w, h) = (base.width() as i64, base.height() as i64);
     let at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
     self.sel_rect = Some(Self::placed_rect(at, &img));
@@ -464,12 +492,18 @@ impl EditorApp {
     self.sel_mask = None;
     self.sel_outline = None;
     self.tool = Tool::Cursor;
-    self.placed = Some(Placed { base, img, at, gen: self.edit_gen });
+    self.placed = Some(Placed { base, img, at, gen: self.edit_gen, img_gen: self.img_gen, undoable });
   }
 
   /// Draw the placed layer again, at `at` (no undo step: undo takes back the placing)
   fn redraw_placed(&mut self, at: (i64, i64)) {
+    self.sync_placed();
     let Some(mut p) = self.placed.take() else { return };
+    // Placing it changed nothing, so it left no undo step: this move is one
+    if !p.undoable {
+      self.history.push(self.img.clone());
+      p.undoable = true;
+    }
     let (w, h) = (p.base.width() as i64, p.base.height() as i64);
     p.at = (at.0.rem_euclid(w), at.1.rem_euclid(h));
     let mut img = p.base.clone();
@@ -478,22 +512,57 @@ impl EditorApp {
     self.sel_rect = Some(Self::placed_rect(p.at, &p.img));
     self.after_edit();
     p.gen = self.edit_gen;
+    p.img_gen = self.img_gen;
     self.placed = Some(p);
+  }
+
+  /// If the circuit ran since the placed layer was drawn, bring the layer and
+  /// the board under it up to date, so moving it does not turn wires back.
+  /// A wire under it takes the state of its uncovered part.
+  fn sync_placed(&mut self) {
+    let Some(p) = self.placed.as_mut().filter(|p| p.img_gen != self.img_gen) else { return };
+    let (a, b) = Self::placed_rect(p.at, &p.img);
+    let mut rc = sim::compile(&p.base);
+    for wires in &rc.wg.group_to_wires {
+      let mut seen = None;
+      for &wi in wires {
+        let ri = rc.rm.wire_regions[wi];
+        let color = WireColor::of(rc.rm.region_to_resel[ri]);
+        for &(x, y) in &rc.rm.region_to_xys[ri] {
+          let now = doc::resel_of(*self.img.get_pixel(x as u32, y as u32));
+          if WireColor::of(now) == color && !doc::in_rect(&self.img, a, b, (x as i64, y as i64)) {
+            seen = Some(seen == Some(true) || now.wire_state() == Some(true));
+          }
+        }
+      }
+      if let Some(on) = seen {
+        for &wi in wires {
+          rc.wire_state[wi] = on;
+        }
+      }
+    }
+    sim::write_state(&rc, &mut p.base);
+    if p.img.width() <= self.img.width() && p.img.height() <= self.img.height() {
+      p.img = doc::copy_rect(&self.img, a, b);
+    }
+    p.img_gen = self.img_gen;
   }
 
   /// Flip or turn the selection (or the whole board) about its center. Recompiles.
   fn turn(&mut self, turn: doc::Turn) {
     if let Some(m) = self.sel_mask.clone() {
       let (img, moved) = doc::turn_pixels(&self.img, &m, turn);
-      self.sel_mask = Some(moved);
+      self.sel_mask = Some(moved.clone());
       self.sel_outline = None;
-      return self.transform(|_| img);
+      self.transform(|_| img);
+      return self.turn_watches(|w| m.iter().position(|&p| p == w).map(|i| moved[i]));
     }
     if let (Some(sel), Some(anchor)) = (self.region_sel.clone(), self.region_anchor) {
       let (img, moved) = doc::turn_pixels(&self.img, &sel.xys, turn);
       self.region_anchor = sel.xys.iter().position(|&p| p == anchor).map(|i| moved[i]).or(moved.first().copied());
-      self.moved_xys = Some(moved);
-      return self.transform(|_| img);
+      self.moved_xys = Some(moved.clone());
+      self.transform(|_| img);
+      return self.turn_watches(|w| sel.xys.iter().position(|&p| p == w).map(|i| moved[i]));
     }
     let (w, h) = (self.img.width() as i64, self.img.height() as i64);
     if let Some((a, b)) = self.sel_rect {
@@ -504,6 +573,12 @@ impl EditorApp {
           Some((img, rect)) => {
             self.sel_rect = Some(rect);
             self.transform(|_| img);
+            let ((nx, ny), (rw, rh)) = (rect.0, (x1 - x0 + 1, y1 - y0 + 1));
+            self.turn_watches(|(x, y)| {
+              let (u, v) = ((x as i64 - x0).rem_euclid(w), (y as i64 - y0).rem_euclid(h));
+              let (tu, tv) = turn.point((u, v), rw, rh);
+              (u < rw && v < rh).then(|| ((nx + tu).rem_euclid(w) as usize, (ny + tv).rem_euclid(h) as usize))
+            });
           }
           None => self.message = tr("msg-turn-too-big"),
         }
@@ -511,6 +586,10 @@ impl EditorApp {
       }
     }
     self.transform(|img| doc::turn_image(img, turn));
+    self.turn_watches(|(x, y)| {
+      let (x, y) = turn.point((x as i64, y as i64), w, h);
+      (x >= 0 && y >= 0).then_some((x as usize, y as usize))
+    });
     if self.sel_rect.is_some() {
       let (w, h) = self.img.dimensions();
       self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
@@ -518,6 +597,12 @@ impl EditorApp {
     if (self.img.width() as i64, self.img.height() as i64) != (w, h) {
       self.fit_pending = true;
     }
+  }
+
+  /// Watches on pixels that `turned` moves go along with them.
+  fn turn_watches(&mut self, turned: impl Fn((usize, usize)) -> Option<(usize, usize)>) {
+    let to = self.watches.iter().map(|&w| turned(w).unwrap_or(w)).collect();
+    self.set_watches(to);
   }
 
   fn with_storage(storage: Option<&dyn eframe::Storage>) -> Self {
@@ -583,6 +668,7 @@ impl EditorApp {
       live: true,
       running: false,
       run_start: None,
+      run_start_clean: false,
       steps: 0,
       speed: 8.0,
       step_acc: 0.0,
@@ -630,14 +716,15 @@ impl EditorApp {
     if let Some(c) = storage.and_then(|s| s.get_string(KEY_COMPONENTS)) {
       app.custom_components = components::from_storage(&c);
     }
+    // Apart from the board, which may be missing or unreadable
+    if let Some(settings) = storage.and_then(|s| s.get_string(KEY_SETTINGS)) {
+      app.load_settings(&settings);
+    }
     let restored = storage.and_then(|s| {
       let b64 = s.get_string(KEY_DOC)?;
       let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
       let img = doc::decode_png(&bytes).ok()?;
       app.name = s.get_string(KEY_NAME).unwrap_or_default();
-      if let Some(settings) = s.get_string(KEY_SETTINGS) {
-        app.load_settings(&settings);
-      }
       Some((img, s.get_string(KEY_UNSAVED).is_some_and(|v| v == "1")))
     });
     match restored {
@@ -750,7 +837,7 @@ impl EditorApp {
   fn replace_doc(&mut self, name: String, img: RgbaImage) {
     self.remember_board();
     let before = std::mem::replace(&mut self.img, doc::blank(1, 1));
-    self.history.push_doc(before, std::mem::replace(&mut self.name, name));
+    self.history.push_doc(before, std::mem::replace(&mut self.name, name), std::mem::take(&mut self.watches));
     self.load_image(img);
   }
 
@@ -824,7 +911,7 @@ impl EditorApp {
   }
 
   fn open_image(&mut self, name: String, img: RgbaImage) {
-    self.replace_doc(name.trim_end_matches(".png").to_string(), img);
+    self.replace_doc(without_png(&name).to_string(), img);
     self.message = tr!("msg-opened", name = name.as_str());
   }
 
@@ -865,16 +952,44 @@ impl EditorApp {
   }
 
   fn undo(&mut self) {
-    if self.history.undo(&mut self.img, &mut self.name) {
-      self.after_edit();
-      if self.size_changed() { self.compile() }
+    let switched = self.history.undo_switches_board();
+    if self.history.undo(&mut self.img, &mut self.name, &mut self.watches) {
+      self.after_history(switched);
     }
   }
 
   fn redo(&mut self) {
-    if self.history.redo(&mut self.img, &mut self.name) {
-      self.after_edit();
-      if self.size_changed() { self.compile() }
+    let switched = self.history.redo_switches_board();
+    if self.history.redo(&mut self.img, &mut self.name, &mut self.watches) {
+      self.after_history(switched);
+    }
+  }
+
+  /// After an undo or redo; `switched` if it went to another board.
+  fn after_history(&mut self, switched: bool) {
+    self.after_edit();
+    if switched {
+      // The run, and what was selected, were the other board's
+      self.stop_run();
+      self.sel_rect = None;
+      self.sel_mask = None;
+      self.region_anchor = None;
+      self.moved_xys = None;
+      self.placed = None;
+      self.fit_pending = true;
+      self.compile();
+      return;
+    }
+    self.forget_moved();
+    if self.size_changed() { self.compile() }
+  }
+
+  /// The image went back in time: a region selection that had been moved no
+  /// longer fits it.
+  fn forget_moved(&mut self) {
+    if self.moved_xys.take().is_some() {
+      self.region_anchor = None;
+      self.refresh_region_selection();
     }
   }
 
@@ -898,6 +1013,11 @@ impl EditorApp {
   }
 
   fn refresh_region_selection(&mut self) {
+    // The board may have shrunk since the region was moved
+    let (w, h) = (self.img.width() as usize, self.img.height() as usize);
+    if self.moved_xys.as_ref().is_some_and(|m| m.iter().any(|&(x, y)| x >= w || y >= h)) {
+      self.moved_xys = None;
+    }
     self.region_sel = match (&self.rc, self.region_anchor) {
       (Some(rc), Some((x, y))) => sim::select_at(rc, x, y),
       _ => None,
@@ -911,6 +1031,7 @@ impl EditorApp {
   fn begin_run_if_needed(&mut self) {
     if self.run_start.is_none() {
       self.run_start = Some(self.img.clone());
+      self.run_start_clean = !self.unsaved();
       self.steps = 0;
     }
     if self.rc.is_none() {
@@ -1061,6 +1182,10 @@ impl EditorApp {
         self.history.push(before);
       }
       self.after_edit();
+      self.forget_moved();
+      if self.run_start_clean {
+        self.file_gen = self.edit_gen; // back to what the file has
+      }
     }
     self.steps = 0;
     self.compile();
@@ -1069,6 +1194,12 @@ impl EditorApp {
 
   fn run_frame(&mut self, now: f64) {
     if !self.running {
+      return;
+    }
+    // Hold still while part of the board is being moved: each move starts
+    // from the board as it was picked up
+    if self.move_drag.is_some() {
+      self.last_time = None;
       return;
     }
     let dt = self.last_time.map(|t| (now - t).clamp(0.0, 0.25)).unwrap_or(0.0);
@@ -1103,9 +1234,23 @@ impl EditorApp {
     }
   }
 
+  /// (Only a rectangle: a pixel selection can't be copied, so it isn't deleted either.)
   fn cut(&mut self) {
-    self.copy();
-    self.delete_selection();
+    if self.sel_rect.is_some() {
+      self.copy();
+      self.delete_selection();
+    }
+  }
+
+  /// Select the whole board, in place of any other selection.
+  fn select_all(&mut self) {
+    let (w, h) = self.img.dimensions();
+    self.tool = Tool::Select;
+    self.region_anchor = None;
+    self.moved_xys = None;
+    self.sel_mask = None;
+    self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+    self.refresh_region_selection();
   }
 
   fn delete_selection(&mut self) {
@@ -1307,13 +1452,24 @@ impl EditorApp {
     }
     match menu {
       Some((i, false)) => self.component_dialog = Some(ComponentDialog { name: self.custom_components[i].name.clone(), target: ComponentTarget::Rename(i) }),
-      Some((i, true)) => {
-        let c = self.custom_components.remove(i);
-        self.components_dirty = true;
-        self.components_gen += 1;
-        self.message = tr!("msg-component-deleted", name = c.name);
-      }
+      Some((i, true)) => self.delete_component(i),
       None => {}
+    }
+  }
+
+  /// Delete custom component `i`.
+  fn delete_component(&mut self, i: usize) {
+    let c = self.custom_components.remove(i);
+    self.components_dirty = true;
+    self.components_gen += 1;
+    self.message = tr!("msg-component-deleted", name = c.name);
+    // A rename under way is of another component, or of none now
+    if let Some(ComponentDialog { target: ComponentTarget::Rename(r), .. }) = &mut self.component_dialog {
+      if *r == i {
+        self.component_dialog = None;
+      } else if *r > i {
+        *r -= 1;
+      }
     }
   }
 
@@ -1404,6 +1560,7 @@ impl EditorApp {
     self.message = match doc::encode_png(&self.img).and_then(|b| io::save_bytes(&name, &b, "png", "image/png")) {
       Ok(where_) => {
         self.file_gen = self.edit_gen;
+        self.run_start_clean = false; // the file has this step of the run
         tr!("msg-saved", place = where_)
       }
       Err(e) => tr!("msg-not-saved", error = e),
@@ -1451,13 +1608,22 @@ impl EditorApp {
       return;
     }
     if let Some(m) = self.move_drag.take() {
-      // Put back what was being moved; the region selection no longer fits it
-      self.img = m.before;
-      self.region_anchor = None;
-      self.moved_xys = None;
-      self.after_edit();
+      // Put back what was being moved, still selected
+      match m.what {
+        Moving::Placed(at) => self.redraw_placed(at),
+        Moving::Rect(a, b) => {
+          self.img = m.before;
+          self.sel_rect = Some((a, b));
+          self.after_edit();
+        }
+        Moving::Pixels(xys, anchor) => {
+          self.img = m.before;
+          self.region_anchor = Some(anchor);
+          self.moved_xys = Some(xys);
+          self.after_edit();
+        }
+      }
       self.compile();
-      self.refresh_region_selection();
       return;
     }
     self.sel_rect = None;
@@ -1482,9 +1648,7 @@ impl EditorApp {
       let inside: Vec<bool> = (0..h as usize).flat_map(|y| (0..w as usize).map(move |x| (x, y))).map(|(x, y)| doc::in_rect(img, a, b, (x as i64, y as i64))).collect();
       Box::new(move |x, y| inside[y * w as usize + x])
     } else {
-      self.tool = Tool::Select;
-      self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
-      return;
+      return self.select_all();
     };
     if (w as usize) * (h as usize) > MAX_MASK_PIXELS {
       self.message = tr("msg-invert-too-big");
@@ -1536,11 +1700,11 @@ impl EditorApp {
       let o = if self.show_wrap { o } else { (o.0.rem_euclid(w), o.1.rem_euclid(h)) };
       let (cw, ch) = (clip.width() as i64, clip.height() as i64);
       let base = self.img.clone();
-      self.edit(|img| doc::paste_wrapped(img, &clip, o.0, o.1));
+      let changed = self.edit(|img| doc::paste_wrapped(img, &clip, o.0, o.1));
       // It floats, selected whole (hanging off the edge where it wraps), for the Cursor to move
       let off = o.0 < 0 || o.1 < 0 || o.0 + cw > w || o.1 + ch > h;
       self.message = if off && !self.show_wrap { tr("msg-paste-wrapped") } else { tr("msg-placed") };
-      self.float_placed(base, clip, o);
+      self.float_placed(base, clip, o, changed);
     }
     self.pasting = false;
   }
@@ -1557,11 +1721,9 @@ impl EditorApp {
 
   /// Drop a drag in progress, and the pencil's marks from it.
   fn cancel_drag(&mut self) {
-    if let Some(before) = self.drag.take().and_then(|d| d.before) {
-      if before != self.img {
-        self.img = before;
-        self.after_edit();
-      }
+    if let Some(before) = self.drag.take().filter(|d| d.drew).and_then(|d| d.before) {
+      self.img = before;
+      self.after_edit();
     }
   }
 
@@ -1582,26 +1744,33 @@ impl EditorApp {
         }
       }
     });
+    // In the middle of a stroke or a move, only keys that leave the board, the
+    // tool and the selection alone work (and Esc, which cancels it)
+    let busy = (self.drag.is_some() || self.move_drag.is_some()) && ctx.input(|i| i.pointer.any_down());
+    // File dialogs open after `input_mut`: it holds egui's lock, and they
+    // need it (or keep it for as long as they are open)
+    let (mut save, mut open) = (false, false);
     let cmd = egui::Modifiers::COMMAND;
     let shift_cmd = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
     ctx.input_mut(|i| {
-      if i.consume_key(shift_cmd, Key::Z) {
-        self.redo();
-      }
-      if i.consume_key(cmd, Key::Z) {
-        self.undo();
-      }
-      if i.consume_key(cmd, Key::Y) {
-        self.redo();
-      }
-      if i.consume_key(cmd, Key::S) {
-        self.save_png();
-      }
-      if i.consume_key(cmd, Key::O) {
-        io::open_png(self.inbox.clone(), ctx.clone());
-      }
-      if i.consume_key(cmd, Key::V) {
-        paste = true;
+      if !busy {
+        if i.consume_key(shift_cmd, Key::Z) {
+          self.redo();
+        }
+        if i.consume_key(cmd, Key::Z) {
+          self.undo();
+        }
+        if i.consume_key(cmd, Key::Y) {
+          self.redo();
+        }
+        save = i.consume_key(cmd, Key::S);
+        open = i.consume_key(cmd, Key::O);
+        if i.consume_key(cmd, Key::V) {
+          paste = true;
+        }
+        if i.consume_key(cmd, Key::A) {
+          self.select_all();
+        }
       }
       if i.consume_key(cmd, Key::Equals) || i.consume_key(cmd, Key::Plus) {
         self.zoom_step(true);
@@ -1612,38 +1781,14 @@ impl EditorApp {
       if i.consume_key(cmd, Key::Num0) {
         self.fit_pending = true;
       }
-      if i.consume_key(cmd, Key::A) {
-        let (w, h) = self.img.dimensions();
-        self.tool = Tool::Select;
-        self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
-      }
       if i.consume_key(egui::Modifiers::NONE, Key::Space) {
         self.toggle_run();
-      }
-      if i.consume_key(egui::Modifiers::NONE, Key::Comma) {
-        self.step_back();
-      }
-      if i.consume_key(egui::Modifiers::NONE, Key::Period) {
-        self.running = false;
-        self.step(1);
       }
       if i.consume_key(egui::Modifiers::NONE, Key::Escape) {
         self.escape();
       }
-      if i.consume_key(egui::Modifiers::NONE, Key::Delete) || i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
-        self.delete_selection();
-      }
-      for (key, dx, dy) in [(Key::ArrowLeft, -1, 0), (Key::ArrowRight, 1, 0), (Key::ArrowUp, 0, -1), (Key::ArrowDown, 0, 1)] {
-        if i.consume_key(egui::Modifiers::SHIFT, key) {
-          self.nudge(dx, dy);
-        }
-        // While pasting, the arrows move the preview before it is placed
-        if self.pasting && i.consume_key(egui::Modifiers::NONE, key) {
-          self.paste_nudge = (self.paste_nudge.0 + dx, self.paste_nudge.1 + dy);
-        }
-      }
-      if self.pasting && i.consume_key(egui::Modifiers::NONE, Key::Enter) {
-        self.place_paste_here();
+      if !busy {
+        self.board_keys(i);
       }
       if i.consume_key(egui::Modifiers::NONE, Key::X) {
         std::mem::swap(&mut self.primary, &mut self.secondary);
@@ -1655,25 +1800,6 @@ impl EditorApp {
       if i.consume_key(egui::Modifiers::NONE, Key::CloseBracket) {
         self.brush = (self.brush + 1).min(doc::MAX_BRUSH);
         self.message = tr!("msg-brush-size", size = self.brush);
-      }
-      // Flip and rotate what is in hand, before the tool keys take R and F
-      for (key, one_way, other_way) in [(Key::R, doc::Turn::Cw, doc::Turn::Ccw), (Key::F, doc::Turn::FlipH, doc::Turn::FlipV)] {
-        // While pasting, the keys work without Shift too
-        let alt = take_key(i, key, true, true) || (self.pasting && take_key(i, key, false, true));
-        let plain = !alt && (take_key(i, key, true, false) || (self.pasting && take_key(i, key, false, false)));
-        if alt || plain {
-          self.turn_in_hand(if alt { other_way } else { one_way });
-        }
-      }
-      for tool in Tool::ALL {
-        if i.consume_key(egui::Modifiers::NONE, tool.key()) {
-          // The Shape key again switches the shape
-          if tool == Tool::Shape && self.tool == Tool::Shape {
-            self.shape_ellipse = !self.shape_ellipse;
-          }
-          self.tool = tool;
-          self.pasting = false;
-        }
       }
       let num_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0];
       // Shift with a number key sets the secondary color; ` is Empty
@@ -1695,14 +1821,65 @@ impl EditorApp {
         }
       }
     });
+    if save {
+      self.save_png();
+    }
+    if open {
+      io::open_png(self.inbox.clone(), ctx.clone());
+    }
     if copy {
       self.copy();
     }
-    if cut {
+    if cut && !busy {
       self.cut();
     }
-    if paste {
+    if paste && !busy {
       self.start_paste();
+    }
+  }
+
+  /// Keys that change the board, the tool or the selection (not during a stroke or a move).
+  fn board_keys(&mut self, i: &mut egui::InputState) {
+    if i.consume_key(egui::Modifiers::NONE, Key::Comma) {
+      self.step_back();
+    }
+    if i.consume_key(egui::Modifiers::NONE, Key::Period) {
+      self.running = false;
+      self.step(1);
+    }
+    if i.consume_key(egui::Modifiers::NONE, Key::Delete) || i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
+      self.delete_selection();
+    }
+    for (key, dx, dy) in [(Key::ArrowLeft, -1, 0), (Key::ArrowRight, 1, 0), (Key::ArrowUp, 0, -1), (Key::ArrowDown, 0, 1)] {
+      if i.consume_key(egui::Modifiers::SHIFT, key) {
+        self.nudge(dx, dy);
+      }
+      // While pasting, the arrows move the preview before it is placed
+      if self.pasting && i.consume_key(egui::Modifiers::NONE, key) {
+        self.paste_nudge = (self.paste_nudge.0 + dx, self.paste_nudge.1 + dy);
+      }
+    }
+    if self.pasting && i.consume_key(egui::Modifiers::NONE, Key::Enter) {
+      self.place_paste_here();
+    }
+    // Flip and rotate what is in hand, before the tool keys take R and F
+    for (key, one_way, other_way) in [(Key::R, doc::Turn::Cw, doc::Turn::Ccw), (Key::F, doc::Turn::FlipH, doc::Turn::FlipV)] {
+      // While pasting, the keys work without Shift too
+      let alt = take_key(i, key, true, true) || (self.pasting && take_key(i, key, false, true));
+      let plain = !alt && (take_key(i, key, true, false) || (self.pasting && take_key(i, key, false, false)));
+      if alt || plain {
+        self.turn_in_hand(if alt { other_way } else { one_way });
+      }
+    }
+    for tool in Tool::ALL {
+      if i.consume_key(egui::Modifiers::NONE, tool.key()) {
+        // The Shape key again switches the shape
+        if tool == Tool::Shape && self.tool == Tool::Shape {
+          self.shape_ellipse = !self.shape_ellipse;
+        }
+        self.tool = tool;
+        self.pasting = false;
+      }
     }
   }
 
@@ -1853,9 +2030,7 @@ impl EditorApp {
           self.delete_selection();
         }
         if ui.add(egui::Button::new(tr("edit-select-all")).shortcut_text(sc("A"))).clicked() {
-          let (w, h) = self.img.dimensions();
-          self.tool = Tool::Select;
-          self.sel_rect = Some(((0, 0), (w as i64 - 1, h as i64 - 1)));
+          self.select_all();
         }
         if ui.button(tr("edit-invert-selection")).on_hover_text(tr("edit-invert-selection-hint")).clicked() {
           self.invert_selection();
@@ -1876,7 +2051,7 @@ impl EditorApp {
           (doc::Turn::Ccw, "board-rotate-ccw"),
         ] {
           if ui.button(tr(id)).on_hover_text(tr("board-turn-hint")).clicked() {
-            self.turn(turn);
+            self.turn_in_hand(turn);
           }
         }
         ui.separator();
@@ -2821,7 +2996,7 @@ impl EditorApp {
         self.paste_img = None;
         self.paste_from_component = None;
         self.message = tr!("msg-board-expanded", w = to.0, h = to.1);
-        self.float_placed(base, img, at);
+        self.float_placed(base, img, at, true);
       } else if open && !cancel {
         self.expand_dialog = Some((name, img, o));
       } else {
@@ -3313,12 +3488,15 @@ impl EditorApp {
           // egui starts a drag after the pointer moves a little: begin where it was pressed
           let start = pointer.press_origin().map(&to_px).unwrap_or(p);
           let before = self.tool.is_freehand().then(|| self.img.clone());
-          self.drag = Some(Drag { secondary, start, last: start, before });
+          self.drag = Some(Drag { secondary, start, last: start, before, drew: false });
           if self.tool != Tool::Select {
             self.remember_color(color);
           }
           if self.tool.is_freehand() && doc::draw_line(&mut self.img, start, start, color, brush, wrap) {
             self.after_edit();
+            if let Some(d) = self.drag.as_mut() {
+              d.drew = true;
+            }
           }
           if self.tool == Tool::Select {
             self.region_anchor = None;
@@ -3332,6 +3510,7 @@ impl EditorApp {
             if self.tool.is_freehand() && doc::draw_line(&mut self.img, d.last, p, color, brush, wrap) {
               self.img_gen += 1;
               self.edit_gen += 1;
+              d.drew = true;
             }
             d.last = p;
           }
@@ -3346,10 +3525,8 @@ impl EditorApp {
             let color = self.draw_color(d.secondary);
             match self.tool {
               Tool::Pencil | Tool::Eraser => {
-                if let Some(before) = d.before {
-                  if before != self.img {
-                    self.history.push(before);
-                  }
+                if let Some(before) = d.before.filter(|_| d.drew) {
+                  self.history.push(before);
                 }
               }
               Tool::Line => {
@@ -3503,16 +3680,24 @@ impl EditorApp {
       if let Some(m) = self.move_drag.take() {
         if m.offset != (0, 0) {
           // (The placed layer's undo step is its placing)
-          if !matches!(m.what, Moving::Placed(_)) {
-            self.history.push(m.before);
+          let (dx, dy) = m.offset;
+          match m.what {
+            Moving::Placed(_) => {}
+            Moving::Rect(a, b) => {
+              self.placed = None;
+              self.history.push(m.before);
+              self.move_watches(dx, dy, |img, (x, y)| doc::in_rect(img, a, b, (x as i64, y as i64)));
+            }
+            Moving::Pixels(xys, _) => {
+              self.placed = None;
+              self.history.push(m.before);
+              self.move_watches(dx, dy, |_, w| xys.contains(&w));
+            }
           }
           let (w, h) = (self.img.width() as i64, self.img.height() as i64);
           self.message = tr!("msg-moved", x = m.offset.0.rem_euclid(w), y = m.offset.1.rem_euclid(h));
           // Moving always recompiles, so the selection follows what moved
           self.compile();
-          if let Some(p) = self.placed.as_mut() {
-            p.gen = self.edit_gen;
-          }
         }
       }
     }
@@ -3717,6 +3902,12 @@ impl EditorApp {
 const RECENT_COLORS: usize = 6;
 /// How many earlier status messages a click on the message shows
 const MESSAGE_LOG: usize = 10;
+
+/// A file's name without its .png, in either case
+fn without_png(name: &str) -> &str {
+  let at = name.len().saturating_sub(4);
+  if name.get(at..).is_some_and(|e| e.eq_ignore_ascii_case(".png")) { &name[..at] } else { name }
+}
 
 /// A color as 8 hex digits, rrggbbaa (as the settings keep recent colors)
 fn parse_hex_rgba(s: &str) -> Option<Px> {
@@ -6021,5 +6212,272 @@ mod tests {
     assert_eq!((&h.app.img, h.app.name.as_str()), (&mine, "mine"), "undo brings back the board and its name");
     h.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
     assert_eq!(h.app.name, EXAMPLES[1].0);
+  }
+
+  /// A blank board with these pixels
+  fn board(w: u32, h: u32, dots: &[(u32, u32, Resel)]) -> Harness {
+    let mut h_ = Harness::new();
+    let mut img = doc::blank(w, h);
+    for &(x, y, r) in dots { img.put_pixel(x, y, doc::px_of(r)); }
+    h_.app.set_image(img);
+    h_.frame(vec![]); h_.frame(vec![]);
+    h_
+  }
+  const ON: Resel = Resel::WireOrangeOn;
+  const OFF: Resel = Resel::WireOrangeOff;
+
+  #[test]
+  fn cut_leaves_what_it_cannot_copy() {
+    let mut h = board(6, 6, &[(1, 1, ON), (4, 4, OFF)]);
+    h.app.sel_rect = Some(((0, 0), (0, 0)));
+    h.app.invert_selection();
+    h.frame(vec![Event::Cut]);
+    assert!(h.app.clipboard.is_some() || h.px(1, 1) == doc::px_of(ON), "nothing copied, so nothing deleted");
+  }
+
+  #[test]
+  fn undoing_an_open_ends_the_other_boards_run() {
+    let mut h = board(8, 8, &[(1, 1, ON)]);
+    h.app.name = "A".into();
+    let a = h.app.img.clone();
+    let mut b = doc::blank(5, 5); b.put_pixel(2, 2, doc::px_of(ON));
+    h.app.replace_doc("B".into(), b);
+    h.app.step(1);
+    h.app.running = true;
+    h.app.undo();
+    assert!(!h.app.running && h.app.run_start.is_none());
+    assert_eq!((h.app.name.as_str(), h.app.img == a), ("A", true));
+    h.app.reset();
+    assert_eq!(h.app.img.dimensions(), (8, 8), "Reset leaves board {} alone", h.app.name);
+  }
+
+  #[test]
+  fn escape_puts_a_moved_rectangle_back() {
+    let mut h = board(16, 16, &[(2, 2, ON)]);
+    h.app.tool = Tool::Cursor;
+    h.app.sel_rect = Some(((1, 1), (3, 3)));
+    let (a, b) = (h.at(2, 2), h.at(9, 9));
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for i in 1..=8 { h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]); }
+    assert!(h.app.move_drag.is_some());
+    h.key(Key::Escape, Modifiers::NONE);
+    assert_eq!(h.px(2, 2), doc::px_of(ON), "image put back");
+    assert_eq!(h.app.sel_rect, Some(((1, 1), (3, 3))), "selection put back");
+    // The same for a placed paste, which goes on floating
+    let mut h = board(16, 16, &[(9, 9, ON)]);
+    h.app.clipboard = Some(RgbaImage::from_pixel(2, 2, doc::px_of(Resel::Input)));
+    h.app.start_paste();
+    h.app.place_paste((2, 2));
+    h.frame(vec![]);
+    let placed = h.app.img.clone();
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for i in 1..=8 { h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]); }
+    assert!(h.app.img != placed);
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.img == placed && h.app.placed_live().is_some());
+  }
+
+  #[test]
+  fn moving_a_placed_paste_keeps_what_the_run_did() {
+    let mut h = board(16, 16, &[(1, 1, ON)]);
+    h.app.clipboard = Some(RgbaImage::from_pixel(2, 2, doc::px_of(Resel::Input)));
+    h.app.start_paste();
+    h.app.place_paste((10, 10));
+    h.frame(vec![]);
+    h.app.step(1);
+    assert_eq!(h.px(1, 1), doc::px_of(OFF), "undriven wire went off");
+    h.drag((10, 10), (12, 12));
+    assert_eq!(h.px(1, 1), doc::px_of(OFF), "the rest of the board stays as it ran");
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.px(12, 12), EMPTY, "one undo takes back the placing");
+  }
+
+  #[test]
+  fn moving_a_paste_that_changed_nothing_is_undoable() {
+    let mut h = board(16, 16, &[(6, 6, ON)]);
+    h.app.clipboard = Some(doc::blank(3, 3));
+    h.app.start_paste();
+    h.app.place_paste((12, 12));
+    h.frame(vec![]);
+    h.drag((12, 12), (6, 6));
+    assert_ne!(h.px(6, 6), doc::px_of(ON), "covered");
+    assert!(h.app.history.can_undo(), "covering the wire can be undone");
+  }
+
+  #[test]
+  fn undoing_a_nudge_leaves_no_misfit_selection() {
+    let mut h = board(16, 16, &[(3, 3, ON), (4, 3, ON), (5, 3, ON)]);
+    h.app.tool = Tool::Cursor;
+    h.click(4, 3);
+    assert_eq!(h.app.region_sel.as_ref().unwrap().xys.len(), 3);
+    h.key(Key::ArrowRight, Modifiers::SHIFT);
+    h.app.undo();
+    h.frame(vec![]);
+    if let Some(sel) = &h.app.region_sel {
+      let mut xys = sel.xys.clone(); xys.sort();
+      assert_eq!(xys, vec![(3, 3), (4, 3), (5, 3)], "the selection is the region");
+    }
+  }
+
+  #[test]
+  fn a_moved_region_survives_a_smaller_board() {
+    let dots: Vec<_> = (2..14).map(|x| (x, 3, ON)).collect();
+    let mut h = board(16, 16, &dots);
+    h.app.tool = Tool::Cursor;
+    h.click(3, 3);
+    h.key(Key::ArrowDown, Modifiers::SHIFT);
+    h.app.transform(|img| doc::resize(img, 8, 8)); // what Board > Resize does
+    h.frame(vec![]);
+    h.key(Key::ArrowDown, Modifiers::SHIFT);
+  }
+
+  #[test]
+  fn select_all_replaces_a_region_selection() {
+    let mut h = board(16, 16, &[(3, 3, ON), (10, 10, OFF)]);
+    h.app.tool = Tool::Cursor;
+    h.click(3, 3);
+    h.key(Key::A, Modifiers::COMMAND);
+    h.key(Key::ArrowRight, Modifiers::SHIFT);
+    assert_eq!(h.px(11, 10), doc::px_of(OFF), "everything moved");
+  }
+
+  #[test]
+  fn watches_move_with_their_wires_and_undo() {
+    let mut h = board(16, 16, &[(3, 3, ON)]);
+    h.app.toggle_watch((3, 3));
+    h.app.nudge(1, 0);
+    h.frame(vec![]);
+    assert_eq!(h.app.watches, [(4, 3)], "the board shifted");
+    h.app.turn(doc::Turn::Cw);
+    assert_eq!(h.app.watches, [(12, 4)], "the board turned");
+    h.app.undo();
+    h.app.undo();
+    assert_eq!(h.app.watches, [(3, 3)], "undo takes them back");
+    h.app.sel_rect = Some(((2, 2), (4, 6)));
+    h.app.turn(doc::Turn::FlipV);
+    assert_eq!(h.app.watches, [(3, 5)], "a selection flipped");
+    h.app.tool = Tool::Cursor;
+    h.frame(vec![]);
+    h.drag((3, 5), (8, 7));
+    assert_eq!((h.app.watches[0], h.px(8, 7)), ((8, 7), doc::px_of(ON)), "a selection dragged");
+    // Another board has its own watches; going back brings these back
+    h.app.replace_doc("B".into(), doc::blank(4, 4));
+    assert!(h.app.watches.is_empty());
+    h.app.undo();
+    assert_eq!(h.app.watches, [(8, 7)]);
+  }
+
+  #[test]
+  fn run_and_reset_is_not_an_edit() {
+    let mut h = board(8, 8, &[(1, 1, ON)]);
+    assert!(!h.app.unsaved());
+    h.app.step(1);
+    h.app.reset();
+    assert!(!h.app.unsaved(), "back to what the file has");
+  }
+
+  #[test]
+  fn tool_keys_wait_for_a_move_to_end() {
+    let mut h = board(16, 16, &[(2, 2, ON)]);
+    h.app.tool = Tool::Cursor;
+    h.app.sel_rect = Some(((1, 1), (3, 3)));
+    let (a, b) = (h.at(2, 2), h.at(9, 9));
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for i in 1..=8 { h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]); }
+    h.key(Key::B, Modifiers::NONE);
+    h.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert_eq!((h.app.tool, h.px(9, 9)), (Tool::Cursor, doc::px_of(ON)), "B waited, and the move went through");
+    assert!(h.app.move_drag.is_none());
+    h.key(Key::B, Modifiers::NONE);
+    h.app.primary = doc::px_of(Resel::XOR);
+    h.click(14, 2);
+    h.key(Key::V, Modifiers::NONE);
+    let p = h.at(5, 12);
+    h.frame(vec![Event::PointerMoved(p)]);
+    assert_eq!(h.px(14, 2), doc::px_of(Resel::XOR), "nothing left of the move to undo the edit");
+  }
+
+  #[test]
+  fn tool_keys_wait_for_a_stroke_to_end() {
+    let mut h = board(16, 16, &[]);
+    let clean = h.app.img.clone();
+    h.app.tool = Tool::Pencil; h.app.primary = doc::px_of(ON);
+    let (a, b) = (h.at(2, 2), h.at(9, 2));
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for i in 1..=8 { h.frame(vec![Event::PointerMoved(a + (b - a) * (i as f32 / 8.0))]); }
+    h.key(Key::M, Modifiers::NONE);
+    h.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    h.frame(vec![]);
+    while h.app.history.can_undo() { h.app.undo(); }
+    assert!(h.app.img == clean, "the stroke can be undone");
+  }
+
+  #[test]
+  fn a_paste_once_set_down_stays_down() {
+    let mut h = board(20, 20, &[]);
+    h.app.clipboard = Some(RgbaImage::from_pixel(2, 2, doc::px_of(Resel::Input)));
+    h.app.start_paste();
+    h.app.place_paste((5, 5));
+    h.frame(vec![]);
+    h.app.tool = Tool::Pencil; h.app.primary = doc::px_of(Resel::XOR);
+    h.click(15, 15);
+    h.app.tool = Tool::Cursor;
+    h.frame(vec![]);
+    h.drag((5, 5), (9, 9));
+    h.drag((9, 9), (5, 5));
+    h.drag((5, 5), (8, 8));
+    assert_eq!(h.px(15, 15), doc::px_of(Resel::XOR), "the pencil edit stays");
+  }
+
+  #[test]
+  fn opened_names_lose_png_in_either_case() {
+    let mut h = Harness::new();
+    h.app.open_image("ADDER.PNG".into(), doc::blank(2, 2));
+    assert_eq!(h.app.display_name(), "ADDER");
+  }
+
+  #[test]
+  fn settings_load_without_a_stored_board() {
+    #[derive(Default)]
+    struct Mem(std::collections::HashMap<String, String>);
+    impl eframe::Storage for Mem {
+      fn get_string(&self, k: &str) -> Option<String> { self.0.get(k).cloned() }
+      fn set_string(&mut self, k: &str, v: String) { self.0.insert(k.into(), v); }
+      fn remove_string(&mut self, k: &str) { self.0.remove(k); }
+      fn flush(&mut self) {}
+    }
+    let mut m = Mem::default();
+    m.0.insert(KEY_SETTINGS.into(), "brush=7".into());
+    assert_eq!(EditorApp::with_storage(Some(&m)).brush, 7, "settings are apart from the board");
+  }
+
+  #[test]
+  fn a_rename_follows_its_component() {
+    let mut h = Harness::new();
+    let c = |n: &str| Component { name: n.into(), img: doc::blank(2, 2), builtin: false };
+    h.app.custom_components = vec![c("one"), c("two"), c("three")];
+    h.app.component_dialog = Some(ComponentDialog { name: "two".into(), target: ComponentTarget::Rename(1) });
+    h.app.delete_component(0);
+    let i = match h.app.component_dialog.as_ref().unwrap().target { ComponentTarget::Rename(i) => i, _ => 9 };
+    assert_eq!(h.app.custom_components[i].name, "two", "still the one being renamed");
+    h.app.delete_component(i);
+    assert!(h.app.component_dialog.is_none(), "it is gone, so its rename is too");
+  }
+
+  #[test]
+  fn a_stroke_that_drew_nothing_is_no_undo_step() {
+    let mut h = board(16, 16, &[(1, 1, ON)]);
+    h.app.tool = Tool::Pencil; h.app.primary = EMPTY;
+    let a = h.at(8, 8);
+    h.frame(vec![Event::PointerMoved(a)]);
+    h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    h.frame(vec![Event::PointerMoved(h.at(10, 8))]);
+    h.app.step(1);
+    h.frame(vec![Event::PointerButton { pos: h.at(10, 8), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert!(!h.app.history.can_undo(), "only the run changed pixels");
   }
 }

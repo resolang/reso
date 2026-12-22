@@ -11,8 +11,14 @@
 pub const SPEED_SLIDER: std::ops::RangeInclusive<f32> = 0.5..=240.0;
 pub const SPEED_TYPED: std::ops::RangeInclusive<f32> = 0.01..=1200.0;
 
-/// A speed brought into the typed range.
+/// Steps per second, unless set
+pub const SPEED_DEFAULT: f32 = 8.0;
+
+/// A speed brought into the typed range (the default, if it is not a number).
 pub fn clamp_speed(v: f32) -> f32 {
+  if v.is_nan() {
+    return SPEED_DEFAULT;
+  }
   v.clamp(*SPEED_TYPED.start(), *SPEED_TYPED.end())
 }
 

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reso wordmark ideas</title>
+<meta name="claude:search" content="Five animated wordmark ideas for Reso, a language that turns pixel art into logic circuits. In each, the word reso is itself a working circuit: a binary counter, waves, a current, overprinted letters, letters with depth. Shown large on black and still on white, with strengths and weak spots. Also: text logo proposals, logo exploration.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#000;color:#fff;font:17px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
+img{display:block;max-width:100%}
+header,section{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+header>*,section>*{max-width:1080px;margin-inline:auto}
+h1,h2{font-family:"Pixelify Sans","Atkinson Hyperlegible",sans-serif;font-weight:500;line-height:1.05;margin:0 auto}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,3.4vw,38px);margin:0}
+header p{margin:14px auto 0}
+section{border-top:2px solid #8000ff}
+.big{width:100%;image-rendering:pixelated}
+.txt{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px 48px;margin-top:28px;align-items:center}
+p{margin:12px 0 0}
+.weak{color:#c080ff}
+.white{background:#fff;padding:22px;display:flex;align-items:center;justify-content:center;gap:28px;flex-wrap:wrap}
+@media(max-width:640px){.txt{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><h1>Five wordmarks that run</h1>
+<p>In each one the letters are working parts of the circuit, not a picture beside it. All the motion is the Reso simulator's own output.</p>
+<p><b>My pick is Counter</b>, because it computes something. Overprint is the runner-up, and the best at small sizes.</p></header>
+<main id="list"></main>
+<script>{
+const ideas=[
+['counter','Counter','The letters are the four bits of a binary number: r is 8, e is 4, s is 2, o is 1. The word counts from 0 to 15 and starts over. The XOR and AND gates that do it hang below the letters, and the little square at the right is the clock.','Shows off: gates, memory, a clock, real arithmetic.','The whole word is lit only at 15, so the letters are often dim. The gates are too fine to read when small.'],
+['overprint','Overprint','Big letters printed over each other. Where two overlap, the purple is an input and an output, which hands the light to the next letter. From o it goes off the right edge and comes back into r on the left.','Shows off: wires of three colors, inputs and outputs, the board that wraps around.','The calmest of the five, and the letters are close together.'],
+['echo','Echo','The word pulses, and each pulse travels out through six rings. One thin wire brings the last wave back to the letters, crossing every ring on the way.','Shows off: signals in motion, feedback, wire crossings.','The most intense. It needs space around it and is tiring in a page header.'],
+['surge','Surge','A current runs along the base line and floods up through each letter, splitting at every fork and meeting again at the top. The base line wraps, so the current never stops.','Shows off: signals that split and join, the board that wraps around.','The stripes are busy, and it is the hardest to read when still.'],
+['depth','Depth','A power line above feeds the letters. Every beat lights the front, then flies off into the back, layer by layer.','Shows off: long chains of wires, timing.','The feature is less plain to see, and the 3D letters lean on an arcade look.']];
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+list.innerHTML=ideas.map(([f,n,how,good,weak])=>`<section id="${f}"><img class="big" src="${f}.${still?'png':'gif'}" alt="${n}: the word reso, animated">
+<div class="txt"><div><h2>${n}</h2><p>${how}</p><p>${good}</p><p class="weak">Weak spot: ${weak}</p></div><div class="white"><img src="${f}.png" width="200" alt="${n} on white"><img src="${f}.png" width="90" alt="${n}, small"></div></div></section>`).join('');
+}</script>
+</body></html>

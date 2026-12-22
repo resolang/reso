@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reso logo ideas</title>
+<meta name="claude:search" content="A gallery of six different logo ideas for Reso, a language that turns pixel art into logic circuits. Each logo is an animated working circuit, shown large on black, still on white, and at icon sizes, with its strengths and weak spots. Black page with bright orange, blue and lime pixel art. Also: brand mark proposals, logo exploration.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#000;color:#fff;font:17px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
+img{display:block;max-width:100%;image-rendering:pixelated}
+.run{height:288px;background:url(ticker.gif) 0 0/1024px 288px repeat-x;image-rendering:pixelated}
+header,section,footer{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+header>*,section>*,footer>*{max-width:1240px;margin-inline:auto}
+h1,h2{font-family:"Pixelify Sans","Atkinson Hyperlegible",sans-serif;font-weight:500;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,3.4vw,38px)}
+header p{max-width:66ch;margin:14px 0 0}header div{margin-inline:auto}
+section{border-top:2px solid #8000ff}
+.in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px clamp(28px,5vw,72px);align-items:center}
+.big{display:grid;place-items:center;min-height:300px}
+.big img{width:100%;max-width:var(--w)}
+p{margin:12px 0 0;max-width:62ch}
+.weak{color:#c080ff}
+.sizes{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0;margin-top:28px}
+.sizes div{display:flex;align-items:center;gap:22px;padding:18px 22px;min-height:104px}
+.white{background:#fff}.white img{max-height:68px;width:auto}
+.sizes .sm{background:#404080;justify-content:center}
+.sm img{image-rendering:auto;flex:none}
+@media(max-width:640px){.in,.sizes{grid-template-columns:minmax(0,1fr)}.big{min-height:0}.run{height:216px;background-size:768px 216px}}
+</style></head><body>
+<div class="run" id="run" role="img" aria-label="The word reso running across a dot-matrix sign"></div>
+<header><div><h1>Six new ideas for the Reso logo</h1>
+<p>Each one is a different idea, and each one is a real board: the animations are the Reso simulator's own output, looping. The sign above is one of them.</p>
+<p><b>My pick is Four tiles</b>: it is the only one that is both the full name and a readable small icon. Cube is the runner-up.</p></div></header>
+<main id="list"></main>
+<script>{
+const ideas=[
+['stack','Four tiles',420,'Three wires and a gate, one tile each: orange, sapphire, lime, and XOR teal for the o. Light passes from r to e, through the gate to s, and back to r. One tile is always resting.','Full name in a square, so the same mark works as logo, favicon and app icon.','Reads as two lines, "re / so". There is no wide version yet.'],
+['cube','Cube',620,'The three diamonds of today\'s logo, folded into a cube. The faces feed each other across purple seams, so the shadow walks around it every three steps.','Closest to the current logo, and the simplest shape. Holds up at 16 pixels.','Cubes are common in software logos. The name beside it is still and does not take part.'],
+['resonator','Resonator',720,'Reso as in resonance. The o is a set of rings; a wave runs outward and one wire brings it back to the middle to start again.','The liveliest one, and a wide wordmark that reads at once.','The rings turn to mush below about 32 pixels, and constant ripples may tire the eye in a page header.'],
+['segments','Seven segments',620,'A seven-segment display can spell r, E, S, o. The blue strip is a loop of 32 wires; as its gap passes, each letter goes dark and writes itself again, segment by segment.','Shows what Reso is for, and matches the seven-segment example.','Looks like a clock first and a logo second. The icon is only a letter r.'],
+['ticker','Running sign',760,'Every row is a shift register. The board wraps at its edges, so the word leaves on the left and comes back on the right, for ever.','Makes a fine banner at any width: the picture repeats without a seam.','Has no shape of its own, so it is better as a banner than as a logo.'],
+['firefly','Firefly',400,'A mascot: a bug that makes light. The body drives the wings, the wings drive the body, and the glow runs down the tail.','Friendly, memorable, and good for stickers, the book and error pages.','Says nothing about the name, so it needs the word beside it. Could join any of the others.']];
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(still)run.style.backgroundImage='url(ticker.png)';
+list.innerHTML=ideas.map(([f,n,w,how,good,weak])=>`<section id="${f}"><div class="in"><div class="big"><img style="--w:${w}px" src="${f}.${still?'png':'gif'}" alt="${n} logo, animated"></div><div><h2>${n}</h2><p>${how}</p><p>${good}</p><p class="weak">Weak spot: ${weak}</p></div></div>
+<div class="sizes"><div class="white"><img src="${f}.png" alt="${n} on white"></div><div class="sm">${[64,32,16].map(z=>`<img src="${f}_icon.png" width="${z}" height="${z}" alt="${n} at ${z} pixels">`).join('')}</div></div></section>`).join('');
+}</script>
+</body></html>

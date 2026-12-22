@@ -22,6 +22,25 @@ pub fn clamp_speed(v: f32) -> f32 {
   v.clamp(*SPEED_TYPED.start(), *SPEED_TYPED.end())
 }
 
+/// The longest a frame of a run spends on steps. Steps due that don't fit are
+/// dropped: a big board runs slower than its set speed, but the app keeps
+/// drawing and answering.
+pub const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Step up to `n` times: until `stop` says so after a step, or, with a
+/// `limit`, until that much time has passed (but always one step). Returns
+/// the number of steps taken.
+pub fn iterate(rc: &mut ResoCircuit, n: u64, limit: Option<std::time::Duration>, mut stop: impl FnMut(&ResoCircuit) -> bool) -> u64 {
+  let start = web_time::Instant::now();
+  for done in 1..=n {
+    rc.iterate();
+    if stop(rc) || limit.is_some_and(|l| start.elapsed() >= l) {
+      return done;
+    }
+  }
+  n
+}
+
 use image::{DynamicImage, RgbaImage};
 use reso::{Resel, ReselBoard, ResoCircuit};
 
@@ -289,6 +308,18 @@ mod tests {
 
     assert!(select_at(&rc, 0, 0).is_none());
     assert!(select_at(&rc, 99, 0).is_none());
+  }
+
+  #[test]
+  fn steps_stop_at_the_limit() {
+    let mut rc = compile(&img(&["......", ".O+=o.", "......"]));
+    let zero = Some(std::time::Duration::ZERO);
+    assert_eq!(iterate(&mut rc, 50, zero, |_| false), 1, "always one, however slow");
+    assert_eq!(iterate(&mut rc, 0, zero, |_| false), 0);
+    assert_eq!(iterate(&mut rc, 50, None, |_| false), 50);
+    assert_eq!(iterate(&mut rc, 50, Some(std::time::Duration::from_secs(60)), |_| false), 50);
+    let mut left = 3;
+    assert_eq!(iterate(&mut rc, 50, None, |_| { left -= 1; left == 0 }), 3);
   }
 
   #[test]

@@ -33,6 +33,7 @@ ehttp  = "0.8"
 fluent-templates = "0.15"
 crc32fast = "1.5"
 miniz_oxide = "0.8"
+web-time = "1.1"  # std's Instant panics on the web
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen         = "0.2"

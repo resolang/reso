@@ -159,12 +159,10 @@ impl Player {
     }
   }
 
-  fn step(&mut self, n: u64) {
+  /// Take `n` steps, or with a `limit`, as many as fit in it (at least one).
+  fn step(&mut self, n: u64, limit: Option<std::time::Duration>) {
     let Some(rc) = self.rc.as_mut() else { return };
-    for _ in 0..n {
-      rc.iterate();
-    }
-    self.steps += n;
+    self.steps += sim::iterate(rc, n, limit, |_| false);
     if sim::write_state(rc, &mut self.img) {
       self.img_gen += 1;
     }
@@ -188,7 +186,7 @@ impl Player {
     let n = self.step_acc.floor();
     self.step_acc -= n;
     if n >= 1.0 {
-      self.step((n as u64).min(10_000));
+      self.step(n as u64, Some(sim::FRAME_BUDGET));
     }
   }
 
@@ -261,7 +259,7 @@ impl Player {
       }
       if step_r.clicked() {
         self.running = false;
-        self.step(1);
+        self.step(1, None);
       }
       if reset_r.clicked() {
         self.reset();

@@ -1063,7 +1063,13 @@ impl EditorApp {
     }
   }
 
+  /// Take `n` steps, or fewer if a watched wire changes.
   fn step(&mut self, n: u64) {
+    self.step_within(n, None);
+  }
+
+  /// `step`, but only as many as fit in `limit` (at least one).
+  fn step_within(&mut self, n: u64, limit: Option<std::time::Duration>) {
     self.begin_run_if_needed();
     self.remember_for_back();
     let Some(rc) = self.rc.as_mut() else { return };
@@ -1077,16 +1083,11 @@ impl EditorApp {
       .map(|r| rc.rm.reverse_dense[r])
       .collect();
     let before: Vec<bool> = watched.iter().map(|&wi| rc.wire_state[wi]).collect();
-    let mut done = 0;
     let mut tripped = None;
-    while done < n {
-      rc.iterate();
-      done += 1;
-      if let Some(i) = watched.iter().zip(&before).position(|(&wi, &was)| rc.wire_state[wi] != was) {
-        tripped = Some(rc.wire_state[watched[i]]);
-        break;
-      }
-    }
+    let done = sim::iterate(rc, n, limit, |rc| {
+      tripped = watched.iter().zip(&before).find(|&(&wi, &was)| rc.wire_state[wi] != was).map(|(&wi, _)| rc.wire_state[wi]);
+      tripped.is_some()
+    });
     self.steps += done;
     if let Some(on) = tripped {
       self.running = false;
@@ -1232,7 +1233,7 @@ impl EditorApp {
     let n = self.step_acc.floor();
     self.step_acc -= n;
     if n >= 1.0 {
-      self.step((n as u64).min(10_000));
+      self.step_within(n as u64, Some(sim::FRAME_BUDGET));
     }
     // Measured rate: steps over (about) the last second
     self.rate_samples.push_back((now, self.steps));

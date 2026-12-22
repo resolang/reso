@@ -442,7 +442,7 @@ mod tests {
     b.run(&hold(&b_in, 7), 1);
     for n in 1..=40usize {
       b.run(&[], add_sub_delay(8));
-      assert_eq!(read(&b, &sum), n * 7 & 0xff, "after {n} additions");
+      assert_eq!(read(&b, &sum), (n * 7) & 0xff, "after {n} additions");
       b.run(&[(write_a, true)], 1);
       b.run(&[(write_a, false)], 2);
     }

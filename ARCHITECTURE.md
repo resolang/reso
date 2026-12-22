@@ -20,7 +20,7 @@ graph LR;
   resocircuit.rs-->animate.rs-->main.rs
 ```
 
-Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel`, `ReselBoard`, `RegionMap`, `IncidenceMap` and `WireGroups`; `regionmap.rs` uses `get_neighbors` from `reselboard.rs`), and almost everything uses `Resel`.
+Later modules also use earlier ones directly (e.g. `resocircuit.rs` reads `Resel`, `ReselBoard`, `RegionMap`, `IncidenceMap` and `WireGroups`; `regionmap.rs` uses `delta_to_neighbor` from `reselboard.rs`), and almost everything uses `Resel`.
 
 
 # Core ideas

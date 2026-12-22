@@ -21,7 +21,7 @@
 use crate::resel::{Resel};
 use crate::reselboard::{
   ReselBoard,
-  get_neighbors
+  delta_to_neighbor
 };
 
 /// RegionMap -- Mapping between contiguous regions and their coordinates.
@@ -78,10 +78,9 @@ impl RegionMap {
     let mut adjacent_regions = vec![];
 
     for (x,y) in &self.region_to_xys[region] {
-      for (nx, ny) in get_neighbors(
-        vec![(1,0),(0,1),(-1,0),(0,-1)], // adjacencies are only orthogonal, wire or not
-        *x, *y, self.width, self.height
-      ) {
+      // adjacencies are only orthogonal, wire or not
+      for (dx, dy) in [(1,0),(0,1),(-1,0),(0,-1)] {
+        let (nx, ny) = delta_to_neighbor(*x, *y, dx, dy, self.width, self.height, true).unwrap();
         let neighbor_region = self.xy_to_region[nx][ny];
         if region != neighbor_region {
           adjacent_regions.push(neighbor_region)
@@ -169,7 +168,8 @@ fn region_map_from_reselboard(
         visited[x][y] = true;
 
         
-        for (nx, ny) in rb.get_neighbors(x, y) {
+        for &(dx, dy) in resel.deltas() {
+          let (nx, ny) = delta_to_neighbor(x, y, dx, dy, width, height, true).unwrap();
           if rb.board[nx][ny].same(resel) && !visited[nx][ny] {
             // Only add unvisited neighbor coordinates of the same class
             neighbors.push((nx, ny));

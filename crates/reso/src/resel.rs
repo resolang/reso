@@ -312,13 +312,18 @@ impl Resel {
   /// touching on the sides or corners are part of the same region.
   /// All others are only orthogonally contiguous. 
   pub fn delta_neighbors(&self) -> Vec<(isize, isize)> {
+    self.deltas().to_vec()
+  }
+
+  /// `delta_neighbors`, without allocating (the compiler asks once per pixel)
+  pub(crate) fn deltas(&self) -> &'static [(isize, isize)] {
     match self {
       Resel::WireOrangeOff   | Resel::WireOrangeOn   |
       Resel::WireSapphireOff | Resel::WireSapphireOn |
       Resel::WireLimeOff     | Resel::WireLimeOn
-        => vec![(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)],
-      Resel::Empty => Vec::new(),
-      _ => vec![(1,0),(0,1),(-1,0),(0,-1)],
+        => &[(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)],
+      Resel::Empty => &[],
+      _ => &[(1,0),(0,1),(-1,0),(0,-1)],
     }
   }
 }

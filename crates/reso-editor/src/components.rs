@@ -227,6 +227,11 @@ pub fn builtins() -> Vec<Component> {
     ("comp-gate-8", datapath::gate(8)),
     ("comp-add-sub-8", datapath::add_sub(8)),
     ("comp-ram-16", datapath::ram()),
+    ("comp-counter-4", datapath::counter(4)),
+    ("comp-counter-8", datapath::counter(8)),
+    ("comp-decoder-16", datapath::decoder()),
+    ("comp-zero-8", datapath::zero_test(8)),
+    ("comp-clock-32", datapath::clock(32)),
   ] {
     all.push(Component { name: id.into(), img, builtin: true });
   }
@@ -864,8 +869,8 @@ mod tests {
       for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(*img.get_pixel(x, y), BOX, "{}: corner", c.name);
       }
-      // Small, but for the display, its decoder and the CPU's parts
-      if !matches!(c.name.as_str(), "comp-seven-segment" | "comp-hex-decoder" | "comp-register-1" | "comp-register-8" | "comp-gate-8" | "comp-add-sub-8" | "comp-ram-16") {
+      // Small, but for the display and those drawn by code
+      if BUILTINS.iter().any(|b| b.id == c.name) && c.name != "comp-seven-segment" {
         assert!(w <= 12 && h <= 8, "{}: {w}x{h}", c.name);
       }
     }

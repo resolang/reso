@@ -1,5 +1,6 @@
 //! datapath.rs: Built-in components toward an 8-bit CPU: registers, a bus
-//! gate, an adder/subtractor and RAM, drawn by code.
+//! gate, an adder/subtractor, RAM, a program counter, a decoder, a zero test
+//! and a clock, drawn by code.
 //!
 //! They share one plan, so that they connect when placed edge to edge:
 //!
@@ -88,17 +89,22 @@ pub const REGISTER_PIN: usize = 7;
 /// Two steps from the write pulse to the outputs.
 pub fn register(bits: usize) -> RgbaImage {
   let mut g = Grid::default();
-  g.put(1, 0, 'o');
-  g.art(1, 1, LOAD_KEEP);
+  draw_register(&mut g, 0, bits);
+  g.finish(9, 5 + PITCH * bits + 1, 4)
+}
+
+/// A register's insides, from column x.
+fn draw_register(g: &mut Grid, x: usize, bits: usize) {
+  g.put(x + 1, 0, 'o');
+  g.art(x + 1, 1, LOAD_KEEP);
   for k in 0..bits {
-    g.art(0, 5 + PITCH * k, &[
+    g.art(x, 5 + PITCH * k, &[
       ".l.....S.",
       ".l+&=..S.",
       "o+o.=oo+o",
       ".l..=&+S.",
     ]);
   }
-  g.finish(9, 5 + PITCH * bits + 1, 4)
 }
 
 /// The row of a gate's first bit pin.
@@ -197,29 +203,11 @@ pub fn ram() -> RgbaImage {
   let width = end + fan;
   let mut g = Grid::default();
 
-  // Address: a constant 1 down the left, and each bit's two lines
-  g.art(2, 1, &["+=", "LL"]);
-  let lines_end = word_x(RAM_WORDS - 1) + 8;
-  for j in 0..RAM_ADDR {
-    let y = RAM_ADDR_PIN + 4 * j;
-    g.down(2, y..=y + if j + 1 < RAM_ADDR { 3 } else { 1 }, 'L');
-    g.across(0..=4, y, 'o');
-    g.art(3, y, &["..+=", "+^..", ".^=."]);
-  }
-  let bar = RAM_ADDR_PIN + 4 * RAM_ADDR;
-  let (select, write, load) = (bar + 3, RAM_WRITE_PIN, RAM_WRITE_PIN + 4);
+  let select = draw_select(&mut g, word_x);
+  let (write, load) = (RAM_WRITE_PIN, RAM_WRITE_PIN + 4);
   let cells = load + 5; // a row apart, or the constant 1 would drive data line 0
   for w in 0..RAM_WORDS {
     let x = word_x(w);
-    // A tap per address bit: its line's color at first, then lime
-    for j in 0..RAM_ADDR {
-      let from = RAM_ADDR_PIN + 4 * j + if w >> j & 1 == 1 { 0 } else { 2 };
-      for y in from + 1..bar {
-        let first = if w >> j & 1 == 1 { 'o' } else { 's' };
-        g.put(x + 2 + 2 * j, y, if y == from + 1 { first } else { 'l' });
-      }
-    }
-    g.art(x + 2, bar, &["+++++++", "&&&&&&&", "...=..."]);
     g.across(x + 3..=x + 11, select, 'l');
     g.down(x + 3, select..=write + 1, 'l');
     g.down(x + 11, select..=cells + ROW * RAM_BITS - 2, 'l');
@@ -238,11 +226,6 @@ pub fn ram() -> RgbaImage {
       ]);
     }
   }
-  for j in 0..RAM_ADDR {
-    let y = RAM_ADDR_PIN + 4 * j;
-    g.across(7..=lines_end, y, 'o');
-    g.across(6..=lines_end, y + 2, 's');
-  }
   g.across(0..=word_x(RAM_WORDS - 1) + 3, write, 'o');
   // Data: pins every PITCH rows, spread out to the cells and back
   assert_eq!(cells, RAM_DATA_PIN);
@@ -258,6 +241,177 @@ pub fn ram() -> RgbaImage {
     g.across(lane..=width - 1, pin, 'o');
   }
   g.finish(width, cells + ROW * RAM_BITS, 12)
+}
+
+/// The columns of the counter's write pin.
+pub const fn counter_write_pin(bits: usize) -> usize {
+  2 * bits + 10
+}
+
+/// The most steps from a write pulse (or a change of jump) until a counter's
+/// next value is ready: the register, the carry, and the gates.
+#[cfg(test)]
+pub const fn counter_delay(bits: usize) -> usize {
+  bits + 4
+}
+
+/// Program counter: each write pulse (top right) adds 1, or, while jump (top
+/// left) is on, takes the number on the left instead. The count is on the right.
+///
+/// On top, the number to jump to goes through a gate to a register. Under
+/// them, right to left, the register's output goes through an incrementer and
+/// a second gate, on while jump is off, and back up to the register.
+pub fn counter(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  let reg = 2 * bits + 9; // the register's first column
+  let pin = |k: usize| REGISTER_PIN + PITCH * k;
+  let keep_row = 5 + PITCH * bits + 1;
+  let low = keep_row + 3; // the lower half's first row
+  let low_pin = |k: usize| low + 2 + PITCH * k;
+
+  // Jump: "load" opens the upper gate, and "keep" goes down to open the lower
+  g.put(1, 0, 'o');
+  g.art(1, 1, LOAD_KEEP);
+  for k in 0..bits {
+    g.art(0, 5 + PITCH * k, &[
+      ".l....",
+      ".l+&=.",
+      "o+o.=o",
+      ".l....",
+    ]);
+  }
+  g.down(7, 5..=keep_row, 'S');
+  draw_register(&mut g, reg, bits);
+
+  // Between the halves, a lane per bit on each side; it joins its row at each
+  // end by a crossing, and crosses the others
+  let left = |k: usize| 9 + 2 * k;
+  let right = |k: usize| reg + 11 + 2 * k; // clear of the constant 1
+  for k in 0..bits {
+    for x in [left(k), right(k)] {
+      g.put(x, pin(k) + 1, '+');
+      g.down(x, pin(k) + 2..=low_pin(k) - 2, 'l');
+      g.put(x, low_pin(k) - 1, '+');
+    }
+  }
+  let width = right(bits) + 1;
+  for k in 0..bits {
+    g.across(6..=reg - 1, pin(k), 'o');
+    g.across(reg + 9..=width - 1, pin(k), 'o');
+    g.across(left(k)..=reg - 1, low_pin(k), 'o');
+    g.across(reg + 11..=right(k), low_pin(k), 'o');
+  }
+
+  // The lower half, right to left: + 1 (a half adder per bit, the first
+  // carry a constant 1), then the gate
+  g.across(8..=reg + 4, keep_row, 'S');
+  g.down(reg + 4, keep_row + 1..=low + PITCH * bits - 1, 'S');
+  g.art(reg + 8, low - 1, &["=+", "LL"]);
+  for k in 0..bits {
+    let y = low + PITCH * k;
+    g.0.insert((reg + 4, y + 2), '+'); // the next value crosses the keep line
+    // out  = & (in, keep)   = ^ (count, carry)
+    g.art(reg, y + 1, &[
+      ".=&+.......",
+      "o=.o+oo=^+o",
+    ]);
+    g.put(reg + 9, y + 1, if k == 0 { 'L' } else { 's' });
+    if k + 1 < bits {
+      g.art(reg + 9, y + 3, &["&", "="]);
+    }
+  }
+  g.finish(width, low + PITCH * bits + 1, 3 * bits + 12)
+}
+
+/// Columns from one output of the decoder to the next.
+pub const DECODER_PITCH: usize = 2 * PITCH;
+/// The decoder's output for number n: its column on the bottom edge.
+pub const fn decoder_pin(n: usize) -> usize {
+  13 + DECODER_PITCH * n
+}
+
+/// The address part of the RAM and the decoder: a constant 1 down the left,
+/// each address bit (pins on the left) with its two lines across, the bit and
+/// its complement, and for each n < 16, with its first column at `word_x(n)`,
+/// taps on the four lines that are on when the address is n, into an AND.
+/// Returns the row under the ANDs' outputs. Two steps.
+fn draw_select(g: &mut Grid, word_x: impl Fn(usize) -> usize) -> usize {
+  g.art(2, 1, &["+=", "LL"]);
+  for j in 0..RAM_ADDR {
+    let y = RAM_ADDR_PIN + 4 * j;
+    g.down(2, y..=y + if j + 1 < RAM_ADDR { 3 } else { 1 }, 'L');
+    g.across(0..=4, y, 'o');
+    g.art(3, y, &["..+=", "+^..", ".^=."]);
+  }
+  let bar = RAM_ADDR_PIN + 4 * RAM_ADDR;
+  for n in 0..1 << RAM_ADDR {
+    let x = word_x(n);
+    // A tap per address bit: its line's color at first, then lime
+    for j in 0..RAM_ADDR {
+      let (from, first) = if n >> j & 1 == 1 { (0, 'o') } else { (2, 's') };
+      let from = RAM_ADDR_PIN + 4 * j + from;
+      for y in from + 1..bar {
+        g.put(x + 2 + 2 * j, y, if y == from + 1 { first } else { 'l' });
+      }
+    }
+    g.art(x + 2, bar, &["+++++++", "&&&&&&&", "...=..."]);
+  }
+  let end = word_x((1 << RAM_ADDR) - 1) + 8;
+  for j in 0..RAM_ADDR {
+    let y = RAM_ADDR_PIN + 4 * j;
+    g.across(7..=end, y, 'o');
+    g.across(6..=end, y + 2, 's');
+  }
+  bar + 3
+}
+
+/// Decoder: four bits in (left, bit 0 on top) turn on one of 16 outputs
+/// (bottom, 0 on the left). Two steps.
+pub fn decoder() -> RgbaImage {
+  let mut g = Grid::default();
+  let first = decoder_pin(0) - 5;
+  let y = draw_select(&mut g, |n| first + DECODER_PITCH * n);
+  for n in 0..16 {
+    g.down(decoder_pin(n), y..=y + 1, 'o');
+  }
+  g.finish(decoder_pin(15) + 5, y + 2, 6)
+}
+
+/// The row of the zero test's first bit pin; its output is on the same row.
+pub const ZERO_PIN: usize = 2;
+
+/// Zero test: on (right) while all the inputs (left) are off. An OR of them
+/// all, then NOT. Two steps.
+pub fn zero_test(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  for k in 0..bits {
+    g.put(0, ZERO_PIN + PITCH * k, 'o');
+  }
+  g.down(1, ZERO_PIN..=ZERO_PIN + PITCH * (bits - 1), '+');
+  g.art(2, ZERO_PIN, &["=s+^=o", ".LL...", ".+=..."]);
+  g.finish(8, ZERO_PIN + PITCH * (bits - 1) + 3, 4)
+}
+
+/// Clock: one pulse going around `period` wires (an even number), in two rows.
+/// The output is on for one step in `period`.
+pub fn clock(period: usize) -> RgbaImage {
+  assert!(period.is_multiple_of(2) && period >= 4);
+  let mut g = Grid::default();
+  let n = period / 2;
+  let last = 1 + 3 * (n - 1);
+  for i in 0..n {
+    let x = 1 + 3 * i;
+    g.put(x, 1, if i == 0 { 'S' } else { 's' });
+    g.put(x, 4, 's');
+    if i + 1 < n {
+      g.art(x + 1, 1, &["+="]); // the upper row goes right, the lower left
+      g.art(x + 1, 4, &["=+"]);
+    }
+  }
+  g.art(last, 2, &["+", "="]);
+  g.art(1, 2, &["=", "+"]);
+  g.art(last + 1, 4, &["+=oo"]);
+  g.finish(last + 5, 6, 0)
 }
 
 #[cfg(test)]
@@ -279,8 +433,17 @@ mod tests {
   }
 
   #[test]
+  #[ignore = "writes a PNG of each component to $RESO_PARTS"]
+  fn save_parts() {
+    let dir = std::env::var("RESO_PARTS").expect("set RESO_PARTS");
+    for c in crate::components::builtins() {
+      c.img.save(format!("{dir}/{}.png", c.name)).expect("save");
+    }
+  }
+
+  #[test]
   fn everything_starts_settled() {
-    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram())] {
+    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram()), ("counter 4", counter(4)), ("counter 8", counter(8)), ("decoder", decoder()), ("zero", zero_test(8))] {
       let mut b = Bench::of(&img);
       let before = b.rc.wire_state.clone();
       b.run(&[], 3);
@@ -296,6 +459,10 @@ mod tests {
       ("register", register(8), [port(0, REGISTER_PIN, 8), vec![(1, 0)]].concat()),
       ("gate", gate(8), [port(0, GATE_PIN, 8), vec![(1, 0)]].concat()),
       ("add_sub", add_sub(8), [port(0, ADD_SUB_PIN, 8), top, vec![(0, 2)]].concat()),
+      ("counter", counter(8), [port(0, REGISTER_PIN, 8), vec![(1, 0), (counter_write_pin(8), 0)]].concat()),
+      ("decoder", decoder(), port(0, RAM_ADDR_PIN, RAM_ADDR)),
+      ("zero", zero_test(8), port(0, ZERO_PIN, 8)),
+      ("clock", clock(32), vec![]),
       ("ram", ram(), [port(0, RAM_ADDR_PIN, RAM_ADDR), port(0, RAM_DATA_PIN, 8), vec![(0, RAM_WRITE_PIN)]].concat()),
     ] {
       let b = Bench::of(&img);
@@ -400,6 +567,64 @@ mod tests {
     }
     assert_eq!(go(5, 0, true), 0, "overwritten");
     assert_eq!(go(4, 0, false), byte(4));
+  }
+
+  #[test]
+  fn counter_counts_and_jumps() {
+    for bits in [4, 8] {
+      let img = counter(bits);
+      let (j, q) = (port(0, REGISTER_PIN, bits), port(img.width() as usize - 1, REGISTER_PIN, bits));
+      let (jump, write) = ((1, 0), (counter_write_pin(bits), 0));
+      let mut b = Bench::of(&img);
+      let size = 1 << bits;
+      // The least it may be given: jump and its number held until the write is done
+      let mut go = |to: Option<usize>| {
+        let held = [hold(&j, to.unwrap_or(size - 1)), vec![(jump, to.is_some())]].concat();
+        b.run(&[held.clone(), vec![(write, false)]].concat(), counter_delay(bits));
+        b.run(&[held.clone(), vec![(write, true)]].concat(), 1);
+        b.run(&[held, vec![(write, false)]].concat(), 1);
+        read(&b, &q)
+      };
+      for n in 1..=size + 3 {
+        assert_eq!(go(None), n % size, "{bits} bits, count");
+      }
+      for to in [0, size - 1, 5, 10, size / 2 - 1] {
+        assert_eq!(go(Some(to)), to, "{bits} bits, jump");
+        assert_eq!(go(None), (to + 1) % size, "{bits} bits, on from {to}");
+      }
+    }
+  }
+
+  #[test]
+  fn decoder_turns_on_one_output() {
+    let img = decoder();
+    let bottom = img.height() as usize - 1;
+    let mut b = Bench::of(&img);
+    for n in (0..16).chain([0, 15, 0, 5, 10]) {
+      b.run(&hold(&port(0, RAM_ADDR_PIN, 4), n), 2);
+      for m in 0..16 {
+        assert_eq!(b.get((decoder_pin(m), bottom)), m == n, "output {m} for {n}");
+      }
+    }
+  }
+
+  #[test]
+  fn zero_test_sees_every_bit() {
+    let mut b = Bench::of(&zero_test(8));
+    for v in 0..256 {
+      b.run(&hold(&port(0, ZERO_PIN, 8), v), 2);
+      assert_eq!(b.get((7, ZERO_PIN)), v == 0, "{v}");
+    }
+  }
+
+  #[test]
+  fn clock_pulses_once_a_period() {
+    let img = clock(32);
+    let out = (img.width() as usize - 1, 4);
+    let mut b = Bench::of(&img);
+    let on: Vec<usize> = (0..128).filter(|_| { b.run(&[], 1); b.get(out) }).collect();
+    assert_eq!(on.len(), 4);
+    assert!(on.windows(2).all(|w| w[1] - w[0] == 32), "{on:?}");
   }
 
   /// Placed edge to edge they connect: b's register turned clockwise on top of

@@ -110,7 +110,20 @@ A new website for Reso, featuring a logo which can be directly edited, and examp
 
 ## Toward an 8-bit CPU
 
-The goal: new circuits, with elements, building up to a full 8-bit CPU with RAM. "Elements" are reusable components in the editor's panel. Done (`datapath.rs`): register (1 and 8 bits), bus gate, adder/subtractor, 16-byte RAM; a test joins two registers and the adder into an accumulator. Next: program counter (with jump), instruction decoder and control, then the whole CPU; and a way for the user to give input to a running circuit (to be brainstormed). Existing pieces: `examples/basics/` (gates, half and full adder, latch), `examples/seven_segment/` (a counter and hex decoder), and the editor's components panel.
+The goal: new circuits, with elements, building up to a full 8-bit CPU with RAM. "Elements" are reusable components in the editor's panel. Done (`datapath.rs`): register (1 and 8 bits), bus gate, adder/subtractor, 16-byte RAM, program counter with jump (4 and 8 bits), 4-to-16 decoder, zero test, 32-step clock; a test joins two registers and the adder into an accumulator. Next: choose the instruction set, then the control unit (a phase counter and the decoder driving every enable and write line), then the whole CPU on one board, tested by running a program. Input from the user is not needed yet; see "Ports" below. Existing pieces: `examples/basics/` (gates, half and full adder, latch), `examples/seven_segment/` (a counter and hex decoder), and the editor's components panel.
+
+## Ports: a byte in one pixel, for talking to other programs
+
+For later. Lynn's idea (2026-12-22): a new palette color that spans the values 0 to 255, can be split into bits and joined from them (demux, mux), and works like GPIO pins, both input and output. Outside programs connect to it, or plugins in the editor. Open question: how to index the ports and their bits, maybe by an orientation mark as in a QR code.
+
+A proposal from Claude, not decided:
+
+- **The value is the color.** A port is a region whose pixels are `(32, v, v)`: v is its byte, so it glows brighter as the number grows, as a wire does when on. No color of the RESO-48 palette has 32 in it, so nothing drawn from it changes meaning; decoration in other colors might (the gray `(32, 32, 32)` would be a port holding 32). (Plain cyan would not do: `(0, v, v)` is black at 0, and the hues beside it run into XOR and sapphire.)
+- **The index is a color too.** One pixel `(i, 16, i)` in the port's corner names it port i, 0 to 255. It is a number that can be read from the picture, survives moving, copying and turning, and needs no pattern to decode. Two ports with one index: an error shown in the editor, or the same port twice (to decide).
+- **That pixel is also the orientation mark.** The bits are the input and output pixels along the port's edge, counted away from the index pixel, bit 0 nearest. Counting by distance from a corner gives the same order after any turn or flip, which clockwise order would not.
+- **Direction needs nothing new.** An output region (`=`) touching the port reads a bit out of it; an input region (`+`) touching it writes a bit in. The byte is what the circuit writes OR what the outside writes, like any wire with two outputs.
+- **Outside.** The engine offers only `ports()`, `read_port(i)` and `write_port(i, byte)`, applied between steps, so it stays free of I/O and works on the web. The CLI could then map ports to stdin and stdout, and the editor to plugins (keyboard, screen, a file).
+- **To settle:** how a bit wider than a pixel is counted (by region, not by pixel), regions of the port's color that differ in value (the region rule for wires takes any that is on; here perhaps the highest), and how a program knows a byte is new (a strobe bit, or a second port).
 
 ## Translations (editor and player)
 

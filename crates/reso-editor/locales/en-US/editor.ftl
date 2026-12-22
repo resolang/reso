@@ -335,6 +335,16 @@ comp-add-sub-8 = Add / subtract, 8 bits
 comp-add-sub-8-hint = a (left, bit 0 at the top) plus b (top, bit 0 at the right), or minus b while subtract (left, above a) is on. Result on the right, carry out below it (when subtracting, on if there was no borrow). A register turned clockwise fits on top for b. Up to 11 steps.
 comp-ram-16 = RAM, 16 bytes
 comp-ram-16-hint = Left, top to bottom: 4 address bits (bit 0 first), write, 8 data bits. Right: the byte at the address, always. Set the address, wait 3 steps, then pulse write for one step to store the data. Keep address and data steady for 3 steps after.
+comp-counter-4 = Program counter, 4 bits
+comp-counter-4-hint = Counts 0 to 15: each one-step pulse on write (top right) adds 1. While jump (top left) is on, the pulse takes the number on the left instead. Count on the right, bit 0 at the top. Leave at least 10 steps between pulses.
+comp-counter-8 = Program counter, 8 bits
+comp-counter-8-hint = Counts 0 to 255: each one-step pulse on write (top right) adds 1. While jump (top left) is on, the pulse takes the number on the left instead. Count on the right, bit 0 at the top. Leave at least 14 steps between pulses.
+comp-decoder-16 = Decoder, 4 to 16
+comp-decoder-16-hint = Four bits in (left, bit 0 at the top) turn on one of 16 outputs (bottom, 0 at the left). For telling instructions apart. Two steps.
+comp-zero-8 = Zero test, 8 bits
+comp-zero-8-hint = Output (right) on while all eight inputs (left) are off. For jumps that depend on a result. Two steps.
+comp-clock-32 = Clock, 32 steps
+comp-clock-32-hint = A one-step pulse every 32 steps: slow enough for the adder, RAM and program counter to settle in between.
 
 # Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)

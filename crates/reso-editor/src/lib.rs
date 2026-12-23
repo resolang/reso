@@ -5,6 +5,7 @@ pub mod app;
 pub mod board;
 pub mod boards;
 pub mod components;
+pub mod computer;
 pub mod datapath;
 pub mod doc;
 pub mod gesture;

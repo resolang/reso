@@ -7,6 +7,7 @@ use image::RgbaImage;
 
 use crate::board::{Board, Part, Pin};
 use crate::components::{from_ascii, hex_decoder, AND, NOT, OR, SEVEN_SEGMENT, XOR};
+use crate::computer::{computer, FIBONACCI, MULTIPLY};
 use crate::datapath::*;
 
 /// A lamp: a wire big enough to see. Its pins are the middles of its sides.
@@ -407,6 +408,8 @@ pub fn all() -> Vec<(&'static str, fn() -> RgbaImage)> {
     ("flags", countdown),
     ("bus_crossing", buses_cross),
     ("gates", gates),
+    ("computer_fibonacci", || computer(&FIBONACCI)),
+    ("computer_multiply", || computer(&MULTIPLY)),
   ]
 }
 
@@ -545,6 +548,50 @@ mod tests {
     for (n, zero, carry) in &seen[1..] {
       assert_eq!((*zero, *carry), (*n == Some(0), true), "at {n:?}");
     }
+  }
+
+  /// The numbers a program shows, read whenever the output's register takes one.
+  fn runs(img: &RgbaImage, steps: usize) -> (Vec<usize>, reso::ResoCircuit) {
+    let (x, y) = crate::computer::DISPLAY;
+    let (x, y) = (x as usize, y as usize);
+    let mut rc = crate::sim::compile(img);
+    let wire = |rc: &reso::ResoCircuit| {
+      let region = rc.rm.xy_to_region[x + 1][y];
+      rc.rm.wire_regions.iter().position(|&r| r == region).expect("the write pin")
+    };
+    let write = wire(&rc);
+    let mut shown = vec![];
+    let mut since = None;
+    for t in 0..steps {
+      rc.iterate();
+      if rc.wire_state[write] {
+        since = Some(t);
+      }
+      if since == Some(t.wrapping_sub(6)) {
+        shown.push(byte(&rc, x, y).expect("two digits"));
+      }
+    }
+    (shown, rc)
+  }
+
+  #[test]
+  fn computer_runs_fibonacci() {
+    let (shown, _) = runs(&computer(&FIBONACCI), 32 * 5 * 155);
+    assert!(shown.len() > 14, "{shown:?}");
+    let want = [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144];
+    for (i, n) in shown.iter().enumerate() {
+      assert_eq!(*n, want[i % want.len()], "number {i} of {shown:?}");
+    }
+  }
+
+  #[test]
+  fn computer_multiplies_and_halts() {
+    let (shown, mut rc) = runs(&computer(&MULTIPLY), 32 * 5 * 72);
+    assert_eq!(shown, [42]);
+    // Halted: only the clock's ring still turns
+    let before = rc.wire_state.clone();
+    (0..32).for_each(|_| rc.iterate());
+    assert_eq!(rc.wire_state, before);
   }
 
   #[test]

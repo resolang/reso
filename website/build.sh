@@ -24,7 +24,7 @@ fi
 mkdir -p "$out/fonts" "$out/images" "$out/circuits/components" "$out/images/parts" "$out/palettes"
 echo "Made by website/build.sh, which deletes this folder on the next build." > "$out/$marker"
 
-cp "$root/website/index.html" "$root/website/examples.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
+cp "$root/website/index.html" "$root/website/examples.html" "$root/website/computer.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
 # The favicon (made by crates/reso-editor/gen_icons.py)
 cp "$root/crates/reso-editor/assets/icons/favicon.ico" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
@@ -39,10 +39,11 @@ cp "$root/reso_logo.png" "$root/crates/reso/src/testing/demo_all_features.png" \
 # The examples page's boards, and the components they are made of (made by
 # cargo run -p reso-editor --example boards; a test checks they are up to date)
 cp "$root"/examples/components/*.png "$out/circuits/components/"
+mkdir -p "$out/circuits/computer" && mv "$out"/circuits/components/computer_*.png "$out/circuits/computer/" # has a page of its own
 cp "$root"/examples/components/parts/*.png "$out/images/parts/"
 
 # The circuits as base64, for links that carry the circuit (#png=), which work from the disk too:
-# circuits.js for the home page, components.js for the examples page
+# circuits.js for the home page, components.js for the examples page, computer.js for the computer
 base64_of() { python3 - "$out" "$1" <<'PY'
 import base64, pathlib, sys
 out, folder = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -55,6 +56,7 @@ PY
 }
 base64_of circuits > "$out/circuits.js"
 base64_of circuits/components > "$out/components.js"
+base64_of circuits/computer > "$out/computer.js"
 
 # The book (mdbook), at book/: its pages, images and the palette files in book/palettes/
 mdbook build "$root/book" --dest-dir "$out/book"

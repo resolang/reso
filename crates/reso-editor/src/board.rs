@@ -35,14 +35,19 @@ pub struct Part {
   y: i32,
   w: i32,
   h: i32,
-  turned: bool,
+  turn: Option<doc::Turn>,
 }
 
 impl Part {
   /// The pin at (x, y) in the component, as it was before any turn.
   pub fn pin(&self, x: usize, y: usize) -> Pin {
     let (x, y) = (x as i32, y as i32);
-    let (x, y) = if self.turned { (self.w - 1 - y, x) } else { (x, y) };
+    let (x, y) = match self.turn {
+      None => (x, y),
+      Some(doc::Turn::Cw) => (self.w - 1 - y, x),
+      Some(doc::Turn::FlipH) => (self.w - 1 - x, y),
+      Some(_) => unimplemented!("other turns"),
+    };
     let out = if x == 0 { (-1, 0) } else if x == self.w - 1 { (1, 0) } else if y == 0 { (0, -1) } else if y == self.h - 1 { (0, 1) } else { panic!("({x}, {y}) is not on the edge") };
     Pin { at: (self.x + x, self.y + y), out }
   }
@@ -72,11 +77,13 @@ pub struct Board {
   labels: Vec<(i32, i32, i32)>,
   /// Pins that a component joins with only wires
   through: Vec<(Pin, Pin)>,
+  /// The nets with a straight wire of their own: its column, and first and last row
+  trunks: HashMap<usize, (i32, i32, i32)>,
 }
 
 impl Board {
   pub fn new(w: u32, h: u32) -> Self {
-    Board { img: doc::blank(w, h), nets: vec![], parts: vec![], labels: vec![], through: vec![] }
+    Board { img: doc::blank(w, h), nets: vec![], parts: vec![], labels: vec![], through: vec![], trunks: HashMap::new() }
   }
 
   pub fn place(&mut self, img: &RgbaImage, x: i32, y: i32) -> Part {
@@ -87,14 +94,26 @@ impl Board {
       assert_eq!(*at, doc::EMPTY, "two parts overlap at ({}, {})", x + i as i32, y + j as i32);
       *at = *px;
     }
-    let part = Part { x, y, w, h, turned: false };
+    let part = Part { x, y, w, h, turn: None };
     self.parts.push(part);
     part
   }
 
   /// The component turned clockwise: its outputs point down.
   pub fn place_turned(&mut self, img: &RgbaImage, x: i32, y: i32) -> Part {
-    Part { turned: true, ..self.place(&doc::turn_image(img, doc::Turn::Cw), x, y) }
+    Part { turn: Some(doc::Turn::Cw), ..self.place(&doc::turn_image(img, doc::Turn::Cw), x, y) }
+  }
+
+  /// The component mirrored: its inputs are on the right, its outputs on the left.
+  pub fn place_flipped(&mut self, img: &RgbaImage, x: i32, y: i32) -> Part {
+    Part { turn: Some(doc::Turn::FlipH), ..self.place(&doc::turn_image(img, doc::Turn::FlipH), x, y) }
+  }
+
+  /// Connect pins to one straight wire, down column x between two rows (all
+  /// even): a wire of a bus.
+  pub fn trunk(&mut self, x: i32, rows: (i32, i32), pins: &[Pin]) {
+    self.trunks.insert(self.nets.len(), (x, rows.0, rows.1));
+    self.wire(pins);
   }
 
   /// Connect pins with a wire.
@@ -236,9 +255,21 @@ impl Board {
         }
       }
     }
+    for (&n, &(x, from, to)) in &self.trunks {
+      for y in (from..to).step_by(2) {
+        r.edges.insert(((x, y), 1), n);
+      }
+      for y in (from..=to).step_by(2) {
+        assert!(free((x, y), n), "the bus wire down column {x} meets something at row {y}");
+        r.owner[1].insert((x, y), n);
+      }
+    }
     for &n in order {
-      let mut tree: HashSet<Xy> = HashSet::from([ends[n][0]]);
-      let mut left: Vec<Xy> = ends[n][1..].to_vec();
+      let mut tree: HashSet<Xy> = match self.trunks.get(&n) {
+        Some(&(x, from, to)) => (from..=to).step_by(2).map(|y| (x, y)).collect(),
+        None => HashSet::from([ends[n][0]]),
+      };
+      let mut left: Vec<Xy> = ends[n].clone();
       left.retain(|e| !tree.contains(e));
       while !left.is_empty() {
         let path = search(&tree, &left, &r, |at| free(at, n), hugs, n).ok_or(n)?;

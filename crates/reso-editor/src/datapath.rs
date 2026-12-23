@@ -21,10 +21,12 @@ use std::collections::HashMap;
 use crate::components::{from_ascii, settle};
 
 mod byte_display;
+mod control_unit;
 mod cpu_registers;
 mod logic_unit;
 mod shifter;
 pub use byte_display::byte_display;
+pub use control_unit::{control_in_pin, control_out_pin, control_unit, control_write_pin, INSTRUCTIONS, PHASES};
 pub use cpu_registers::{flags, instruction_register, FLAGS_CARRY_PIN, FLAGS_PIN, FLAGS_WRITE_PIN, INSTRUCTION_ENABLE_PIN};
 pub use logic_unit::logic_unit;
 pub use shifter::shifter;

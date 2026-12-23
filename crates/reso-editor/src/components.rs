@@ -239,11 +239,13 @@ pub fn builtins() -> Vec<Component> {
     ("comp-clock-32", datapath::clock(32)),
     ("comp-stop-clock-32", datapath::stop_clock(32)),
     ("comp-sequencer-4", datapath::sequencer(4)),
+    ("comp-sequencer-5", datapath::sequencer(5)),
     ("comp-logic-8", datapath::logic_unit(8)),
     ("comp-shifter-8", datapath::shifter(8)),
     ("comp-instruction-register", datapath::instruction_register()),
     ("comp-flags", datapath::flags()),
     ("comp-byte-display", datapath::byte_display()),
+    ("comp-control-unit", datapath::control_unit()),
   ] {
     all.push(Component { name: id.into(), img, builtin: true });
   }

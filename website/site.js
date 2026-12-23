@@ -19,7 +19,8 @@ for (const link of document.querySelectorAll("a[href]")) {
 // The part of a link that loads a circuit: from the link itself, or else by URL.
 function load(path) {
   const name = path.replace(/^.*\//, "").replace(/\.png$/, "");
-  return circuits[path]
+  // (On the web, big ones go by URL: some browsers cut off very long links)
+  return circuits[path] && (fromDisk || circuits[path].length < 7000)
     ? { query: "", hash: "#png=" + circuits[path] + "&name=" + name }
     : { query: "src=../" + path, hash: "" };
 }

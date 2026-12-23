@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!--
+  Ben Eater's computer in Reso. The boards are drawn by
+  crates/reso-editor/src/computer.rs (cargo run -p reso-editor --example boards).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>An 8-bit computer -- Reso</title>
+  <meta name="description" content="Ben Eater's 8-bit breadboard computer as one Reso circuit: a picture that runs programs.">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="inner">
+    <a class="wordmark" href="./">Reso</a>
+    <nav>
+      <a href="editor/">Launch editor</a>
+      <a href="examples.html">Examples</a>
+      <a href="computer.html" aria-current="page">Computer</a>
+      <a href="palette.html">Palette</a>
+      <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
+      <a href="https://github.com/resolang/reso">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section>
+  <h1>An 8-bit computer</h1>
+  <p>This picture is a computer. It is the machine <a href="https://eater.net/8bit">Ben Eater builds on breadboards</a> in his videos, which follows the SAP-1 from Albert Paul Malvino's book <em>Digital Computer Electronics</em>. It has 16 bytes of memory, and here it computes the Fibonacci numbers, in hex. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 604 / 480" data-player="circuits/computer/computer_fibonacci.png" data-speed="1200" data-autoplay>
+      <img class="pixels" src="circuits/computer/computer_fibonacci.png" alt="An 8-bit computer drawn in pixels, computing Fibonacci numbers">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/computer/computer_fibonacci.png" data-circuit="circuits/computer/computer_fibonacci.png">Open in the editor</a></figcaption>
+  </figure>
+  <p>One instruction takes 160 steps, so it needs a moment for each number. After 90 (144) the next number but one no longer fits in a byte, and it starts again. <!-- Claude-written --></p>
+</section>
+
+<section id="parts">
+  <h2>What is where</h2>
+  <p><strong>The bus</strong> is the eight sapphire wires down the middle. Every number that goes from one part to another goes over it. <!-- Claude-written --></p>
+  <p><strong>On the left</strong>, from the top: the clock; the program counter, which knows where in the program we are; the memory (RAM) with its address register; and the instruction register. <!-- Claude-written --></p>
+  <p><strong>On the right</strong>: register A, which holds the number being worked on; register B; the adder, which always shows A plus B, or A minus B; the two flags; and the display. <!-- Claude-written --></p>
+  <p><strong>At the bottom</strong>, the control unit. It decides which part may put its number on the bus, and which parts store what is there. <!-- Claude-written --></p>
+  <p>All of these are in the editor's components panel, and the <a href="examples.html">examples</a> show most of them on their own. <!-- Claude-written --></p>
+</section>
+
+<section id="instructions">
+  <h2>Instructions</h2>
+  <p>An instruction is one byte: the left hex digit says what to do, the right one is an address or a small number. The codes are Ben Eater's, so programs for his machine should run on this one. <!-- Claude-written --></p>
+  <table class="palette">
+    <tr><th>Code</th><th>Name</th><th>What it does</th></tr>
+    <tr><td><code>0</code></td><td><code>NOP</code></td><td>Nothing</td></tr>
+    <tr><td><code>1</code></td><td><code>LDA n</code></td><td>A = the byte at n</td></tr>
+    <tr><td><code>2</code></td><td><code>ADD n</code></td><td>A = A + the byte at n</td></tr>
+    <tr><td><code>3</code></td><td><code>SUB n</code></td><td>A = A - the byte at n</td></tr>
+    <tr><td><code>4</code></td><td><code>STA n</code></td><td>Store A at n</td></tr>
+    <tr><td><code>5</code></td><td><code>LDI n</code></td><td>A = n</td></tr>
+    <tr><td><code>6</code></td><td><code>JMP n</code></td><td>Go to n</td></tr>
+    <tr><td><code>7</code></td><td><code>JC n</code></td><td>Go to n if the last sum had a carry</td></tr>
+    <tr><td><code>8</code></td><td><code>JZ n</code></td><td>Go to n if the last sum was zero</td></tr>
+    <tr><td><code>E</code></td><td><code>OUT</code></td><td>Show A on the display</td></tr>
+    <tr><td><code>F</code></td><td><code>HLT</code></td><td>Stop</td></tr>
+  </table>
+  <p style="margin-top: 14px">Each takes five phases. In the first, the counter's number goes to the memory's address. In the second, the byte found there goes to the instruction register, and the counter moves on. The other three do the work: ADD, for example, sends its address to the memory, then the byte there to B, and then the sum to A. <!-- Claude-written --></p>
+</section>
+
+<section id="fibonacci">
+  <h2>The Fibonacci program</h2>
+<pre> 0  LDI 1    y = 1
+ 1  STA 15
+ 2  LDI 0    x = 0
+ 3  OUT      show x
+ 4  ADD 15   x + y
+ 5  JC  0    over 255: start again
+ 6  STA 14   that is the next y
+ 7  LDA 15   y is the next x
+ 8  STA 13
+ 9  LDA 14
+10  STA 15
+11  LDA 13
+12  JMP 3
+13  0        next x
+14  0        next y
+15  0        y</pre>
+  <p>It uses all 16 bytes. <!-- Claude-written --></p>
+</section>
+
+<section id="multiply">
+  <h2>Multiplying</h2>
+  <p>There is no instruction for multiplying, so this program adds 6 seven times. Then it shows 2A (42) and halts. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 604 / 480" data-player="circuits/computer/computer_multiply.png" data-speed="1200">
+      <img class="pixels" src="circuits/computer/computer_multiply.png" alt="The same computer with a program that multiplies 7 by 6">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/computer/computer_multiply.png" data-circuit="circuits/computer/computer_multiply.png">Open in the editor</a></figcaption>
+  </figure>
+<pre> 0  LDA 14   x = x - 1
+ 1  SUB 12
+ 2  JC  6    not below 0: go on
+ 3  LDA 13   done: show the product
+ 4  OUT
+ 5  HLT
+ 6  STA 14
+ 7  LDA 13   product = product + y
+ 8  ADD 15
+ 9  STA 13
+10  JMP 0
+11  0
+12  1
+13  0        the product
+14  7        x
+15  6        y</pre>
+</section>
+
+<section id="your-own">
+  <h2>Your own program</h2>
+  <p>Open the computer in the editor and pause it. The memory is a grid: a column for each address, 0 at the left, and a row for each bit, bit 0 at the top. Each bit is a short orange wire in its cell. Draw it bright for 1 and dark for 0. <!-- Claude-written --></p>
+  <p>For the program to start from the beginning, do this before the circuit has run, or press Reset first. <!-- Claude-written --></p>
+</section>
+
+</main>
+
+<footer>
+  Copyright 2018-2027 <a href="https://lynndotpy.dev/about">Lynn Pepin</a>. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
+</footer>
+
+<script>
+  // Only pages opened from the disk need the circuits inside a script
+  if (location.protocol === "file:") document.write('<script src="computer.js"><\/script>');
+</script>
+<script src="site.js"></script>
+</body>
+</html>

@@ -359,6 +359,8 @@ comp-stop-clock-32 = Clock with stop, 32 steps
 comp-stop-clock-32-hint = Every 32 steps, a one-step pulse on write (upper right), and 8 steps later one on next (lower right). Neither comes while stop (left) is on. Use write to store results, and next to move on, so that addresses and data stay steady after each write.
 comp-sequencer-4 = Sequencer, 4 phases
 comp-sequencer-4-hint = One output (right) is on at a time, the top one first. Each one-step pulse (top) moves on to the one below, and from the last back to the first. For doing an instruction's steps in order. Two steps.
+comp-sequencer-5 = Sequencer, 5 phases
+comp-sequencer-5-hint = As the one with 4 phases, with one more: the five phases of an instruction in Ben Eater's computer. Two steps.
 comp-logic-8 = Logic unit, 8 bits
 comp-logic-8-hint = a (left, bit 0 at the top) AND, OR or XOR b (top, bit 0 at the right), bit by bit. Three controls (left, above a), top to bottom: and, or, xor; turn on one. All off gives 0, so the output can share a bus without a gate. A register turned clockwise fits on top for b. Two steps.
 comp-shifter-8 = Shifter, 8 bits
@@ -367,6 +369,10 @@ comp-instruction-register = Instruction register
 comp-instruction-register-hint = Remembers an instruction: a one-step pulse on write (top left) stores the byte on the left, bit 0 at the top. On the right, the high 4 bits (the operation, lower pins) always show; the low 4 (an address or a small number, upper pins) only while enable (top right) is on. Keep the inputs steady for a step after the pulse. Three steps.
 comp-flags = Flags: zero and carry
 comp-flags-hint = For conditional jumps: a one-step pulse on write (top) remembers whether the byte on the left is zero (upper output) and the carry under it (lower output). Fits against the right side of Add / subtract, bit 0 to bit 0. Keep the inputs steady from a step before the pulse to a step after. Two steps.
+# Ben Eater's 8-bit breadboard computer is a well-known series of videos. The two-
+# and three-letter words are its instructions and control lines: leave them as they are.
+comp-control-unit = Control unit (Ben Eater's computer)
+comp-control-unit-hint = Turns on the control lines of each phase of each instruction. Top, left to right: phases 0 to 4; LDA, ADD, SUB, STA, LDI, JMP, JC, JZ, OUT, HLT; carry, zero. Left: the clock's write. Bottom, left to right: CO, RO, IO, AO, EO, SU, J, HLT, which stay on for the phase; then MI, II, AI, BI, OI, RI, FI and the counter's write, which are pulses. Two steps.
 comp-byte-display = Byte display
 comp-byte-display-hint = Shows a byte as two hex digits, 00 to FF: a one-step pulse on write (top) stores the inputs (left, bit 0 at the top), and the digits show it until the next pulse. Keep the inputs steady for a step after the pulse. Five steps.
 

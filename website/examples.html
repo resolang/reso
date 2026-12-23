@@ -22,6 +22,7 @@
     <nav>
       <a href="editor/">Launch editor</a>
       <a href="examples.html" aria-current="page">Examples</a>
+      <a href="computer.html">Computer</a>
       <a href="palette.html">Palette</a>
       <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
       <a href="https://github.com/resolang/reso">GitHub</a>
@@ -317,13 +318,21 @@
   </div>
 </section>
 
+<section>
+  <h2>All of it together</h2>
+  <p>These components are enough for a whole computer: <a href="computer.html">Ben Eater's 8-bit computer</a>. <!-- Claude-written --></p>
+</section>
+
 </main>
 
 <footer>
   Copyright 2018-2027 <a href="https://lynndotpy.dev/about">Lynn Pepin</a>. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
 </footer>
 
-<script src="components.js"></script>
+<script>
+  // Only pages opened from the disk need the circuits inside a script
+  if (location.protocol === "file:") document.write('<script src="components.js"><\/script>');
+</script>
 <script src="site.js"></script>
 </body>
 </html>

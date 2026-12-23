@@ -373,6 +373,14 @@ comp-flags-hint = For conditional jumps: a one-step pulse on write (top) remembe
 # and three-letter words are its instructions and control lines: leave them as they are.
 comp-control-unit = Control unit (Ben Eater's computer)
 comp-control-unit-hint = Turns on the control lines of each phase of each instruction. Top, left to right: phases 0 to 4; LDA, ADD, SUB, STA, LDI, JMP, JC, JZ, OUT, HLT; carry, zero. Left: the clock's write. Bottom, left to right: CO, RO, IO, AO, EO, SU, J, HLT, which stay on for the phase; then MI, II, AI, BI, OI, RI, FI and the counter's write, which are pulses. Two steps.
+comp-timer-8 = Timer, 8 bits
+comp-timer-8-hint = Counts down to 0 and stays there. A one-step pulse on load (top right) takes the number on the left, bit 0 at the top; each one on tick (top left) takes 1 off. Right: the count, and under it an output that is on until the count is 0. Set the number a step before the load pulse. Up to 11 steps after a tick, 3 after a load.
+comp-random-8 = Random numbers, 8 bits
+comp-random-8-hint = A new byte (right, bit 0 at the top) at every step, with no inputs. Take one with a register, at least 17 steps after the last. The numbers repeat after 131071 steps.
+comp-screen-8 = Screen, 8 × 8
+comp-screen-8-hint = Draws one row at a time, by flipping pixels. Left: the row's number, bit 0 at the top. Top, left to right: draw, 8 data pins (column 0 first), clear. A one-step pulse on draw flips each pixel of the row whose data is on. Hit (right) pulses 3 steps later if that turned one off. A pulse on clear turns all off. Set the row 2 steps before draw, and keep it and the data for a step after.
+comp-screen-64 = Screen, 64 × 32
+comp-screen-64-hint = As the screen of 8 × 8, with the size of CHIP-8's: 5 bits for the row's number, and 64 data pins.
 comp-byte-display = Byte display
 comp-byte-display-hint = Shows a byte as two hex digits, 00 to FF: a one-step pulse on write (top) stores the inputs (left, bit 0 at the top), and the digits show it until the next pulse. Keep the inputs steady for a step after the pulse. Five steps.
 

@@ -112,6 +112,46 @@ A new website for Reso, featuring a logo which can be directly edited, and examp
 
 The goal: new circuits, with elements, building up to a full 8-bit CPU with RAM. "Elements" are reusable components in the editor's panel. Done (`datapath.rs`): register (1, 4 and 8 bits), bus gate and selector (4 and 8 bits), bus crossing, adder/subtractor, 16-byte RAM, program counter with jump (4 and 8 bits), 4-to-16 decoder, zero test, 32-step clock, the same with a stop and a second pulse to move on, 4-phase sequencer, logic unit, shifter, instruction register, flags register (zero and carry), byte display (two hex digits); a test joins two registers and the adder into an accumulator. **The computer is done (2026-12-22)**: Ben Eater's, with his instruction codes, his microcode in the control unit, and 16 bytes of RAM (`computer.rs`; on the website as `computer.html`). Codes 9 to 13 are free: AND, OR, XOR and the two shifts could go there. Input from the user is not needed yet; see "Ports" below. Existing pieces: `examples/basics/` (gates, half and full adder, latch), `examples/seven_segment/` (a counter and hex decoder), and the editor's components panel.
 
+## CHIP-8
+
+Lynn's next goal after Ben Eater's computer (asked for 2026-12-22): a machine that runs CHIP-8 programs. Written by Claude, not yet reviewed.
+
+**What each part of CHIP-8 needs**
+
+| CHIP-8 | In Reso | State |
+| --- | --- | --- |
+| Screen, 64 × 32, drawn by XOR, VF = a pixel was turned off | `screen(64, 32)`: one row per pulse, with a hit output | **done** |
+| Delay and sound timers, 60 per second | `timer(8)`, twice; its "not zero" output is the sound | **done**; the tick comes from a slow clock |
+| Random byte (`CXNN`) | `random()`, then AND in the logic unit | **done** |
+| V0 to VF, 16 × 8 bits | `ram()`, as it is: Vx goes to register A in one phase, Vy to B in the next, and VF is written in a phase of its own | have it |
+| ALU: add, subtract both ways, AND, OR, XOR, shifts | `add_sub`, `logic_unit`, `shifter`; for `8XY7`, load A and B the other way around | have it |
+| Program counter, 12 bits | `counter(12)`; a skip is two more pulses | to test at 12 bits |
+| I, 12 bits, and I + Vx | `register(12)`, `add_sub(12)`; or `counter(12)`, to step through sprites | to test at 12 bits |
+| Stack, 16 × 12 bits | the RAM, 12 bits wide, and a 4-bit counter that also counts down | to build |
+| Moving a sprite's byte to column Vx | 8 bits in, 64 out: a barrel shifter with six stages | to build, the largest part left in the datapath |
+| Memory, 4096 bytes | see below | to decide |
+| `FX33`, a byte to three decimal digits | a circuit of its own, or subtracting 100 and 10 in the microcode | to build |
+| Instructions: 35, two bytes each | a control unit as Ben Eater's (a table of terms), with more phases and a loop for `DXYN` | to build, last |
+| Keypad, 16 keys | 16 wires, and an encoder for `FX0A` | needs input: see "Ports" |
+
+**Memory is the hard part, because of speed.** Measured on Lynn's Mac (release build, one circuit alone, 2026-12-23):
+
+| Board | Steps per second |
+| --- | --- |
+| The 8-bit computer | 39,000 |
+| `screen(64, 32)` | 11,000 |
+| 256 bytes of RAM | 6,700 |
+| 2 KB of RAM | 680 |
+
+At about 256 steps per instruction (a guess: 8 phases of 32), all 4 KB as RAM would run about one instruction per second. CHIP-8 programs expect some 500. Two ways out, and both are worth doing:
+
+1. **A ROM for the program, and little RAM.** In a ROM a bit is only a pixel or two and no memory cell. Most programs write only a few bytes. Programs that change their own code would not run.
+2. **An engine that only recomputes what changed.** Nearly all of a memory is idle at any step. This would help every large board, not only this one. The result must stay exactly the same, which can be tested against the present engine.
+
+**Ports** (on hold) would come in at two places: the keypad, and the sound. Loading programs could use one too, but they can also be drawn into the picture, as in the 8-bit computer.
+
+**Next:** the ROM; the 12-bit stack and its counter; the sprite shifter; then a board that draws a sprite from ROM on the screen, before any instructions.
+
 ## Ports: a byte in one pixel, for talking to other programs
 
 For later. Lynn's idea (2026-12-22): a new palette color that spans the values 0 to 255, can be split into bits and joined from them (demux, mux), and works like GPIO pins, both input and output. Outside programs connect to it, or plugins in the editor. Open question: how to index the ports and their bits, maybe by an orientation mark as in a QR code.

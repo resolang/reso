@@ -24,12 +24,18 @@ mod byte_display;
 mod control_unit;
 mod cpu_registers;
 mod logic_unit;
+mod random;
+mod screen;
 mod shifter;
+mod timer;
 pub use byte_display::byte_display;
 pub use control_unit::{control_in_pin, control_out_pin, control_unit, control_write_pin, INSTRUCTIONS, PHASES};
 pub use cpu_registers::{flags, instruction_register, FLAGS_CARRY_PIN, FLAGS_PIN, FLAGS_WRITE_PIN, INSTRUCTION_ENABLE_PIN};
 pub use logic_unit::logic_unit;
+pub use random::{random, RANDOM_PERIOD, RANDOM_PIN};
+pub use screen::{screen, screen_clear_pin, screen_data_pin, screen_draw_pin, screen_hit_pin, SCREEN_PITCH, SCREEN_ROW_PIN};
 pub use shifter::shifter;
+pub use timer::{timer, timer_on_pin, TIMER_LOAD_PIN, TIMER_PIN, TIMER_TICK_PIN};
 
 /// Rows from one bit's pin to the next bit's.
 pub const PITCH: usize = 4;
@@ -584,7 +590,7 @@ mod tests {
 
   #[test]
   fn everything_starts_settled() {
-    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram()), ("counter 4", counter(4)), ("counter 8", counter(8)), ("decoder", decoder()), ("zero", zero_test(8)), ("sequencer", sequencer(4)), ("selector 4", selector(4)), ("selector 8", selector(8)), ("crossing", bus_crossing(8)), ("register 4", register(4)), ("gate 4", gate(4))] {
+    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram()), ("counter 4", counter(4)), ("counter 8", counter(8)), ("decoder", decoder()), ("zero", zero_test(8)), ("sequencer", sequencer(4)), ("selector 4", selector(4)), ("selector 8", selector(8)), ("crossing", bus_crossing(8)), ("register 4", register(4)), ("gate 4", gate(4)), ("screen", screen(8, 8)), ("timer", timer(8))] {
       let mut b = Bench::of(&img);
       let before = b.rc.wire_state.clone();
       b.run(&[], 3);
@@ -608,6 +614,9 @@ mod tests {
       ("sequencer", sequencer(4), vec![(3, 0)]),
       ("selector", selector(8), [port(0, ADD_SUB_PIN, 8), top.clone(), vec![(0, 2)]].concat()),
       ("crossing", bus_crossing(8), [port(0, GATE_PIN, 8), top.clone()].concat()),
+      ("screen", screen(8, 8), [port(0, SCREEN_ROW_PIN, 3), (0..8).map(|c| (screen_data_pin(8, c), 0)).collect(), vec![(screen_draw_pin(8), 0), (screen_clear_pin(8, 8), 0)]].concat()),
+      ("timer", timer(8), [port(0, TIMER_PIN, 8), vec![(TIMER_TICK_PIN, 0), (TIMER_LOAD_PIN, 0)]].concat()),
+      ("random", random(), vec![]),
       ("ram", ram(), [port(0, RAM_ADDR_PIN, RAM_ADDR), port(0, RAM_DATA_PIN, 8), vec![(0, RAM_WRITE_PIN)]].concat()),
     ] {
       let b = Bench::of(&img);

@@ -246,6 +246,10 @@ pub fn builtins() -> Vec<Component> {
     ("comp-flags", datapath::flags()),
     ("comp-byte-display", datapath::byte_display()),
     ("comp-control-unit", datapath::control_unit()),
+    ("comp-timer-8", datapath::timer(8)),
+    ("comp-random-8", datapath::random()),
+    ("comp-screen-8", datapath::screen(8, 8)),
+    ("comp-screen-64", datapath::screen(64, 32)),
   ] {
     all.push(Component { name: id.into(), img, builtin: true });
   }

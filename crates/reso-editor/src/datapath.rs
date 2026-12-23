@@ -20,6 +20,15 @@ use std::collections::HashMap;
 
 use crate::components::{from_ascii, settle};
 
+mod byte_display;
+mod cpu_registers;
+mod logic_unit;
+mod shifter;
+pub use byte_display::byte_display;
+pub use cpu_registers::{flags, instruction_register};
+pub use logic_unit::logic_unit;
+pub use shifter::shifter;
+
 /// Rows from one bit's pin to the next bit's.
 pub const PITCH: usize = 4;
 

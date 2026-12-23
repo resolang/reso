@@ -156,7 +156,7 @@ const PULSE_4: &[&str] = &[
 /// Seven-segment display: each segment is the wire of one pin, so it lights
 /// the step its pin does. Pins top to bottom: b a f g e d c (in that order so
 /// that no wire crosses another).
-const SEVEN_SEGMENT: &[&str] = &[
+pub(crate) const SEVEN_SEGMENT: &[&str] = &[
   "#################",
   "oooooooooooooooo#",
   "#..............o#",
@@ -239,6 +239,11 @@ pub fn builtins() -> Vec<Component> {
     ("comp-clock-32", datapath::clock(32)),
     ("comp-stop-clock-32", datapath::stop_clock(32)),
     ("comp-sequencer-4", datapath::sequencer(4)),
+    ("comp-logic-8", datapath::logic_unit(8)),
+    ("comp-shifter-8", datapath::shifter(8)),
+    ("comp-instruction-register", datapath::instruction_register()),
+    ("comp-flags", datapath::flags()),
+    ("comp-byte-display", datapath::byte_display()),
   ] {
     all.push(Component { name: id.into(), img, builtin: true });
   }
@@ -247,7 +252,7 @@ pub fn builtins() -> Vec<Component> {
 
 /// The display's pins, top to bottom: (segment, row). The decoder's outputs
 /// are on the same rows, so the two placed side by side, tops level, connect.
-const DISPLAY_PINS: [(char, usize); 7] = [('b', 1), ('a', 3), ('f', 8), ('g', 13), ('e', 18), ('d', 24), ('c', 26)];
+pub(crate) const DISPLAY_PINS: [(char, usize); 7] = [('b', 1), ('a', 3), ('f', 8), ('g', 13), ('e', 18), ('d', 24), ('c', 26)];
 
 /// Each segment as an OR of terms over the four bits (b0 first). In a term,
 /// `0` and `1` ask for a bit off or on (an AND of those), and `x` and `n` take
@@ -276,7 +281,7 @@ const SEGMENT_TERMS: [(char, &[&str]); 7] = [
 /// 3. The OR plane: each term's line runs right, a crossing with a wire at
 ///    each of its taps; a tap runs down, crossing the lines under it, to its
 ///    segment's input bar, then an output, and a wire to the segment's pin.
-fn hex_decoder() -> RgbaImage {
+pub(crate) fn hex_decoder() -> RgbaImage {
   use std::collections::HashMap;
   let mut grid: HashMap<(usize, usize), char> = HashMap::new();
   // Refuses to put one thing over another, so the layout can't silently collide

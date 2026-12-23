@@ -359,6 +359,16 @@ comp-stop-clock-32 = Clock with stop, 32 steps
 comp-stop-clock-32-hint = Every 32 steps, a one-step pulse on write (upper right), and 8 steps later one on next (lower right). Neither comes while stop (left) is on. Use write to store results, and next to move on, so that addresses and data stay steady after each write.
 comp-sequencer-4 = Sequencer, 4 phases
 comp-sequencer-4-hint = One output (right) is on at a time, the top one first. Each one-step pulse (top) moves on to the one below, and from the last back to the first. For doing an instruction's steps in order. Two steps.
+comp-logic-8 = Logic unit, 8 bits
+comp-logic-8-hint = a (left, bit 0 at the top) AND, OR or XOR b (top, bit 0 at the right), bit by bit. Three controls (left, above a), top to bottom: and, or, xor; turn on one. All off gives 0, so the output can share a bus without a gate. A register turned clockwise fits on top for b. Two steps.
+comp-shifter-8 = Shifter, 8 bits
+comp-shifter-8-hint = Moves each bit of a byte (left, bit 0 at the top) to the next place: up (top right) doubles the number, down (top left) halves it. All off while neither is on, so it can share a bus without a gate. Carry in (left, above bit 0) fills the free place; carry out (right, above bit 0) is the bit that falls off. One step.
+comp-instruction-register = Instruction register
+comp-instruction-register-hint = Remembers an instruction: a one-step pulse on write (top left) stores the byte on the left, bit 0 at the top. On the right, the high 4 bits (the operation, lower pins) always show; the low 4 (an address or a small number, upper pins) only while enable (top right) is on. Keep the inputs steady for a step after the pulse. Three steps.
+comp-flags = Flags: zero and carry
+comp-flags-hint = For conditional jumps: a one-step pulse on write (top) remembers whether the byte on the left is zero (upper output) and the carry under it (lower output). Fits against the right side of Add / subtract, bit 0 to bit 0. Keep the inputs steady from a step before the pulse to a step after. Two steps.
+comp-byte-display = Byte display
+comp-byte-display-hint = Shows a byte as two hex digits, 00 to FF: a one-step pulse on write (top) stores the inputs (left, bit 0 at the top), and the digits show it until the next pulse. Keep the inputs steady for a step after the pulse. Five steps.
 
 # Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)

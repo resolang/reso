@@ -32,11 +32,13 @@ pub struct PlayerOptions {
   pub look: theme::Look,
   /// A board inside the link (`#png=`, base64url), instead of `src`
   pub png: Option<String>,
+  /// That board's name (`&name=`), passed on to the editor
+  pub name: Option<String>,
 }
 
 impl Default for PlayerOptions {
   fn default() -> Self {
-    PlayerOptions { src: None, autoplay: true, speed: sim::SPEED_DEFAULT, controls: true, theme: egui::ThemePreference::System, look: theme::Look::Aqua, png: None }
+    PlayerOptions { src: None, autoplay: true, speed: sim::SPEED_DEFAULT, controls: true, theme: egui::ThemePreference::System, look: theme::Look::Aqua, png: None, name: None }
   }
 }
 
@@ -57,6 +59,7 @@ impl PlayerOptions {
       theme: get("theme").map(|t| theme::parse_preference(&t)).unwrap_or(d.theme),
       look: get("look").map(|t| theme::Look::parse(&t)).unwrap_or(d.look),
       png: get("png").filter(|s| !s.is_empty()),
+      name: get("name").filter(|s| !s.is_empty()),
     }
   }
 
@@ -84,6 +87,27 @@ impl PlayerOptions {
   }
 }
 
+/// Where "Open in editor" goes, for a player at the address `page` showing
+/// `start`; None if there is no way to get the board there.
+///
+/// On the Reso website (or a copy of it) the editor is the folder beside the
+/// player's, so it can load the same thing, relative paths included. A player
+/// embedded in another site has no editor beside it: it links to resolang.dev,
+/// with the board inside the link, if it is small enough.
+fn editor_link(page: &str, opts: &PlayerOptions, start: &RgbaImage) -> Option<String> {
+  let inside = || doc::encode_png(start).ok().and_then(|png| io::share_fragment(&png, opts.name.as_deref().unwrap_or("")));
+  let (folder, index) = page.strip_suffix("index.html").map_or((page, ""), |f| (f, "index.html"));
+  if !folder.ends_with("/player/") {
+    return inside().map(|board| format!("https://resolang.dev/editor/#{board}"));
+  }
+  let board = match (&opts.png, &opts.src) {
+    (Some(png), _) => format!("#png={png}{}", opts.name.as_ref().map(|n| format!("&name={}", io::percent_encode(n))).unwrap_or_default()),
+    (None, Some(src)) => format!("?src={}", io::percent_encode(src)),
+    (None, None) => format!("#{}", inside()?),
+  };
+  Some(format!("../editor/{index}{board}"))
+}
+
 enum Status {
   Loading(String),
   Error(String),
@@ -106,6 +130,8 @@ pub struct Player {
   tex_gen: u64,
   texture: Option<TextureHandle>,
   inbox: Inbox,
+  /// For the "Open in editor" button (web only)
+  editor_link: Option<String>,
   started: bool,
   themed: bool,
 }
@@ -137,6 +163,7 @@ impl Player {
       tex_gen: 0,
       texture: None,
       inbox: Inbox::default(),
+      editor_link: None,
       started: false,
       themed: false,
     }
@@ -146,6 +173,7 @@ impl Player {
     match doc::decode_png(bytes) {
       Ok(img) => {
         self.name = name;
+        self.editor_link = io::page_url().and_then(|page| editor_link(&page, &self.opts, &img));
         self.start = img.clone();
         self.img = img;
         self.rc = Some(sim::compile(&self.img));
@@ -264,9 +292,25 @@ impl Player {
       if reset_r.clicked() {
         self.reset();
       }
+      if let Some(link) = self.editor_link.clone().filter(|_| ready && ui.available_width() >= 44.0) {
+        let label = tr("player-open-editor");
+        // The words only where the step count and speed still fit beside them
+        let text = if ui.available_width() > 420.0 { label.as_str() } else { "" };
+        let open = ui.push_id("open-editor", |ui| theme::transport(ui, &[key(Icon::Pencil, text, "", true)])).inner.remove(0);
+        if open.on_hover_text(&label).clicked() {
+          self.running = false; // the editor's copy takes over
+          ui.ctx().open_url(egui::OpenUrl::new_tab(link));
+        }
+      }
       ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        theme::lcd_label(ui, &tr!("run-step-count", steps = self.steps), 72.0);
-        if ui.available_width() > 120.0 {
+        // Where only one of them fits, the speed, which can be changed
+        const STEPS: f32 = 72.0 + 8.0;
+        const SPEED: f32 = 132.0;
+        let width = ui.available_width();
+        if width >= STEPS + SPEED || (STEPS..SPEED).contains(&width) {
+          theme::lcd_label(ui, &tr!("run-step-count", steps = self.steps), 72.0);
+        }
+        if ui.available_width() >= SPEED {
           let hint = tr("run-speed-hint");
           theme::lcd(ui, |ui| {
             // As wide as the widest value it can show, so it never changes size
@@ -381,6 +425,57 @@ mod tests {
   }
 
   #[test]
+  fn open_in_editor_links() {
+    let small = doc::blank(8, 8);
+    let opts = |src: Option<&str>, png: Option<&str>, name: Option<&str>| PlayerOptions { src: src.map(Into::into), png: png.map(Into::into), name: name.map(Into::into), ..Default::default() };
+    let site = |o: &PlayerOptions| editor_link("https://resolang.dev/player/", o, &small).unwrap();
+    assert_eq!(site(&opts(Some("../circuits/a b.png"), None, None)), "../editor/?src=..%2Fcircuits%2Fa%20b.png");
+    assert_eq!(site(&opts(None, Some("AbC_-"), Some("a&b"))), "../editor/#png=AbC_-&name=a%26b");
+    assert!(site(&opts(None, None, None)).starts_with("../editor/#png="), "the bundled demo");
+    let disk = editor_link("file:///x/site/player/index.html", &opts(None, Some("AbC"), None), &small);
+    assert_eq!(disk.as_deref(), Some("../editor/index.html#png=AbC"));
+    // Embedded elsewhere: the board itself, if it fits
+    let away = |img: &RgbaImage| editor_link("https://example.com/reso-player/", &opts(Some("a.png"), None, None), img);
+    assert!(away(&small).unwrap().starts_with("https://resolang.dev/editor/#png="));
+    let noise = RgbaImage::from_fn(200, 200, |x, y| image::Rgba([(x * y * 7 % 251) as u8, (x * 31 + y * y) as u8, (x * x + y) as u8, 255]));
+    assert_eq!(away(&noise), None);
+  }
+
+  #[test]
+  fn the_editor_button_is_there_when_wide_and_when_narrow() {
+    for width in [320.0, 900.0] {
+      let ctx = egui::Context::default();
+      let mut p = Player::for_tests();
+      let mut t = 0.0;
+      frames(&ctx, &mut p, 2, &mut t);
+      p.editor_link = Some("../editor/?src=a.png".into());
+      let mut opened = None;
+      // Sweep a click along the bar until something opens
+      for x in (0..width as i32).step_by(6) {
+        for pressed in [true, false] {
+          t += 1.0 / 60.0;
+          let pos = Pos2::new(x as f32, 338.0);
+          let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 360.0))),
+            time: Some(t),
+            events: vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }],
+            ..Default::default()
+          };
+          let mut out = ctx.run_ui(input, |ui| p.show(ui));
+          out.textures_delta.clear();
+          for c in out.platform_output.commands {
+            if let egui::OutputCommand::OpenUrl(u) = c {
+              opened = Some(u);
+            }
+          }
+        }
+      }
+      let u = opened.unwrap_or_else(|| panic!("no button at width {width}"));
+      assert!(u.url == "../editor/?src=a.png" && u.new_tab);
+    }
+  }
+
+  #[test]
   fn plays_bundled_demo_and_resets() {
     let ctx = egui::Context::default();
     let mut p = Player::with_options(PlayerOptions::default());
@@ -465,5 +560,20 @@ mod tests {
     assert!(ctx.memory(|m| m.focused().is_some()), "Tab focused a key");
     press(&mut p, egui::Key::Space);
     assert_eq!(p.running, was, "Play focused");
+  }
+
+  /// The player with its editor button, at three widths, to look at:
+  /// RESO_SCREENSHOT=/tmp/player.png cargo test -p reso-editor player_screenshot -- --ignored
+  #[test]
+  #[ignore = "needs a GPU adapter; writes PNGs beside $RESO_SCREENSHOT"]
+  fn player_screenshot() {
+    let path = std::env::var("RESO_SCREENSHOT").expect("set RESO_SCREENSHOT");
+    for width in [300.0, 330.0, 460.0, 520.0, 900.0] {
+      let mut h = egui_kittest::Harness::builder().with_size(Vec2::new(width, 300.0)).build_ui_state(|ui, p: &mut Player| p.show(ui), Player::for_tests());
+      h.run_steps(2);
+      h.state_mut().editor_link = Some("../editor/".into());
+      h.run_steps(10);
+      h.render().expect("render").save(path.replace(".png", &format!("-{width}.png"))).expect("save");
+    }
   }
 }

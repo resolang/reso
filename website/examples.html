@@ -22,7 +22,6 @@
     <nav>
       <a href="editor/">Launch editor</a>
       <a href="examples.html" aria-current="page">Examples</a>
-      <a href="computer.html">Computer</a>
       <a href="palette.html">Palette</a>
       <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
       <a href="https://github.com/resolang/reso">GitHub</a>
@@ -49,6 +48,7 @@
     <li><a href="#logic">Logic unit</a></li>
     <li><a href="#ram">RAM and the byte display</a></li>
     <li><a href="#crossing">Bus crossing</a></li>
+    <li><a href="#computer">All of it together: an 8-bit computer</a></li>
   </ol>
 </section>
 
@@ -318,9 +318,15 @@
   </div>
 </section>
 
-<section>
-  <h2>All of it together</h2>
-  <p>These components are enough for a whole computer: <a href="computer.html">Ben Eater's 8-bit computer</a>. <!-- Claude-written --></p>
+<section id="computer">
+  <h2>All of it together: an 8-bit computer</h2>
+  <p>These components are enough for a whole computer. This one is Ben Eater's, and it computes the Fibonacci numbers. <a href="computer.html">How it works, and how to program it</a>. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 604 / 480" data-player="circuits/computer/computer_fibonacci.png" data-speed="60">
+      <img class="pixels" src="circuits/computer/computer_fibonacci.png" alt="An 8-bit computer drawn in pixels, computing Fibonacci numbers">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/computer/computer_fibonacci.png" data-circuit="circuits/computer/computer_fibonacci.png">Open in the editor</a></figcaption>
+  </figure>
 </section>
 
 </main>
@@ -331,7 +337,7 @@
 
 <script>
   // Only pages opened from the disk need the circuits inside a script
-  if (location.protocol === "file:") document.write('<script src="components.js"><\/script>');
+  if (location.protocol === "file:") document.write('<script src="components.js"><\/script><script src="computer.js"><\/script>');
 </script>
 <script src="site.js"></script>
 </body>

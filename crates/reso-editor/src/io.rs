@@ -92,7 +92,7 @@ pub fn share_fragment(png: &[u8], name: &str) -> Option<String> {
 }
 
 /// Text made safe for a link: all but letters, digits and - _ . ~ as %XX (UTF-8).
-fn percent_encode(s: &str) -> String {
+pub fn percent_encode(s: &str) -> String {
   s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 

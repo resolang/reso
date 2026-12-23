@@ -48,10 +48,10 @@ base64_of() { python3 - "$out" "$1" <<'PY'
 import base64, pathlib, sys
 out, folder = pathlib.Path(sys.argv[1]), sys.argv[2]
 print("// Made by website/build.sh: each circuit as base64url, for #png= links.")
-print("window.resoCircuits = {")
+print("window.resoCircuits = Object.assign(window.resoCircuits || {}, {")
 for f in sorted((out / folder).glob("*.png")):
     print(f'  "{folder}/{f.name}": "{base64.urlsafe_b64encode(f.read_bytes()).decode().rstrip("=")}",')
-print("};")
+print("});")
 PY
 }
 base64_of circuits > "$out/circuits.js"

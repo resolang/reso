@@ -690,3 +690,5 @@ help-middle-drag = Pan (any tool)
 player-loading = Loading { $name }…
 # A failed load: the file name, then the error.
 player-error = { $name }: { $error }
+# A button beside Play, Step and Reset. In a narrow player it is only a pencil, with this as its tooltip.
+player-open-editor = Open in editor

@@ -39,6 +39,7 @@ cp "$root/reso_logo.png" "$root/crates/reso/src/testing/demo_all_features.png" \
 # The examples page's boards, and the components they are made of (made by
 # cargo run -p reso-editor --example boards; a test checks they are up to date)
 cp "$root"/examples/components/*.png "$out/circuits/components/"
+cp "$root/examples/life/life_tile.png" "$root/examples/life/life_glider_7x13.png" "$out/circuits/components/" # made by gen_life.py
 mkdir -p "$out/circuits/computer" && mv "$out"/circuits/components/computer_*.png "$out/circuits/computer/" # has a page of its own
 cp "$root"/examples/components/parts/*.png "$out/images/parts/"
 

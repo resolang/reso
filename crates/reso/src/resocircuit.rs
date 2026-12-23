@@ -460,6 +460,68 @@ use super::*;
     }
   }
 
+  /// Life's next generation on a torus, in rows
+  fn life(g: &[Vec<bool>]) -> Vec<Vec<bool>> {
+    let (h, w) = (g.len(), g[0].len());
+    (0..h).map(|y| (0..w).map(|x| {
+      let block = (0..9).filter(|i| g[(y + h - 1 + i / 3) % h][(x + w - 1 + i % 3) % w]).count();
+      block == 3 || (block == 4 && g[y][x])
+    }).collect()).collect()
+  }
+
+  /// The dense wire index of each cell's lamp, for a field of life tiles
+  fn life_lamps(rc: &ResoCircuit) -> Vec<Vec<usize>> {
+    (0..rc.rm.height / 40).map(|y| (0..rc.rm.width / 40).map(|x| {
+      rc.rm.reverse_dense[rc.rm.xy_to_region[x * 40 + 20][y * 40 + 20]]
+    }).collect()).collect()
+  }
+
+  #[test]
+  fn test_life_tile_all_neighborhoods() {
+    // examples/life/life_tile.png (made by gen_life.py), tiled 3x3: with every
+    // pattern of 9 cells, each cell sees every neighborhood.
+    let tile = load_image_from_filename("../../examples/life/life_tile.png").unwrap().to_rgba8();
+    let field = image::RgbaImage::from_fn(120, 120, |x, y| *tile.get_pixel(x % 40, y % 40));
+    let mut rc = ResoCircuit::from(ReselBoard::from(DynamicImage::ImageRgba8(field)));
+    let lamps = life_lamps(&rc);
+    let start = rc.wire_state.clone();
+    for pattern in 0..512 {
+      let mut cells: Vec<Vec<bool>> = (0..3).map(|y| (0..3).map(|x| pattern >> (y * 3 + x) & 1 == 1).collect()).collect();
+      rc.wire_state = start.clone();
+      for (y, x) in (0..9).map(|i| (i / 3, i % 3)) { rc.wire_state[lamps[y][x]] = cells[y][x] }
+      unify_wire_groups(&rc.wg, &mut rc.wire_state);
+      for t in 1..=12 {   // two generations of 6 steps
+        rc.iterate();
+        if t % 6 == 0 { cells = life(&cells) }
+        let shown: Vec<Vec<bool>> = lamps.iter().map(|row| row.iter().map(|wi| rc.wire_state[*wi]).collect()).collect();
+        assert_eq!(shown, cells, "pattern {pattern}, t={t}");
+      }
+    }
+  }
+
+  #[test]
+  fn test_life_glider() {
+    // examples/life/life_glider_7x13.png: one glider on a 7x13 torus. It is back
+    // where it began after 4 * 7 * 13 generations, having crossed every edge.
+    let mut rc = ResoCircuit::from(ReselBoard::from(
+      load_image_from_filename("../../examples/life/life_glider_7x13.png").unwrap()
+    ));
+    let lamps = life_lamps(&rc);
+    assert_eq!((lamps[0].len(), lamps.len()), (7, 13));
+    let show = |rc: &ResoCircuit| -> Vec<Vec<bool>> {
+      lamps.iter().map(|row| row.iter().map(|wi| rc.wire_state[*wi]).collect()).collect()
+    };
+    let first = show(&rc);
+    assert_eq!(first.iter().flatten().filter(|c| **c).count(), 5);
+    let mut cells = first.clone();
+    for generation in 1..=(4 * 7 * 13) {
+      for _ in 0..6 { rc.iterate() }
+      cells = life(&cells);
+      assert_eq!(show(&rc), cells, "generation {generation}");
+    }
+    assert_eq!(cells, first);
+  }
+
   #[test]
   fn test_demo_all_features() {
     // demo_all_features.png: a 3-phase ring (orange -> sapphire -> lime)

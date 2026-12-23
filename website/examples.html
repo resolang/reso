@@ -49,6 +49,7 @@
     <li><a href="#ram">RAM and the byte display</a></li>
     <li><a href="#rom">ROM and the screen</a></li>
     <li><a href="#crossing">Bus crossing</a></li>
+    <li><a href="#life">Conway's Game of Life</a></li>
     <li><a href="#computer">All of it together: an 8-bit computer</a></li>
   </ol>
 </section>
@@ -339,6 +340,18 @@
       <div><h3>Bus crossing, 8 bits</h3><p>Only wires, so it takes no time at all. <!-- Claude-written --></p></div>
     </div>
   </div>
+</section>
+
+<section id="life">
+  <h2>Conway's Game of Life</h2>
+  <p>One tile of 40 × 40 pixels, repeated 7 times across and 13 times down. Each tile is a cell with all its own logic: it counts the living cells around it, and its lamp shows whether it lives. Wires leave a tile at one edge and enter the next, and the board's edges wrap around, so this glider never runs out of room. A generation takes 6 steps. <!-- Claude-written --></p>
+  <p>To make a field of your own, open <a href="editor/?src=../circuits/components/life_tile.png" data-circuit="circuits/components/life_tile.png">a single cell</a> in the editor, repeat it with Tile…, and draw a bright lime pixel on the lamp of each cell that should live. <!-- Claude-written --></p>
+  <figure class="board" style="max-width: 22rem; margin-inline: auto">
+    <div class="screen" style="--aspect: 280 / 560" data-player="circuits/components/life_glider_7x13.png" data-speed="24">
+      <img class="pixels" src="circuits/components/life_glider_7x13.png" alt="A field of 7 by 13 cells of Conway's Game of Life, with one glider">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/life_glider_7x13.png" data-circuit="circuits/components/life_glider_7x13.png">Open in the editor</a></figcaption>
+  </figure>
 </section>
 
 <section id="computer">

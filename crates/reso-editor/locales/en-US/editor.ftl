@@ -327,10 +327,20 @@ comp-hex-decoder-hint = Four bits in (pins on top, the lowest bit on the left) l
 # from 0, the lowest.
 comp-register-1 = Register, 1 bit
 comp-register-1-hint = Remembers a bit: a one-step pulse on write (top) stores the input (left), and the output (right) shows it. Keep the input steady for a step after the pulse. Two steps.
+comp-register-4 = Register, 4 bits
+comp-register-4-hint = Remembers a 4-bit number, such as an address: a one-step pulse on write (top) stores the inputs (left), and the outputs (right) show it. Bit 0 at the top. Keep the inputs steady for a step after the pulse. Two steps.
 comp-register-8 = Register, 8 bits
 comp-register-8-hint = Remembers a byte: a one-step pulse on write (top) stores the inputs (left), and the outputs (right) show it. Bit 0 at the top. Keep the inputs steady for a step after the pulse. Two steps.
+comp-gate-4 = Bus gate, 4 bits
+comp-gate-4-hint = Lets a 4-bit number through (left to right) while enable (top) is on; all off otherwise. Several can share one set of wires, one enabled at a time. One step.
 comp-gate-8 = Bus gate, 8 bits
 comp-gate-8-hint = Lets a byte through (left to right) while enable (top) is on; all off otherwise. Several can share one set of wires, one enabled at a time. One step.
+comp-selector-4 = Selector, 4 bits
+comp-selector-4-hint = Output (right) shows a (left, bit 0 at the top), or b (top, bit 0 at the right) while select (left, above a) is on. A register turned clockwise fits on top for b. Two steps.
+comp-selector-8 = Selector, 8 bits
+comp-selector-8-hint = Output (right) shows a (left, bit 0 at the top), or b (top, bit 0 at the right) while select (left, above a) is on. A register turned clockwise fits on top for b. Two steps.
+comp-bus-crossing-8 = Bus crossing, 8 bits
+comp-bus-crossing-8-hint = Two bytes cross without mixing: one left to right, one top to bottom (bit 0 at the right). Only wires, so no delay.
 comp-add-sub-8 = Add / subtract, 8 bits
 comp-add-sub-8-hint = a (left, bit 0 at the top) plus b (top, bit 0 at the right), or minus b while subtract (left, above a) is on. Result on the right, carry out below it (when subtracting, on if there was no borrow). A register turned clockwise fits on top for b. Up to 11 steps.
 comp-ram-16 = RAM, 16 bytes
@@ -345,6 +355,10 @@ comp-zero-8 = Zero test, 8 bits
 comp-zero-8-hint = Output (right) on while all eight inputs (left) are off. For jumps that depend on a result. Two steps.
 comp-clock-32 = Clock, 32 steps
 comp-clock-32-hint = A one-step pulse every 32 steps: slow enough for the adder, RAM and program counter to settle in between.
+comp-stop-clock-32 = Clock with stop, 32 steps
+comp-stop-clock-32-hint = Every 32 steps, a one-step pulse on write (upper right), and 8 steps later one on next (lower right). Neither comes while stop (left) is on. Use write to store results, and next to move on, so that addresses and data stay steady after each write.
+comp-sequencer-4 = Sequencer, 4 phases
+comp-sequencer-4-hint = One output (right) is on at a time, the top one first. Each one-step pulse (top) moves on to the one below, and from the last back to the first. For doing an instruction's steps in order. Two steps.
 
 # Tooltip on the curved arrow between the two current colors (primary and secondary).
 color-swap-hint = Swap (X)

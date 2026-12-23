@@ -1,6 +1,6 @@
 //! datapath.rs: Built-in components toward an 8-bit CPU: registers, a bus
-//! gate, an adder/subtractor, RAM, a program counter, a decoder, a zero test
-//! and a clock, drawn by code.
+//! gate, a selector, a bus crossing, an adder/subtractor, RAM, a program
+//! counter, a decoder, a zero test, clocks and a sequencer, drawn by code.
 //!
 //! They share one plan, so that they connect when placed edge to edge:
 //!
@@ -395,8 +395,15 @@ pub fn zero_test(bits: usize) -> RgbaImage {
 /// Clock: one pulse going around `period` wires (an even number), in two rows.
 /// The output is on for one step in `period`.
 pub fn clock(period: usize) -> RgbaImage {
-  assert!(period.is_multiple_of(2) && period >= 4);
   let mut g = Grid::default();
+  let last = draw_ring(&mut g, period);
+  g.art(last + 1, 4, &["+=oo"]);
+  g.finish(last + 5, 6, 0)
+}
+
+/// The clocks' ring, in rows 1 to 4. Returns the column of its last wires.
+fn draw_ring(g: &mut Grid, period: usize) -> usize {
+  assert!(period.is_multiple_of(2) && period >= 4);
   let n = period / 2;
   let last = 1 + 3 * (n - 1);
   for i in 0..n {
@@ -410,8 +417,122 @@ pub fn clock(period: usize) -> RgbaImage {
   }
   g.art(last, 2, &["+", "="]);
   g.art(1, 2, &["=", "+"]);
-  g.art(last + 1, 4, &["+=oo"]);
-  g.finish(last + 5, 6, 0)
+  last
+}
+
+/// The clock with a stop: how long after a write pulse the next pulse comes,
+/// and the rows of its pins.
+pub const WRITE_TO_NEXT: usize = 8;
+pub const STOP_PIN: usize = 12;
+pub const CLOCK_WRITE_PIN: usize = 6;
+pub const CLOCK_NEXT_PIN: usize = 10;
+
+/// Clock with a stop: each period gives a pulse on write (upper right), then
+/// `WRITE_TO_NEXT` steps later one on next (lower right). Neither comes while
+/// stop (left) is on; the ring under them keeps turning.
+///
+/// Two pulses, since what is written must stay a few steps after its write
+/// (the RAM's address, for one): write stores, and next moves the machine on.
+pub fn stop_clock(period: usize) -> RgbaImage {
+  let n = period / 2;
+  assert!(n > WRITE_TO_NEXT + 2);
+  let mut g = Grid::default();
+  let last = draw_ring(&mut g, period);
+  let width = last + 5;
+  // The lower row goes left, a column per step, so next is left of write
+  let write = 1 + 3 * (n - 2);
+  let next = write - 3 * WRITE_TO_NEXT;
+  // Run: the complement of stop, along the bottom
+  g.art(0, STOP_PIN, &["oo+^=", ".SS..", ".+=.."]);
+  g.across(5..=write, STOP_PIN, 'L');
+  for (x, y) in [(write, CLOCK_WRITE_PIN), (next, CLOCK_NEXT_PIN)] {
+    g.down(x, 5..=y - 1, 's');
+    g.art(x, y, &["+&="]);
+    g.down(x, y + 1..=STOP_PIN, 'L');
+  }
+  for (x, y) in [(write, CLOCK_WRITE_PIN), (next, CLOCK_NEXT_PIN)] {
+    g.across(x + 3..=width - 1, y, 'o');
+  }
+  g.finish(width, STOP_PIN + 4, 0)
+}
+
+/// Sequencer: one of its outputs (right) is on at a time, the top one first;
+/// each write pulse (top) moves on to the one below, and from the last back to
+/// the first. Two steps, as a register: it is one whose bits each take the
+/// value of the bit above.
+pub fn sequencer(phases: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  let x = 2;
+  g.put(x + 1, 0, 'o');
+  g.art(x + 1, 1, LOAD_KEEP);
+  let bottom = 5 + PITCH * phases;
+  for k in 0..phases {
+    let y = 5 + PITCH * k;
+    g.art(x, y, &[
+      ".loo...S.",
+      ".l+&...S.",
+      ".l.==oo+o",
+      ".l..=&+S.",
+    ]);
+    g.put(x + 4, y + 4, 'o'); // down to the next bit
+  }
+  g.0.insert((x + 5, 7), 'O'); // the first is on
+  // The last bit goes around the left, back to the first
+  g.across(x - 1..=x + 3, bottom, 'o');
+  g.down(x - 1, 5..=bottom, 'o');
+  g.across(x - 1..=x + 1, 5, 'o');
+  g.finish(x + 9, bottom + 2, 6)
+}
+
+/// Selector: a (left), or b (top) while select (left, above a) is on. Its pins
+/// are where the adder's are. Two steps for select, one for a and b.
+///
+/// b goes through its gate at the top, and down to its bit's row, where a
+/// joins it through a gate that is on while select is off.
+pub fn selector(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  let top = ADD_SUB_PIN - 2;
+  let not = add_sub_top_pin(bits, 0) + 4;
+  let c = not + 3; // the column of select's complement
+  for k in 0..bits {
+    let x = add_sub_top_pin(bits, k);
+    g.art(x, 0, &["o.", "o.", "o.", "o+", ".&", ".="]);
+    g.down(x + 1, 6..=top + PITCH * k + 3, 's');
+  }
+  g.art(0, 2, &["o+"]);
+  g.across(add_sub_top_pin(bits, bits - 1)..=not - 1, 2, 'l');
+  g.art(not, 2, &["+^=", "SS.", "+=."]);
+  g.down(c, 2..=top + PITCH * bits, 'L');
+  for k in 0..bits {
+    let y = top + PITCH * k;
+    g.across(0..=c + 1, y + 2, 'o');
+    g.across(add_sub_top_pin(bits, k) + 1..=c + 3, y + 3, 's');
+    g.art(c + 1, y + 1, &[
+      "+&=...",
+      "..=.oo",
+      "...+o.",
+    ]);
+  }
+  g.finish(c + 7, top + PITCH * bits + 2, 4)
+}
+
+/// Bus crossing: one number goes left to right, another top to bottom (bit 0
+/// at the right). No delay: it is only wires.
+pub fn bus_crossing(bits: usize) -> RgbaImage {
+  let mut g = Grid::default();
+  let (w, h) = (PITCH * bits + 1, GATE_PIN + PITCH * bits);
+  for k in 0..bits {
+    let x = add_sub_top_pin(bits, k);
+    // Sapphire inside, or the two would touch at the corners of a crossing
+    for (y, c) in [(0, 'o'), (1, '+'), (h - 2, '+'), (h - 1, 'o')] {
+      g.put(x, y, c);
+    }
+    g.down(x, 2..=h - 3, 's');
+  }
+  for k in 0..bits {
+    g.across(0..=w - 1, GATE_PIN + PITCH * k, 'o');
+  }
+  g.finish(w, h, 0)
 }
 
 #[cfg(test)]
@@ -420,15 +541,15 @@ mod tests {
   use crate::components::Bench;
 
   /// The pins of a number, bit 0 first: at column x, from row y.
-  fn port(x: usize, y: usize, bits: usize) -> Vec<(usize, usize)> {
+  pub(super) fn port(x: usize, y: usize, bits: usize) -> Vec<(usize, usize)> {
     (0..bits).map(|k| (x, y + PITCH * k)).collect()
   }
 
-  fn hold(pins: &[(usize, usize)], v: usize) -> Vec<((usize, usize), bool)> {
+  pub(super) fn hold(pins: &[(usize, usize)], v: usize) -> Vec<((usize, usize), bool)> {
     pins.iter().enumerate().map(|(k, &p)| (p, v >> k & 1 == 1)).collect()
   }
 
-  fn read(b: &Bench, pins: &[(usize, usize)]) -> usize {
+  pub(super) fn read(b: &Bench, pins: &[(usize, usize)]) -> usize {
     pins.iter().enumerate().map(|(k, &p)| usize::from(b.get(p)) << k).sum()
   }
 
@@ -443,7 +564,7 @@ mod tests {
 
   #[test]
   fn everything_starts_settled() {
-    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram()), ("counter 4", counter(4)), ("counter 8", counter(8)), ("decoder", decoder()), ("zero", zero_test(8))] {
+    for (name, img) in [("bit", register(1)), ("register", register(8)), ("gate", gate(8)), ("add_sub", add_sub(8)), ("ram", ram()), ("counter 4", counter(4)), ("counter 8", counter(8)), ("decoder", decoder()), ("zero", zero_test(8)), ("sequencer", sequencer(4)), ("selector 4", selector(4)), ("selector 8", selector(8)), ("crossing", bus_crossing(8)), ("register 4", register(4)), ("gate 4", gate(4))] {
       let mut b = Bench::of(&img);
       let before = b.rc.wire_state.clone();
       b.run(&[], 3);
@@ -458,11 +579,15 @@ mod tests {
     for (name, img, ins) in [
       ("register", register(8), [port(0, REGISTER_PIN, 8), vec![(1, 0)]].concat()),
       ("gate", gate(8), [port(0, GATE_PIN, 8), vec![(1, 0)]].concat()),
-      ("add_sub", add_sub(8), [port(0, ADD_SUB_PIN, 8), top, vec![(0, 2)]].concat()),
+      ("add_sub", add_sub(8), [port(0, ADD_SUB_PIN, 8), top.clone(), vec![(0, 2)]].concat()),
       ("counter", counter(8), [port(0, REGISTER_PIN, 8), vec![(1, 0), (counter_write_pin(8), 0)]].concat()),
       ("decoder", decoder(), port(0, RAM_ADDR_PIN, RAM_ADDR)),
       ("zero", zero_test(8), port(0, ZERO_PIN, 8)),
       ("clock", clock(32), vec![]),
+      ("stop clock", stop_clock(32), vec![(0, STOP_PIN)]),
+      ("sequencer", sequencer(4), vec![(3, 0)]),
+      ("selector", selector(8), [port(0, ADD_SUB_PIN, 8), top.clone(), vec![(0, 2)]].concat()),
+      ("crossing", bus_crossing(8), [port(0, GATE_PIN, 8), top.clone()].concat()),
       ("ram", ram(), [port(0, RAM_ADDR_PIN, RAM_ADDR), port(0, RAM_DATA_PIN, 8), vec![(0, RAM_WRITE_PIN)]].concat()),
     ] {
       let b = Bench::of(&img);
@@ -483,7 +608,7 @@ mod tests {
 
   #[test]
   fn register_loads_on_a_pulse_and_holds() {
-    for bits in [1, 8] {
+    for bits in [1, 4, 8] {
       let (d, q, w) = (port(0, REGISTER_PIN, bits), port(8, REGISTER_PIN, bits), (1, 0));
       let mut b = Bench::of(&register(bits));
       let all = (1 << bits) - 1;
@@ -506,12 +631,14 @@ mod tests {
 
   #[test]
   fn gate_passes_only_while_enabled() {
-    let (d, q) = (port(0, GATE_PIN, 8), port(5, GATE_PIN, 8));
-    let mut b = Bench::of(&gate(8));
-    for v in 0..256 {
-      for on in [false, true] {
-        b.run(&[hold(&d, v), vec![((1, 0), on)]].concat(), 1);
-        assert_eq!(read(&b, &q), if on { v } else { 0 });
+    for bits in [4, 8] {
+      let (d, q) = (port(0, GATE_PIN, bits), port(5, GATE_PIN, bits));
+      let mut b = Bench::of(&gate(bits));
+      for v in 0..1 << bits {
+        for on in [false, true] {
+          b.run(&[hold(&d, v), vec![((1, 0), on)]].concat(), 1);
+          assert_eq!(read(&b, &q), if on { v } else { 0 });
+        }
       }
     }
   }
@@ -625,6 +752,118 @@ mod tests {
     let on: Vec<usize> = (0..128).filter(|_| { b.run(&[], 1); b.get(out) }).collect();
     assert_eq!(on.len(), 4);
     assert!(on.windows(2).all(|w| w[1] - w[0] == 32), "{on:?}");
+  }
+
+  #[test]
+  fn selector_picks_one() {
+    for bits in [4, 8] {
+      let img = selector(bits);
+      let (a, q) = (port(0, ADD_SUB_PIN, bits), port(img.width() as usize - 1, ADD_SUB_PIN, bits));
+      let top: Vec<_> = (0..bits).map(|k| (add_sub_top_pin(bits, k), 0)).collect();
+      let mut b = Bench::of(&img);
+      let all = (1 << bits) - 1;
+      for x in 0..=all {
+        for y in [0, all, x, !x & all, (x * 37 + 11) & all] {
+          for sel in [false, true] {
+            b.run(&[hold(&a, x), hold(&top, y), vec![((0, 2), sel)]].concat(), 2);
+            assert_eq!(read(&b, &q), if sel { y } else { x }, "{x:#x} or {y:#x}, select {sel}");
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn bus_crossing_keeps_both_apart() {
+    let img = bus_crossing(8);
+    let (right, bottom) = (img.width() as usize - 1, img.height() as usize - 1);
+    let column = |y: usize| -> Vec<_> { (0..8).map(|k| (add_sub_top_pin(8, k), y)).collect() };
+    let mut b = Bench::of(&img);
+    for v in 0..256 {
+      let w = (v * 37 + 11) & 0xff;
+      // Only wires: both ends of a line are one signal, and no other
+      for (pins, n) in [(port(0, GATE_PIN, 8), v), (column(0), w)] {
+        for (pin, on) in hold(&pins, n) {
+          let g = b.rc.wg.wire_to_group[b.wire(pin)];
+          for wi in b.rc.wg.group_to_wires[g].clone() {
+            b.rc.wire_state[wi] = on;
+          }
+        }
+      }
+      assert_eq!((read(&b, &port(right, GATE_PIN, 8)), read(&b, &column(bottom))), (v, w));
+    }
+    b.run(&[], 1);
+    assert_eq!(read(&b, &port(right, GATE_PIN, 8)), 0, "nothing holds it");
+  }
+
+  #[test]
+  fn sequencer_moves_on_at_each_pulse() {
+    let img = sequencer(4);
+    let q = port(img.width() as usize - 1, REGISTER_PIN, 4);
+    let mut b = Bench::of(&img);
+    assert_eq!(read(&b, &q), 1);
+    for n in 1..=9 {
+      b.run(&[((3, 0), true)], 1);
+      b.run(&[((3, 0), false)], 1);
+      for _ in 0..7 {
+        assert_eq!(read(&b, &q), 1 << (n % 4), "after {n} pulses");
+        b.run(&[((3, 0), false)], 1);
+      }
+    }
+  }
+
+  #[test]
+  fn stop_clock_pulses_twice_a_period_until_stopped() {
+    let img = stop_clock(32);
+    let right = img.width() as usize - 1;
+    let (write, next, stop) = ((right, CLOCK_WRITE_PIN), (right, CLOCK_NEXT_PIN), (0, STOP_PIN));
+    let mut b = Bench::of(&img);
+    let mut watch = |on: bool, steps: usize| {
+      let (mut w, mut n) = (vec![], vec![]);
+      for t in 0..steps {
+        b.run(&[(stop, on)], 1);
+        if b.get(write) { w.push(t) }
+        if b.get(next) { n.push(t) }
+      }
+      (w, n)
+    };
+    let (w, n) = watch(false, 96);
+    assert_eq!((w.len(), n.len()), (3, 3));
+    assert!(w.windows(2).all(|p| p[1] - p[0] == 32), "{w:?}");
+    assert!(w.iter().zip(&n).all(|(w, n)| n - w == WRITE_TO_NEXT), "{w:?} {n:?}");
+    assert_eq!(watch(true, 96), (vec![], vec![]), "stopped");
+    assert_eq!(watch(false, 96), (w, n), "and on again, in time");
+  }
+
+  /// The clock's next pulse moves the sequencer on, so that each write pulse
+  /// comes while one phase is on, and that phase stays on well after it.
+  #[test]
+  fn a_clock_steps_a_sequencer() {
+    use crate::doc;
+    let (clock, seq) = (stop_clock(32), sequencer(4));
+    let mut board = doc::blank(90, 60);
+    doc::paste(&mut board, &clock, 2, 2);
+    let (right, row) = (2 + clock.width(), 2 + CLOCK_NEXT_PIN as u32);
+    let (sx, sy) = (right + 3, row + 3);
+    doc::paste(&mut board, &seq, sx as i64, sy as i64);
+    let orange = doc::px_of(reso::Resel::from("o"));
+    (right..=sx + 3).for_each(|x| board.put_pixel(x, row, orange));
+    (row..sy).for_each(|y| board.put_pixel(sx + 3, y, orange));
+    let mut b = Bench::of(&board);
+    let q = port((sx + seq.width()) as usize - 1, sy as usize + REGISTER_PIN, 4);
+    let write = (right as usize - 1, 2 + CLOCK_WRITE_PIN);
+    let mut seen = vec![];
+    let mut history = vec![];
+    for _ in 0..32 * 9 {
+      b.run(&[], 1);
+      history.push((b.get(write), read(&b, &q)));
+    }
+    for (t, &(w, phase)) in history.iter().enumerate().filter(|(_, h)| h.0) {
+      assert!(w && phase.count_ones() == 1);
+      assert!(history[t..].iter().take(WRITE_TO_NEXT + 2).all(|h| h.1 == phase), "steady after the write at {t}");
+      seen.push(phase);
+    }
+    assert_eq!(seen, [1, 2, 4, 8, 1, 2, 4, 8, 1]);
   }
 
   /// Placed edge to edge they connect: b's register turned clockwise on top of

@@ -223,8 +223,13 @@ pub fn builtins() -> Vec<Component> {
   all.push(Component { name: "comp-hex-decoder".into(), img: hex_decoder(), builtin: true });
   for (id, img) in [
     ("comp-register-1", datapath::register(1)),
+    ("comp-register-4", datapath::register(4)),
     ("comp-register-8", datapath::register(8)),
+    ("comp-gate-4", datapath::gate(4)),
     ("comp-gate-8", datapath::gate(8)),
+    ("comp-selector-4", datapath::selector(4)),
+    ("comp-selector-8", datapath::selector(8)),
+    ("comp-bus-crossing-8", datapath::bus_crossing(8)),
     ("comp-add-sub-8", datapath::add_sub(8)),
     ("comp-ram-16", datapath::ram()),
     ("comp-counter-4", datapath::counter(4)),
@@ -232,6 +237,8 @@ pub fn builtins() -> Vec<Component> {
     ("comp-decoder-16", datapath::decoder()),
     ("comp-zero-8", datapath::zero_test(8)),
     ("comp-clock-32", datapath::clock(32)),
+    ("comp-stop-clock-32", datapath::stop_clock(32)),
+    ("comp-sequencer-4", datapath::sequencer(4)),
   ] {
     all.push(Component { name: id.into(), img, builtin: true });
   }

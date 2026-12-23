@@ -89,7 +89,7 @@ pub fn load(img: &mut RgbaImage, bytes: &[u8]) {
 
 /// The computer with a program in its RAM.
 pub fn computer(program: &[Line]) -> RgbaImage {
-  let mut b = Board::new(604, 466);
+  let mut b = Board::new(616, 466);
   // Left of the bus: the clock, the program counter, memory, the instruction
   let clock = b.place(&stop_clock(32), 21, 15);
   b.label(21, 34, "CLOCK");
@@ -115,7 +115,7 @@ pub fn computer(program: &[Line]) -> RgbaImage {
   let sum_gate = b.place_flipped(&gate(8), 363, 129);
   let fl = b.place(&flags(), 507, 78);
   b.label(527, 100, "FLAGS");
-  let out = b.place(&byte_display(), DISPLAY.0, DISPLAY.1);
+  let out = b.place(&large_byte_display(), DISPLAY.0, DISPLAY.1);
   b.label(DISPLAY.0, DISPLAY.1 - 7, "OUTPUT");
   // Under everything: what to do when
   let phases = b.place(&sequencer(PHASES), 141, 287);
@@ -186,7 +186,9 @@ pub fn computer(program: &[Line]) -> RgbaImage {
     ("FI", fl.pin(FLAGS_WRITE_PIN, 0)),
     ("CW", pc.pin(counter_write_pin(4), 0)),
   ] {
-    b.wire(&[line(name), pin]);
+    // The display's dot lights when the program has ended
+    let dot = (name == "HLT").then(|| out.pin(0, LARGE_DOT_PIN));
+    b.wire(&[vec![line(name), pin], dot.into_iter().collect()].concat());
   }
   b.finish()
 }

@@ -245,9 +245,11 @@ pub fn builtins() -> Vec<Component> {
     ("comp-instruction-register", datapath::instruction_register()),
     ("comp-flags", datapath::flags()),
     ("comp-byte-display", datapath::byte_display()),
+    ("comp-byte-display-large", datapath::large_byte_display()),
     ("comp-control-unit", datapath::control_unit()),
     ("comp-timer-8", datapath::timer(8)),
     ("comp-random-8", datapath::random()),
+    ("comp-rom-digits", datapath::rom(&datapath::CHIP_8_DIGITS)),
     ("comp-screen-8", datapath::screen(8, 8)),
     ("comp-screen-64", datapath::screen(64, 32)),
   ] {

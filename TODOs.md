@@ -129,28 +129,32 @@ Lynn's next goal after Ben Eater's computer (asked for 2026-12-22): a machine th
 | I, 12 bits, and I + Vx | `register(12)`, `add_sub(12)`; or `counter(12)`, to step through sprites | to test at 12 bits |
 | Stack, 16 × 12 bits | the RAM, 12 bits wide, and a 4-bit counter that also counts down | to build |
 | Moving a sprite's byte to column Vx | 8 bits in, 64 out: a barrel shifter with six stages | to build, the largest part left in the datapath |
-| Memory, 4096 bytes | see below | to decide |
+| Memory, 4096 bytes | `rom` for the program and the digits, and a small RAM | ROM **done**; RAM of more than 16 bytes to build |
 | `FX33`, a byte to three decimal digits | a circuit of its own, or subtracting 100 and 10 in the microcode | to build |
 | Instructions: 35, two bytes each | a control unit as Ben Eater's (a table of terms), with more phases and a loop for `DXYN` | to build, last |
 | Keypad, 16 keys | 16 wires, and an encoder for `FX0A` | needs input: see "Ports" |
 
-**Memory is the hard part, because of speed.** Measured on Lynn's Mac (release build, one circuit alone, 2026-12-23):
+**Memory: a ROM for the program, and little RAM** (Lynn's choice, 2026-12-23). Speed decides it. Measured on Lynn's Mac (release build, one circuit alone, 2026-12-23):
 
 | Board | Steps per second |
 | --- | --- |
-| The 8-bit computer | 39,000 |
+| The 8-bit computer (with its small display) | 39,000 |
 | `screen(64, 32)` | 11,000 |
 | 256 bytes of RAM | 6,700 |
 | 2 KB of RAM | 680 |
+| `rom`, 256 bytes | 46,000 |
+| `rom`, 1 KB | 15,000 |
+| `rom`, 4 KB | 4,200 |
 
-At about 256 steps per instruction (a guess: 8 phases of 32), all 4 KB as RAM would run about one instruction per second. CHIP-8 programs expect some 500. Two ways out, and both are worth doing:
-
-1. **A ROM for the program, and little RAM.** In a ROM a bit is only a pixel or two and no memory cell. Most programs write only a few bytes. Programs that change their own code would not run.
-2. **An engine that only recomputes what changed.** Nearly all of a memory is idle at any step. This would help every large board, not only this one. The result must stay exactly the same, which can be tested against the present engine.
+`rom(bytes)` is **done** (32 to 4096 bytes; `--example rom` draws a program from a file, at address 200). Programs that change their own code will not run. RAM is needed for what programs write (`FX33`, `FX55`): 256 bytes or less, at the addresses above the program; how to split the addresses is to be decided with the control unit. With 1 KB of ROM, the screen and little RAM, at about 256 steps per instruction (a guess: 8 phases of 32), expect some 10 to 20 instructions per second; CHIP-8 programs expect some 500. See "A faster engine".
 
 **Ports** (on hold) would come in at two places: the keypad, and the sound. Loading programs could use one too, but they can also be drawn into the picture, as in the 8-bit computer.
 
-**Next:** the ROM; the 12-bit stack and its counter; the sprite shifter; then a board that draws a sprite from ROM on the screen, before any instructions.
+**Next:** the 12-bit stack and its counter; the sprite shifter; then a board that draws a sprite anywhere on the 64 × 32 screen (`boards.rs` "sprite" draws one from ROM on 8 × 8, at a fixed place).
+
+## A faster engine
+
+For later (Lynn, 2026-12-23: after the ROM). `iterate()` computes every region at every step, but in a large board nearly all of them do not change: a memory is idle but for one word. An engine that only recomputes what a change can reach (a list of the wires that changed, then the inputs beside them, and so on) would help every large board, most of all memories. The result must stay exactly the same: test it against the present engine, step by step, on all example boards and on random ones. Boards where most wires change at every step must not become slower. Speeds to compare with are in "CHIP-8".
 
 ## Ports: a byte in one pixel, for talking to other programs
 

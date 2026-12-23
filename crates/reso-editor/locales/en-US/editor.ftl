@@ -373,6 +373,10 @@ comp-flags-hint = For conditional jumps: a one-step pulse on write (top) remembe
 # and three-letter words are its instructions and control lines: leave them as they are.
 comp-control-unit = Control unit (Ben Eater's computer)
 comp-control-unit-hint = Turns on the control lines of each phase of each instruction. Top, left to right: phases 0 to 4; LDA, ADD, SUB, STA, LDI, JMP, JC, JZ, OUT, HLT; carry, zero. Left: the clock's write. Bottom, left to right: CO, RO, IO, AO, EO, SU, J, HLT, which stay on for the phase; then MI, II, AI, BI, OI, RI, FI and the counter's write, which are pulses. Two steps.
+comp-byte-display-large = Byte display, large
+comp-byte-display-large-hint = As the byte display, with digits four times as high, and a dot after them. A one-step pulse on write (top) takes the byte on the left, bit 0 at the top. The dot is on while its pin (left, at the bottom) is. Five steps.
+comp-rom-digits = ROM: pictures of digits
+comp-rom-digits-hint = Memory that is only read: here the pictures of the hex digits 0 to F from CHIP-8, five rows each, in the high 4 bits. Left: 7 address bits, bit 0 at the top. Right: the byte at the address, always. 16 bytes in a row, as in a hex dump. Each 1 is a small L of input pixels and an output pixel beside a bit's line: draw or erase those to change it. Five steps.
 comp-timer-8 = Timer, 8 bits
 comp-timer-8-hint = Counts down to 0 and stays there. A one-step pulse on load (top right) takes the number on the left, bit 0 at the top; each one on tick (top left) takes 1 off. Right: the count, and under it an output that is on until the count is 0. Set the number a step before the load pulse. Up to 11 steps after a tick, 3 after a load.
 comp-random-8 = Random numbers, 8 bits

@@ -98,9 +98,10 @@ img.pixels { image-rendering: pixelated; }
   font-weight: 800; font-size: 22px; letter-spacing: 0.02em;
   color: var(--text-weak); text-decoration: none; text-shadow: var(--engrave);
 }
-.bar nav { display: flex; gap: 16px; flex-wrap: wrap; }
+.bar nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .bar nav a { color: var(--text); text-decoration: none; text-shadow: var(--engrave); }
 .bar nav a:hover { color: var(--link); }
+.bar nav a.button, .bar nav a.button:hover { color: #fff; text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.35); }
 
 main { max-width: 1000px; margin: 0 auto; padding: 24px 20px 8px; }
 

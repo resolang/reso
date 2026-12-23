@@ -229,6 +229,46 @@ pub fn ram_reads() -> RgbaImage {
   b.finish()
 }
 
+/// A creature with two poses, 8 × 8 pixels, the left one in bit 7.
+const POSES: [[u8; 8]; 2] = [[0x18, 0x3c, 0x7e, 0xdb, 0xff, 0x24, 0x5a, 0xa5], [0x18, 0x3c, 0x7e, 0xdb, 0xff, 0x5a, 0x81, 0x42]];
+
+/// Eight pictures for a screen that draws by XOR: a pose, six changes from one
+/// pose to the other, and the first again, which leaves nothing.
+pub fn creature() -> Vec<u8> {
+  let change: [u8; 8] = std::array::from_fn(|r| POSES[0][r] ^ POSES[1][r]);
+  [vec![POSES[0]], vec![change; 6], vec![POSES[0]]].concat().concat()
+}
+
+/// A counter reads pictures from ROM, and draws them on the screen row by row.
+pub fn sprite() -> RgbaImage {
+  let mut b = Board::new(640, 266);
+  let c = stop_clock_at(&mut b, 5, 5);
+  b.label(5, 24, "CLOCK");
+  let img = counter(8);
+  let n = b.place(&img, 71, 21);
+  b.label(71, 14, "COUNTER");
+  let count = n.side(img.width() as usize - 1, REGISTER_PIN, 6);
+  let img = rom(&creature());
+  let r = b.place(&img, 9, 184);
+  b.label(9, 177, "ROM");
+  let data = r.side(img.width() as usize - 1, ROM_DATA_PIN, 8);
+  let s = b.place(&screen(8, 8), 397, 39);
+  b.label(530, 44, "SCREEN");
+  b.wire(&[c.next, n.pin(counter_write_pin(8), 0)]);
+  b.wire(&[c.write, s.pin(screen_draw_pin(8), 0)]);
+  for (k, &bit) in count.iter().enumerate() {
+    let mut pins = vec![bit, r.pin(0, ROM_ADDR_PIN + PITCH * k)];
+    if k < 3 {
+      pins.push(s.pin(0, SCREEN_ROW_PIN + PITCH * k));
+    }
+    b.wire(&pins);
+  }
+  for (k, &bit) in data.iter().enumerate() {
+    b.wire(&[bit, s.pin(screen_data_pin(8, 7 - k), 0)]);
+  }
+  b.finish()
+}
+
 /// Two registers and an adder: each number is the sum of the two before it.
 pub fn fibonacci() -> RgbaImage {
   let mut b = Board::new(388, 160);
@@ -402,6 +442,7 @@ pub fn all() -> Vec<(&'static str, fn() -> RgbaImage)> {
     ("selector", selector_picks),
     ("decoder_sequencer", decoder_and_sequencer),
     ("ram", ram_reads),
+    ("sprite", sprite),
     ("fibonacci", fibonacci),
     ("shifter", shifter_turns),
     ("logic_unit", logic_functions),
@@ -550,6 +591,26 @@ mod tests {
     }
   }
 
+  #[test]
+  fn sprite_moves_and_goes() {
+    let (x, y) = (397, 39);
+    let seen = watch(&sprite(), START, 8 * 17, |rc| -> [u8; 8] {
+      std::array::from_fn(|r| (0..8).map(|c| u8::from(on(rc, x + screen_data_pin(8, c) + 6, y + screen_hit_pin(8) + SCREEN_PITCH * r + 3)) << (7 - c)).sum())
+    });
+    // Before the first pulse, nothing; then a picture every 8 periods
+    assert_eq!(seen[0], [0; 8]);
+    for n in 0..16 {
+      let want = if n % 8 == 7 { [0; 8] } else { POSES[n % 2] };
+      assert_eq!(seen[8 * (n + 1)], want, "picture {n}");
+    }
+  }
+
+  /// The computer's display: its number, and its dot.
+  fn large(rc: &reso::ResoCircuit) -> (Option<usize>, bool) {
+    let (x, y) = crate::computer::DISPLAY;
+    read_large(|i, j| on(rc, x as usize + i, y as usize + j))
+  }
+
   /// The numbers a program shows, read whenever the output's register takes one.
   fn runs(img: &RgbaImage, steps: usize) -> (Vec<usize>, reso::ResoCircuit) {
     let (x, y) = crate::computer::DISPLAY;
@@ -568,7 +629,7 @@ mod tests {
         since = Some(t);
       }
       if since == Some(t.wrapping_sub(6)) {
-        shown.push(byte(&rc, x, y).expect("two digits"));
+        shown.push(large(&rc).0.expect("two digits"));
       }
     }
     (shown, rc)
@@ -576,7 +637,8 @@ mod tests {
 
   #[test]
   fn computer_runs_fibonacci() {
-    let (shown, _) = runs(&computer(&FIBONACCI), 32 * 5 * 155);
+    let (shown, rc) = runs(&computer(&FIBONACCI), 32 * 5 * 155);
+    assert!(!large(&rc).1, "no dot while it runs");
     assert!(shown.len() > 14, "{shown:?}");
     let want = [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144];
     for (i, n) in shown.iter().enumerate() {
@@ -588,6 +650,7 @@ mod tests {
   fn computer_multiplies_and_halts() {
     let (shown, mut rc) = runs(&computer(&MULTIPLY), 32 * 5 * 72);
     assert_eq!(shown, [42]);
+    assert_eq!(large(&rc), (Some(42), true), "halted: the dot is on");
     // Halted: only the clock's ring still turns
     let before = rc.wire_state.clone();
     (0..32).for_each(|_| rc.iterate());

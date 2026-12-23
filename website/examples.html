@@ -20,7 +20,7 @@
   <div class="inner">
     <a class="wordmark" href="./">Reso</a>
     <nav>
-      <a href="editor/">Launch editor</a>
+      <a class="button primary" href="editor/">Editor</a>
       <a href="examples.html" aria-current="page">Examples</a>
       <a href="palette.html">Palette</a>
       <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
@@ -47,6 +47,7 @@
     <li><a href="#shifter">Shifter: times two, or half</a></li>
     <li><a href="#logic">Logic unit</a></li>
     <li><a href="#ram">RAM and the byte display</a></li>
+    <li><a href="#rom">ROM and the screen</a></li>
     <li><a href="#crossing">Bus crossing</a></li>
     <li><a href="#computer">All of it together: an 8-bit computer</a></li>
   </ol>
@@ -301,6 +302,28 @@
   </div>
 </section>
 
+<section id="rom">
+  <h2>ROM and the screen</h2>
+  <p>A ROM is memory that is only read: its bytes are part of the drawing. Here it holds eight pictures of 8 × 8 pixels. The counter goes through its bytes, and each one is a row on the screen. <!-- Claude-written --></p>
+  <p>The screen does not store what it is given; it flips those pixels. So the pictures after the first hold only what changes from one pose to the next, and the last one is the first again, which leaves the screen empty. The CHIP-8, a small computer from the 1970s, draws in this way. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 640 / 280" data-player="circuits/components/sprite.png" data-speed="240">
+      <img class="pixels" src="circuits/components/sprite.png" alt="A counter reading pictures out of ROM onto a screen of 8 by 8 pixels">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/sprite.png" data-circuit="circuits/components/sprite.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/rom-digits.png" width="1222" height="180" alt="ROM: pictures of digits">
+      <div><h3>ROM</h3><p>16 bytes in a row, as in a hex dump. The address is on the left, and its byte is always on the right. The one in the editor's panel holds CHIP-8's pictures of the digits 0 to F. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/screen-8.png" width="226" height="220" alt="Screen, 8 by 8">
+      <div><h3>Screen, 8 × 8</h3><p>The row's number is on the left. At the top: draw, eight data pins, and clear. The pin on the right pulses when a pixel that was on is turned off: in a game, that is how you know that two things touch. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
 <section id="crossing">
   <h2>Bus crossing</h2>
   <p>Wires cross through a single input pixel, so whole numbers can cross as well. The count goes from left to right, and the sequencer's light goes from top to bottom. Neither one notices the other. <!-- Claude-written --></p>
@@ -322,7 +345,7 @@
   <h2>All of it together: an 8-bit computer</h2>
   <p>These components are enough for a whole computer. This one is Ben Eater's, and it computes the Fibonacci numbers. <a href="computer.html">How it works, and how to program it</a>. <!-- Claude-written --></p>
   <figure class="board">
-    <div class="screen" style="--aspect: 604 / 480" data-player="circuits/computer/computer_fibonacci.png" data-speed="60">
+    <div class="screen" style="--aspect: 616 / 480" data-player="circuits/computer/computer_fibonacci.png" data-speed="60">
       <img class="pixels" src="circuits/computer/computer_fibonacci.png" alt="An 8-bit computer drawn in pixels, computing Fibonacci numbers">
     </div>
     <figcaption><a href="editor/?src=../circuits/computer/computer_fibonacci.png" data-circuit="circuits/computer/computer_fibonacci.png">Open in the editor</a></figcaption>

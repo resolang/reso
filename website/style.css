@@ -211,3 +211,16 @@ img.strip { display: block; width: 100%; max-width: max-content; height: auto; m
 .table-scroll .palette td { white-space: nowrap; }
 pre.hex { white-space: pre-wrap; overflow-wrap: anywhere; }
 .downloads { margin: 0 0 14px; }
+
+/* The examples page: a board, wide, and the parts it introduces */
+.contents { columns: 3 220px; margin: 0; padding-left: 24px; }
+.contents li { break-inside: avoid; }
+.board { margin: 14px 0; }
+.board .screen { max-height: 78vh; margin: 0 auto; }
+.board .screen img { width: calc(100% - 24px); height: calc(100% - 24px); object-fit: contain; }
+.parts { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: flex-start; margin: 14px 0 0; }
+.part { display: flex; gap: 14px; align-items: flex-start; flex: 1 1 380px; }
+.part img { flex: none; background: #000; }
+.part p { font-size: 15px; }
+.part h3 { font-size: 15px; }
+@media (max-width: 560px) { .part { flex-direction: column; flex-basis: 100%; } .part img { max-width: 100%; height: auto; } }

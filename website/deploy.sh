@@ -19,7 +19,7 @@ esac
 site="$root/site"
 "$root/website/build.sh" "$site"
 # Never mirror a missing or half-built folder: --delete would empty the server.
-for f in index.html .reso-website-build editor/index.html player/index.html book/index.html book/palettes/reso-12.gpl palette.html palettes/reso-48.gpl; do
+for f in index.html .reso-website-build editor/index.html player/index.html book/index.html book/palettes/reso-12.gpl palette.html examples.html components.js palettes/reso-48.gpl; do
   [ -f "$site/$f" ] || { echo "deploy.sh: $site/$f is missing; not uploading" >&2; exit 1; }
 done
 

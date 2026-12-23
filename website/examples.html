@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<!--
+  The examples page: how to use and connect the editor's components. Each board
+  is drawn by crates/reso-editor/src/boards.rs (cargo run -p reso-editor
+  --example boards); build.sh copies them, and the pictures of the components.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Examples -- Reso</title>
+  <meta name="description" content="How to use and connect the Reso editor's components: gates, counters, displays, registers, buses, an adder and RAM, each in a circuit you can run.">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="inner">
+    <a class="wordmark" href="./">Reso</a>
+    <nav>
+      <a href="editor/">Launch editor</a>
+      <a href="examples.html" aria-current="page">Examples</a>
+      <a href="palette.html">Palette</a>
+      <!-- Hidden until the book is complete: <a href="book/">Book</a> -->
+      <a href="https://github.com/resolang/reso">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section>
+  <h1>Examples</h1>
+  <p>The <a href="editor/">editor</a> has a panel of ready-made components on its right side. This page shows how to connect them, one or two at a time. Every board runs: press Play, or open it in the editor and change it. <!-- Claude-written --></p>
+  <ol class="contents">
+    <li><a href="#gates">Gates</a></li>
+    <li><a href="#seven-segment">Clock, counter and seven-segment display</a></li>
+    <li><a href="#jump">Jumping: a counter that starts over after 9</a></li>
+    <li><a href="#decoder">Taking turns: decoder and sequencer</a></li>
+    <li><a href="#register">Registers: remembering a number</a></li>
+    <li><a href="#bus">Bus gates: sharing one set of wires</a></li>
+    <li><a href="#selector">Selector: one number or the other</a></li>
+    <li><a href="#add">Adding: Fibonacci numbers</a></li>
+    <li><a href="#flags">Subtracting, flags, and stopping the clock</a></li>
+    <li><a href="#shifter">Shifter: times two, or half</a></li>
+    <li><a href="#logic">Logic unit</a></li>
+    <li><a href="#ram">RAM and the byte display</a></li>
+    <li><a href="#crossing">Bus crossing</a></li>
+  </ol>
+</section>
+
+<section id="rules">
+  <h2>How components connect</h2>
+  <p><strong>Placing one.</strong> Click a component in the panel, then click the board. While you hold it, R turns it and F flips it. <!-- Claude-written --></p>
+  <p><strong>Pins.</strong> A component is a small circuit in a white box. Its pins are the orange wires that cross the box's edge. Mostly, data goes in on the left and comes out on the right, and controls are at the top. Place two components edge to edge and the pins that touch are connected; or draw a wire between them. <!-- Claude-written --></p>
+  <p><strong>Numbers.</strong> A number is a row of pins, 4 pixels apart, one for each bit. The top pin is bit 0, the lowest: it counts 1, the next one 2, then 4, 8 and so on. <!-- Claude-written --></p>
+  <p><strong>Pulses.</strong> Write inputs want a pulse: a signal that is on for one step. The clocks make those. If write stays on, a register keeps following its input, and a counter runs away. <!-- Claude-written --></p>
+  <p><strong>Time.</strong> Signals take a step to pass each gate, and none along a wire, however long it is. The tooltip of each component says how many steps it takes. <!-- Claude-written --></p>
+  <p><strong>Wires.</strong> On these boards, orange wires run across and sapphire ones run down. That is only a habit, but a good one: where two wires of different colors meet, a single input pixel (dark purple) lets them cross. Two wires of the same color join when they touch, even at a corner, so keep them a pixel apart. <!-- Claude-written --></p>
+</section>
+
+<section id="gates">
+  <h2>Gates</h2>
+  <p>The smallest components. The counter's two lowest bits go through 00, 01, 10 and 11, and each gate lights its lamp when its answer is on. <!-- Claude-written --></p>
+  <p>A lamp is only a big piece of wire. Any wire is a lamp: it is bright while it is on. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 116 / 106" data-player="circuits/components/gates.png" data-speed="64">
+      <img class="pixels" src="circuits/components/gates.png" alt="A counter feeding an AND, an OR and an XOR gate, each with a lamp">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/gates.png" data-circuit="circuits/components/gates.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/and.png" width="42" height="30" alt="AND, OR, XOR">
+      <div><h3>AND, OR, XOR</h3><p>Two inputs on the left, the answer on the right, one step later. NAND works the same way. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/not.png" width="42" height="30" alt="NOT">
+      <div><h3>NOT</h3><p>On while its input is off. With nothing connected to its input it is always on, so it also serves as a constant 1: that is what ONE means on the boards below. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="seven-segment">
+  <h2>Clock, counter and seven-segment display</h2>
+  <p>Counting from 0 to F. The clock gives a pulse, one step long, every 32 steps. Each pulse adds 1 to the counter. The hex decoder works out which segments to light. <!-- Claude-written --></p>
+  <p>To build it: place the display touching the right side of the hex decoder, with their tops level. All seven pins meet, so they need no wires. Then connect the counter's four outputs to the decoder's four inputs: the counter's top one (bit 0, the lowest) goes to the decoder's left one. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 204 / 132" data-player="circuits/components/seven_segment_parts.png" data-speed="96">
+      <img class="pixels" src="circuits/components/seven_segment_parts.png" alt="A clock, a counter, a hex decoder and a seven-segment display">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/seven_segment_parts.png" data-circuit="circuits/components/seven_segment_parts.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/clock-32.png" width="153" height="18" alt="Clock, 32 steps">
+      <div><h3>Clock, 32 steps</h3><p>One output, on the right. 32 steps is long enough for every other component here to finish between two pulses. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/counter-4.png" width="111" height="126" alt="Program counter, 4 bits">
+      <div><h3>Program counter, 4 bits</h3><p>Write (top right) adds 1. The count is on the right. The 8-bit one is the same, with four more bits. Its other inputs are for jumping, below. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/hex-decoder.png" width="75" height="100" alt="Hex decoder">
+      <div><h3>Hex decoder</h3><p>Four bits in at the top, seven segments out on the right. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/seven-segment.png" width="51" height="84" alt="Seven-segment display">
+      <div><h3>Seven-segment display</h3><p>Each pin on the left is the wire of one segment, so you can also light them yourself. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="jump">
+  <h2>Jumping: a counter that starts over after 9</h2>
+  <p>The same counter, but in decimal. The decoder turns its four bits into 16 separate wires, one for each number. Wire 9 is connected to the counter's jump input, so at 9 the next pulse does not add 1: it takes the number on the counter's left instead. Nothing is connected there, so that number is 0. <!-- Claude-written --></p>
+  <p>A computer jumps to another part of its program in just this way. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 314 / 132" data-player="circuits/components/decimal_counter.png" data-speed="96">
+      <img class="pixels" src="circuits/components/decimal_counter.png" alt="A counter whose decoder output 9 is connected to its jump input">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/decimal_counter.png" data-circuit="circuits/components/decimal_counter.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/decoder-16.png" width="276" height="48" alt="Decoder, 4 to 16">
+      <div><h3>Decoder, 4 to 16</h3><p>Four bits in on the left; exactly one of the 16 outputs at the bottom is on, 0 at the left. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="decoder">
+  <h2>Taking turns: decoder and sequencer</h2>
+  <p>Both light one lamp at a time. The decoder shows which number it is given. The sequencer needs no number: each pulse moves its light to the next output, and from the last back to the first. Use it to do things in order. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 222 / 104" data-player="circuits/components/decoder_sequencer.png" data-speed="64">
+      <img class="pixels" src="circuits/components/decoder_sequencer.png" alt="A row of sixteen lamps and a row of four, one lit in each">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/decoder_sequencer.png" data-circuit="circuits/components/decoder_sequencer.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/sequencer-4.png" width="44" height="92" alt="Sequencer, 4 phases">
+      <div><h3>Sequencer, 4 phases</h3><p>A pulse at the top moves on to the next output on the right. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="register">
+  <h2>Registers: remembering a number</h2>
+  <p>The upper display shows the counter. The lower one shows the register, which only takes a new number when it gets a pulse on write. Here that is every fourth count, so it shows 0, 4, 8, C. <!-- Claude-written --></p>
+  <p>The write pulse is made with an AND: it is on when the clock's pulse comes <em>and</em> the sequencer is in its first phase. <!-- Claude-written --></p>
+  <p>This clock has two outputs. Write comes first, and next follows 8 steps later. Store numbers on write, and change them on next: then a number never changes while it is being stored. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 310 / 250" data-player="circuits/components/register.png" data-speed="96">
+      <img class="pixels" src="circuits/components/register.png" alt="A counter shown on one display, and a register that keeps every fourth number on another">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/register.png" data-circuit="circuits/components/register.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/register-4.png" width="36" height="88" alt="Register, 4 bits">
+      <div><h3>Register, 4 bits</h3><p>Data in on the left, data out on the right, write at the top. There are also registers of 1 bit and 8 bits. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/stop-clock-32.png" width="153" height="48" alt="Clock with stop">
+      <div><h3>Clock with stop</h3><p>Write (upper right), then next (lower right). While stop (left) is on, neither comes. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="bus">
+  <h2>Bus gates: sharing one set of wires</h2>
+  <p>Outputs that meet on one wire are combined with OR. So several numbers can share a set of wires, called a <em>bus</em>, as long as only one of them is let through at a time. Each number gets a gate, and the sequencer opens the gates in turn. <!-- Claude-written --></p>
+  <p>The display goes: the counter, nothing (0), the number 9, nothing (0). With both gates open at once you would see the two numbers mixed. Try it in the editor! <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 260 / 144" data-player="circuits/components/bus_gates.png" data-speed="64">
+      <img class="pixels" src="circuits/components/bus_gates.png" alt="A counter and a fixed number taking turns on a bus">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/bus_gates.png" data-circuit="circuits/components/bus_gates.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/gate-4.png" width="24" height="76" alt="Bus gate, 4 bits">
+      <div><h3>Bus gate, 4 bits</h3><p>While enable (top) is on, the outputs (right) are the inputs (left). Otherwise they are all off. There is one for 8 bits too. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="selector">
+  <h2>Selector: one number or the other</h2>
+  <p>A selector passes on one of two numbers. Here select is connected to the counter's highest bit: up to 7 you see the count, and from 8 on you see the number at the top, which is always 5. <!-- Claude-written --></p>
+  <p>The top input has its lowest bit at the <em>right</em>. That is so a register turned clockwise fits there: pick it in the components panel, then press R before you place it. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 236 / 132" data-player="circuits/components/selector.png" data-speed="96">
+      <img class="pixels" src="circuits/components/selector.png" alt="A selector switching between a counter and the number 5">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/selector.png" data-circuit="circuits/components/selector.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/selector-4.png" width="112" height="104" alt="Selector, 4 bits">
+      <div><h3>Selector, 4 bits</h3><p>Shows the number on the left, or the one at the top while select (upper left) is on. There is one for 8 bits too. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="add">
+  <h2>Adding: Fibonacci numbers</h2>
+  <p>Each number is the sum of the two before it: 1, 1, 2, 3, 5, 8, then D, 15, 22, 37 (in hex). The registers hold the last two numbers, and the adder always shows their sum. <!-- Claude-written --></p>
+  <p>On each write pulse the upper register takes the sum, and the left one takes what the upper one held. Both happen on the same pulse. That works because a register shows its new number only after it has read the old one. <!-- Claude-written --></p>
+  <p>One of the registers starts at 1. To do that, draw over its lowest output in bright orange. After E9 the numbers get too big for a byte, and wrap around. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 388 / 174" data-player="circuits/components/fibonacci.png" data-speed="128">
+      <img class="pixels" src="circuits/components/fibonacci.png" alt="Two registers, an adder and a display showing the Fibonacci numbers">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/fibonacci.png" data-circuit="circuits/components/fibonacci.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/add-sub-8.png" width="168" height="172" alt="Add / subtract, 8 bits">
+      <div><h3>Add / subtract, 8 bits</h3><p>Adds the number at the top to the one on the left. While subtract (upper left) is on, it takes it away instead. The carry out is at the lower right. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="flags">
+  <h2>Subtracting, flags, and stopping the clock</h2>
+  <p>A countdown. The register starts at 5, and each pulse stores the number minus 1. At 0 the zero flag turns on, which is connected to the clock's stop input, so everything halts. Press Reset to see it again. <!-- Claude-written --></p>
+  <p>In a subtraction, carry means there was <em>no</em> borrow. Taking 1 from 0 would turn it off. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 292 / 164" data-player="circuits/components/flags.png" data-speed="64">
+      <img class="pixels" src="circuits/components/flags.png" alt="A countdown from 5 that stops at zero, with lamps for zero and carry">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/flags.png" data-circuit="circuits/components/flags.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/flags.png" width="68" height="160" alt="Flags: zero and carry">
+      <div><h3>Flags: zero and carry</h3><p>Remembers, at a pulse on write (top), whether the byte on its left was zero, and the carry below it. It also fits directly against the right side of the adder. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="shifter">
+  <h2>Shifter: times two, or half</h2>
+  <p>Moving every bit one place up doubles a number. This board does that over and over: 1, 2, 4, 8 and so on. The bit that falls off the end (carry out) is connected back to carry in, so it goes around forever. Follow the bright wire. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 112 / 102" data-player="circuits/components/shifter.png" data-speed="96">
+      <img class="pixels" src="circuits/components/shifter.png" alt="A register and a shifter in a loop, with one bit going around">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/shifter.png" data-circuit="circuits/components/shifter.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/shifter-8.png" width="80" height="164" alt="Shifter, 8 bits">
+      <div><h3>Shifter, 8 bits</h3><p>Up (top right) doubles, down (top left) halves. All outputs are off while neither is on, so it can share a bus without a gate. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="logic">
+  <h2>Logic unit</h2>
+  <p>The gates from the top of this page, eight at a time. The two numbers are F0 and CC, made from a single ONE. The sequencer asks for AND, OR and XOR in turn, and then for nothing: the display shows C0, FC, 3C and 00. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 350 / 164" data-player="circuits/components/logic_unit.png" data-speed="64">
+      <img class="pixels" src="circuits/components/logic_unit.png" alt="A logic unit showing F0 and CC combined with AND, OR and XOR">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/logic_unit.png" data-circuit="circuits/components/logic_unit.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/logic-8.png" width="196" height="164" alt="Logic unit, 8 bits">
+      <div><h3>Logic unit, 8 bits</h3><p>Three controls at the upper left: AND, OR, XOR, from the top. Like the shifter, it is all off while none of them is on. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="ram">
+  <h2>RAM and the byte display</h2>
+  <p>The RAM holds 16 bytes, one in each column. The counter goes through their addresses, and the display shows what is there: the first 16 prime numbers, in hex. You can see the chosen column light up, and its bits come out at the right. <!-- Claude-written --></p>
+  <p>The numbers were put there by drawing. Each bit is a small wire in its column: bright orange is 1, dark orange is 0. Pause the circuit in the editor, and you can change them. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 312 / 298" data-player="circuits/components/ram.png" data-speed="96">
+      <img class="pixels" src="circuits/components/ram.png" alt="A counter reading sixteen prime numbers out of RAM onto a display">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/ram.png" data-circuit="circuits/components/ram.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/ram-16.png" width="452" height="196" alt="RAM, 16 bytes">
+      <div><h3>RAM, 16 bytes</h3><p>On the left, from the top: four address bits, write, and eight data bits. The byte at the address is always on the right. To store: set the address and data, then pulse write. <!-- Claude-written --></p></div>
+    </div>
+    <div class="part">
+      <img class="pixels" src="images/parts/byte-display.png" width="434" height="232" alt="Byte display">
+      <div><h3>Byte display</h3><p>A register and two digits in one. A pulse on write (top) takes the byte on its left. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="crossing">
+  <h2>Bus crossing</h2>
+  <p>Wires cross through a single input pixel, so whole numbers can cross as well. The count goes from left to right, and the sequencer's light goes from top to bottom. Neither one notices the other. <!-- Claude-written --></p>
+  <figure class="board">
+    <div class="screen" style="--aspect: 140 / 130" data-player="circuits/components/bus_crossing.png" data-speed="64">
+      <img class="pixels" src="circuits/components/bus_crossing.png" alt="Two four-bit numbers crossing each other on their way to lamps">
+    </div>
+    <figcaption><a href="editor/?src=../circuits/components/bus_crossing.png" data-circuit="circuits/components/bus_crossing.png">Open in the editor</a></figcaption>
+  </figure>
+  <div class="parts">
+    <div class="part">
+      <img class="pixels" src="images/parts/bus-crossing-8.png" width="132" height="144" alt="Bus crossing, 8 bits">
+      <div><h3>Bus crossing, 8 bits</h3><p>Only wires, so it takes no time at all. <!-- Claude-written --></p></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  Copyright 2018-2027 <a href="https://lynndotpy.dev/about">Lynn Pepin</a>. MIT License. <a href="https://github.com/resolang/reso">GitHub</a>
+</footer>
+
+<script src="components.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

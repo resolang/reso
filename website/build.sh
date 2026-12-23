@@ -21,10 +21,10 @@ if [ -e "$out" ] || [ -L "$out" ]; then
   fi
   rm -rf "$out"
 fi
-mkdir -p "$out/fonts" "$out/images" "$out/circuits" "$out/palettes"
+mkdir -p "$out/fonts" "$out/images" "$out/circuits/components" "$out/images/parts" "$out/palettes"
 echo "Made by website/build.sh, which deletes this folder on the next build." > "$out/$marker"
 
-cp "$root/website/index.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
+cp "$root/website/index.html" "$root/website/examples.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/sides-light.svg" "$root/website/sides-dark.svg" "$out/"
 # The favicon (made by crates/reso-editor/gen_icons.py)
 cp "$root/crates/reso-editor/assets/icons/favicon.ico" "$out/"
 cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
@@ -36,16 +36,25 @@ cp "$root/reso_logo.gif" "$root/book/src/images/demo.gif" "$root/examples/seven_
    "$root"/examples/basics/*.gif "$out/images/"
 cp "$root/reso_logo.png" "$root/crates/reso/src/testing/demo_all_features.png" \
    "$root/examples/seven_segment/seven_segment.png" "$root"/examples/basics/*.png "$out/circuits/"
+# The examples page's boards, and the components they are made of (made by
+# cargo run -p reso-editor --example boards; a test checks they are up to date)
+cp "$root"/examples/components/*.png "$out/circuits/components/"
+cp "$root"/examples/components/parts/*.png "$out/images/parts/"
 
-# The circuits as base64, for links that carry the circuit (#png=), which work from the disk too
-python3 - "$out/circuits" > "$out/circuits.js" <<'PY'
+# The circuits as base64, for links that carry the circuit (#png=), which work from the disk too:
+# circuits.js for the home page, components.js for the examples page
+base64_of() { python3 - "$out" "$1" <<'PY'
 import base64, pathlib, sys
+out, folder = pathlib.Path(sys.argv[1]), sys.argv[2]
 print("// Made by website/build.sh: each circuit as base64url, for #png= links.")
 print("window.resoCircuits = {")
-for f in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
-    print(f'  "circuits/{f.name}": "{base64.urlsafe_b64encode(f.read_bytes()).decode().rstrip("=")}",')
+for f in sorted((out / folder).glob("*.png")):
+    print(f'  "{folder}/{f.name}": "{base64.urlsafe_b64encode(f.read_bytes()).decode().rstrip("=")}",')
 print("};")
 PY
+}
+base64_of circuits > "$out/circuits.js"
+base64_of circuits/components > "$out/components.js"
 
 # The book (mdbook), at book/: its pages, images and the palette files in book/palettes/
 mdbook build "$root/book" --dest-dir "$out/book"

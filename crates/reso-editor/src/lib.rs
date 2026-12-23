@@ -2,6 +2,8 @@
 //! simulator (`reso-player`) for Reso circuits, native and web.
 
 pub mod app;
+pub mod board;
+pub mod boards;
 pub mod components;
 pub mod datapath;
 pub mod doc;

@@ -25,7 +25,7 @@ mod cpu_registers;
 mod logic_unit;
 mod shifter;
 pub use byte_display::byte_display;
-pub use cpu_registers::{flags, instruction_register};
+pub use cpu_registers::{flags, instruction_register, FLAGS_CARRY_PIN, FLAGS_PIN, FLAGS_WRITE_PIN, INSTRUCTION_ENABLE_PIN};
 pub use logic_unit::logic_unit;
 pub use shifter::shifter;
 
@@ -204,6 +204,12 @@ pub const RAM_DATA_PIN: usize = RAM_WRITE_PIN + 9;
 /// `register`. Under them each bit has a data line in, its cell, and a line
 /// out, which every word's bit joins through an AND with its select line.
 pub fn ram() -> RgbaImage {
+  ram_holding(&[])
+}
+
+/// The RAM with these bytes in it, from address 0 up.
+pub fn ram_holding(bytes: &[u8]) -> RgbaImage {
+  assert!(bytes.len() <= RAM_WORDS);
   const WORD: usize = 12; // columns per word
   const ROW: usize = 2 * PITCH; // rows per bit
   let fan = 2 * RAM_BITS + 1; // columns for the data wires to spread out
@@ -233,6 +239,9 @@ pub fn ram() -> RgbaImage {
         "..=&+..&&",
         ".......=.",
       ]);
+      if bytes.get(w).is_some_and(|b| b >> k & 1 == 1) {
+        g.0.insert((x + 5, y + 2), 'O');
+      }
     }
   }
   g.across(0..=word_x(RAM_WORDS - 1) + 3, write, 'o');

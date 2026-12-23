@@ -40,7 +40,7 @@ pub struct Builtin {
 }
 
 /// NOT: in XOR a constant 1 (the lime loop below it). One step.
-const NOT: &[&str] = &[
+pub(crate) const NOT: &[&str] = &[
   "#######",
   "oo+^=OO",
   "#.LL..#",
@@ -49,7 +49,7 @@ const NOT: &[&str] = &[
 ];
 
 /// AND, OR and XOR: both inputs touch one input region. One step.
-const AND: &[&str] = &[
+pub(crate) const AND: &[&str] = &[
   "#######",
   "oo+...#",
   "#.+&=oo",
@@ -57,7 +57,7 @@ const AND: &[&str] = &[
   "#######",
 ];
 
-const OR: &[&str] = &[
+pub(crate) const OR: &[&str] = &[
   "#######",
   "oo+...#",
   "#.+=ooo",
@@ -65,7 +65,7 @@ const OR: &[&str] = &[
   "#######",
 ];
 
-const XOR: &[&str] = &[
+pub(crate) const XOR: &[&str] = &[
   "#######",
   "oo+...#",
   "#.+^=oo",

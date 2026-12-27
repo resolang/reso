@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the website into a folder (default: site/ at the repository root):
 #   the pages from website/, the palette files in palettes/, the editor in editor/, the player in player/,
-#   and the fonts, GIFs, images and circuits they use.
+#   and the fonts, animations, images and circuits they use.
 # Needs trunk, mdbook and the wasm32-unknown-unknown target.
 # Try it: website/build.sh, then open site/index.html, or serve it: python3 -m http.server -d site
 set -eu
@@ -24,16 +24,15 @@ fi
 mkdir -p "$out/fonts" "$out/images" "$out/circuits/components" "$out/images/parts" "$out/palettes"
 echo "Made by website/build.sh, which deletes this folder on the next build." > "$out/$marker"
 
-cp "$root/website/index.html" "$root/website/examples.html" "$root/website/computer.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root/website/background.gif" "$root/website/background.png" "$out/"
+cp "$root/website/index.html" "$root/website/examples.html" "$root/website/computer.html" "$root/website/palette.html" "$root/website/palette-reserved.html" "$root/website/style.css" "$root/website/site.js" "$root"/website/background-* "$out/"
 # The favicon (made by crates/reso-editor/gen_icons.py)
 cp "$root/crates/reso-editor/assets/icons/favicon.ico" "$out/"
-cp "$root"/crates/reso-editor/assets/fonts/*.ttf "$out/fonts/"
+cp "$root"/crates/reso-editor/assets/fonts/web/* "$out/fonts/" # made by website/gen_media.py
 # The palette downloads (made by website/gen_palettes.py), for palette.html and palette-reserved.html
 cp "$root"/book/src/palettes/* "$out/palettes/"
 
-cp "$root/reso_logo.gif" "$root/book/src/images/demo.gif" "$root/examples/seven_segment/seven_segment.gif" \
-   "$root"/book/src/images/crossing_plus_16x.png "$root"/book/src/images/crossing_recolor_16x.png \
-   "$root"/examples/basics/*.gif "$out/images/"
+cp "$root"/website/images/*.webp \
+   "$root"/book/src/images/crossing_plus_16x.png "$root"/book/src/images/crossing_recolor_16x.png "$out/images/" # the .webp are made by website/gen_media.py
 cp "$root/reso_logo.png" "$root/crates/reso/src/testing/demo_all_features.png" \
    "$root/examples/seven_segment/seven_segment.png" "$root"/examples/basics/*.png "$out/circuits/"
 # The examples page's boards, and the components they are made of (made by

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reso editor</title>
   <link data-trunk rel="rust" data-bin="reso-editor" data-bindgen-target="no-modules" data-wasm-opt="2" />
-  <link data-trunk rel="copy-dir" href="assets/fonts" data-target-path="fonts" />
+  <link data-trunk rel="copy-dir" href="assets/fonts/web" data-target-path="fonts" />
   <!-- Home screen app (iOS, Android): manifest and icons (gen_icons.py). -->
   <link data-trunk rel="copy-file" href="manifest.webmanifest" />
   <link data-trunk rel="copy-dir" href="assets/icons" data-target-path="icons" />
@@ -20,8 +20,8 @@
   <meta name="theme-color" content="#3a414b" media="(prefers-color-scheme: dark)">
   <style>
     /* Fonts are hosted locally (copied by trunk); nothing loads from other sites. */
-    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; }
-    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.ttf") format("truetype"); font-weight: 800; }
+    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.woff2") format("woff2"); font-weight: 400; }
+    @font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.woff2") format("woff2"); font-weight: 800; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
                  overscroll-behavior: none; /* no pull-to-refresh or bounce while drawing */
                  background: linear-gradient(to bottom, #f8fafc, #e4e9ef); }

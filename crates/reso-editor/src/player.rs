@@ -275,13 +275,28 @@ impl Player {
       let other = if self.running { tr("run-play") } else { tr("run-pause") };
       let (step, reset) = (tr("run-step"), tr("run-reset"));
       let key = |icon, text, alt, enabled| theme::TransportKey { icon, text, alt, enabled, latched: false };
-      let keys = [
+      let mut keys = [
         // Play stays pressed in while running
         theme::TransportKey { latched: self.running, ..key(icon, &label, &other, ready) },
         key(Icon::Step, &step, "", ready),
         key(Icon::Reset, &reset, "", ready && self.steps > 0),
       ];
-      let [play_r, step_r, reset_r]: [egui::Response; 3] = theme::transport(ui, &keys).try_into().unwrap();
+      // Where the pencil would not fit beside them, Step and Reset are only icons
+      const PENCIL: f32 = 44.0;
+      let words = theme::transport_widths(ui, &keys).iter().sum::<f32>() + ui.spacing().item_spacing.x;
+      let narrow = self.editor_link.is_some() && ui.available_width() < words + PENCIL;
+      if narrow {
+        keys[1].text = "";
+        keys[2].text = "";
+      }
+      let [play_r, mut step_r, mut reset_r]: [egui::Response; 3] = theme::transport(ui, &keys).try_into().unwrap();
+      if narrow {
+        for (r, label) in [(&mut step_r, &step), (&mut reset_r, &reset)] {
+          let enabled = r.sense.senses_click();
+          r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+          *r = r.clone().on_hover_text(label);
+        }
+      }
       if play_r.on_hover_text("Space").clicked() {
         self.running = !self.running;
       }
@@ -292,7 +307,7 @@ impl Player {
       if reset_r.clicked() {
         self.reset();
       }
-      if let Some(link) = self.editor_link.clone().filter(|_| ready && ui.available_width() >= 44.0) {
+      if let Some(link) = self.editor_link.clone().filter(|_| ready && ui.available_width() >= PENCIL) {
         let label = tr("player-open-editor");
         // The words only where the step count and speed still fit beside them
         let text = if ui.available_width() > 420.0 { label.as_str() } else { "" };
@@ -443,7 +458,7 @@ mod tests {
 
   #[test]
   fn the_editor_button_is_there_when_wide_and_when_narrow() {
-    for width in [320.0, 900.0] {
+    for width in [260.0, 290.0, 320.0, 900.0] {
       let ctx = egui::Context::default();
       let mut p = Player::for_tests();
       let mut t = 0.0;
@@ -568,7 +583,7 @@ mod tests {
   #[ignore = "needs a GPU adapter; writes PNGs beside $RESO_SCREENSHOT"]
   fn player_screenshot() {
     let path = std::env::var("RESO_SCREENSHOT").expect("set RESO_SCREENSHOT");
-    for width in [300.0, 330.0, 460.0, 520.0, 900.0] {
+    for width in [262.0, 288.0, 330.0, 460.0, 520.0, 900.0] {
       let mut h = egui_kittest::Harness::builder().with_size(Vec2::new(width, 300.0)).build_ui_state(|ui, p: &mut Player| p.show(ui), Player::for_tests());
       h.run_steps(2);
       h.state_mut().editor_link = Some("../editor/".into());

@@ -3,8 +3,10 @@
 
     python3 website/gen_background.py [--check] [reso]
 
-Writes background.png (the circuit, at step 0) and background.gif (the same, running)
-next to this script. Always simulates the circuit with the reso CLI (default:
+Writes three files next to this script, which style.css puts on top of each other:
+background-tile.png (one tile, all off, which repeats), background-signals.webp (only the
+pixels that differ from it, running) and background-still.png (the same at step 0, for
+reduced motion). Always simulates the circuit with the reso CLI (default:
 ../target/release/reso) and stops if a signal gets lost or leaks; --check writes nothing
 and exits 1 if the files are out of date. Needs numpy and Pillow.
 
@@ -46,7 +48,6 @@ PALETTE = {
     "l": (64, 128, 0), "L": (128, 255, 0), "&": (0, 128, 64), "^": (0, 255, 128),
     "+": (64, 0, 128), "=": (128, 0, 255), ".": (0, 0, 0),
 }
-KEYS = list(PALETTE)
 
 POINTS = [(i, j) for i in range(N) for j in range(N) if (i + j) % 2]
 TURN = dict(zip(POINTS, map(int, TURNS)))
@@ -189,6 +190,7 @@ def simulate(reso, board, steps):
 def make(reso):
     tile, starts = draw_tile()
     board = np.tile(tile, (ROWS, COLS))
+    off = to_rgb(board)
     knots = [[region(board, x + c * TILE, y + r * TILE) for x, y in starts[k]] for c, r, k, _ in SIGNALS]
     for wires, (_, _, _, stage) in zip(knots, SIGNALS):
         for p in wires[stage]:
@@ -206,54 +208,48 @@ def make(reso):
         assert (got == want).all(), f"step {t}: a signal got lost or leaked"
     # The lamps are off at first, so take the second time around
     assert (frames[STAGES] == frames[2 * STAGES]).all(), "does not repeat"
-    return frames[STAGES:2 * STAGES]
+    return to_rgb(tile), off, frames[STAGES:2 * STAGES]
 
 
-def indexed(rgb):
-    index = np.zeros(rgb.shape[:2], np.uint8)
-    for n, key in enumerate(KEYS):
-        index[(rgb == PALETTE[key]).all(2)] = n
-    return index
+def see_through(rgb, hidden):
+    """An image of `rgb`, see-through where `hidden`."""
+    return Image.fromarray(np.dstack([np.where(hidden[..., None], 0, rgb), np.where(hidden, 0, 255)]).astype(np.uint8))
 
 
-def image(index):
-    im = Image.fromarray(index, "P")
-    im.putpalette([v for key in KEYS for v in PALETTE[key]])
-    im.info["transparency"] = KEYS.index(".")
-    return im
+def stacked(top, off):
+    """What the page shows: `top` over the repeated tile."""
+    a = np.array(top.convert("RGBA"))
+    return np.where(a[..., 3:] == 0, off, a[..., :3])
 
 
-def rgba(im):
-    """Pixels to compare: see-through ones all count as the same."""
-    a = np.array(im.convert("RGBA"))
-    a[a[..., 3] == 0] = 0
-    return a
+def up_to_date(paths, tile, off, frames):
+    if not all(p.exists() for p in paths):
+        return False
+    tile_png, still_png, signals = map(Image.open, paths)
+    if (stacked(tile_png, np.zeros_like(tile)) != tile).any() or (stacked(still_png, off) != frames[0]).any():
+        return False
+    if signals.n_frames != len(frames):
+        return False
+    for n, frame in enumerate(frames):
+        signals.seek(n)
+        if (stacked(signals, off) != frame).any():
+            return False
+    return True
 
 
 def main():
     args = [a for a in sys.argv[1:] if a != "--check"]
     reso = args[0] if args else str(HERE.parent / "target" / "release" / "reso")
-    frames = [indexed(f) for f in make(reso)]
-    png, gif = HERE / "background.png", HERE / "background.gif"
-    empty = KEYS.index(".")
+    tile, off, frames = make(reso)
+    paths = [HERE / f"background-{name}" for name in ("tile.png", "still.png", "signals.webp")]
     if "--check" not in sys.argv[1:]:
-        image(frames[0]).save(png, transparency=empty, optimize=True)
-        # After the first frame, only what changes (no pixel ever becomes see-through)
-        steps = [frames[0]] + [np.where(b == a, empty, b).astype(np.uint8) for a, b in zip(frames, frames[1:])]
-        first, *rest = map(image, steps)
-        first.save(gif, save_all=True, append_images=rest, duration=DELAY, loop=0, disposal=1,
-                   transparency=empty, optimize=False)
-        print(f"wrote {png.name} ({png.stat().st_size} bytes), {gif.name} ({gif.stat().st_size} bytes)")
-
-    good = png.exists() and gif.exists() and (rgba(Image.open(png)) == rgba(image(frames[0]))).all()
-    if good:
-        with Image.open(gif) as im:
-            good = im.n_frames == len(frames)
-            for n in range(im.n_frames if good else 0):
-                im.seek(n)
-                good = good and (rgba(im) == rgba(image(frames[n]))).all()
-    if not good:
-        sys.exit("background.png or background.gif is out of date")
+        see_through(tile, (tile == 0).all(2)).quantize(16).save(paths[0], optimize=True)
+        first, *rest = [see_through(f, (f == off).all(2)) for f in frames]
+        first.quantize(16).save(paths[1], optimize=True)
+        first.save(paths[2], save_all=True, append_images=rest, duration=DELAY, loop=0, lossless=True, quality=80, method=4)
+        print("wrote " + ", ".join(f"{p.name} ({p.stat().st_size} bytes)" for p in paths))
+    if not up_to_date(paths, tile, off, frames):
+        sys.exit("the background files are out of date")
     print(f"ok: {len(SIGNALS)} signals on {COLS * TILE} x {ROWS * TILE} pixels, repeats every {STAGES} steps")
 
 

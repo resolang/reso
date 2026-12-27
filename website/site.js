@@ -1,6 +1,7 @@
-// Swap GIFs for the live player. Without scripts the GIFs stay.
+// Swap animations for the live player. Without scripts the animations stay.
 // Each .screen has data-player (a circuit PNG), data-speed (steps per second),
-// and data-autoplay to start at once; others get a Play button.
+// and data-autoplay to start at once; others get a Play button, and a pencil
+// that opens the circuit in the editor (once it plays, the player has its own).
 //
 // circuits.js (made by build.sh) holds each circuit as base64, so circuits go
 // inside the link (#png=) and need no fetching: that works from the disk too.
@@ -25,9 +26,13 @@ function load(path) {
     : { query: "src=../" + path, hash: "" };
 }
 
+function editorLink(path) {
+  const { query, hash } = load(path);
+  return page("editor/" + (query ? "?" + query : "") + hash);
+}
+
 for (const link of document.querySelectorAll("a[data-circuit]")) {
-  const { query, hash } = load(link.dataset.circuit);
-  link.href = page("editor/" + (query ? "?" + query : "") + hash);
+  link.href = editorLink(link.dataset.circuit);
 }
 
 for (const screen of document.querySelectorAll(".screen[data-player]")) {
@@ -43,9 +48,19 @@ for (const screen of document.querySelectorAll(".screen[data-player]")) {
     live();
   } else {
     const play = document.createElement("button");
-    play.className = "button primary run";
+    play.className = "button primary";
     play.textContent = "Play";
     play.addEventListener("click", live);
-    screen.append(play);
+    const edit = document.createElement("a");
+    edit.className = "button edit";
+    edit.href = editorLink(screen.dataset.player);
+    edit.target = "_blank";
+    edit.title = "Open in the editor";
+    edit.setAttribute("aria-label", edit.title);
+    edit.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 14l.8-3.6L11 2.2l2.8 2.8-8.2 8.2zM9.2 4l2.8 2.8"/></svg>';
+    const run = document.createElement("div");
+    run.className = "run";
+    run.append(edit, play);
+    screen.append(run);
   }
 }

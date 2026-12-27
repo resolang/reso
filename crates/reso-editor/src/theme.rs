@@ -1138,21 +1138,29 @@ pub struct TransportKey<'a> {
   pub latched: bool,
 }
 
+fn transport_font() -> FontId {
+  FontId::new(14.5, FontFamily::Name(BOLD.into()))
+}
+
+/// How wide `transport` draws each of these keys.
+pub fn transport_widths(ui: &egui::Ui, keys: &[TransportKey]) -> Vec<f32> {
+  let measure = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), transport_font(), Color32::WHITE).size().x;
+  keys
+    .iter()
+    .map(|k| {
+      let icon_w = if k.icon == Icon::None { 0.0 } else { ICON_W + 6.0 };
+      measure(k.text).max(measure(k.alt)) + icon_w + 24.0
+    })
+    .collect()
+}
+
 /// The run controls as one row of hardware keys: darker and a little taller
 /// than other buttons, joined in one pill with dividers between them. A
 /// pressed key sinks 1px and loses its gloss to an inner shadow.
 pub fn transport(ui: &mut egui::Ui, keys: &[TransportKey]) -> Vec<Response> {
-  let font = FontId::new(14.5, FontFamily::Name(BOLD.into()));
+  let font = transport_font();
   let height = row_h(ui) + 4.0;
-  let widths: Vec<f32> = keys
-    .iter()
-    .map(|k| {
-      let measure = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE).size().x;
-      let text_w = measure(k.text).max(measure(k.alt));
-      let icon_w = if k.icon == Icon::None { 0.0 } else { ICON_W + 6.0 };
-      text_w + icon_w + 24.0
-    })
-    .collect();
+  let widths = transport_widths(ui, keys);
   let (pill, _) = ui.allocate_exact_size(Vec2::new(widths.iter().sum(), height), Sense::hover());
   let radius = 7.0;
   let id = ui.make_persistent_id("transport");

@@ -19,6 +19,7 @@
 - Conway's Game of Life in `examples/life/` (made by `gen_life.py`): one 40 × 40 tile that holds a cell and all its logic, and a field of 7 × 13 of them with a glider. The script also makes a field from any pattern in a text file. The glider runs on the website's Examples page.
 - Editor: a large byte display, with digits four times as high and a dot. The website's computer uses it, and the dot lights when the program has ended.
 - Website: the link to the editor is a button in the header.
+- Website: a new background, a Celtic knot of wires that is a working circuit, with a few signals going around, on a dark page in both light and dark mode (made by `website/gen_background.py`). It stands still when the system asks for reduced motion.
 - Player: an "Open in editor" button beside Play, Step and Reset opens the circuit in the editor, in a new tab. In a narrow player it is only a pencil. Embedded in another site, it opens resolang.dev, with the board inside the link (boards too big for a link have no button). Where the step count and the speed do not both fit, the speed stays.
 - Website: clean links: resolang.dev/editor/ instead of resolang.dev/editor/index.html (and the same for the player and home page), and share links from the editor leave off index.html. Opened from the disk, the site still adds index.html, as it must there.
 - Website, editor and player: a favicon, the spot where the logo's three diamonds meet: a square cut along its diagonals into sapphire, orange and lime triangles, the left one empty.

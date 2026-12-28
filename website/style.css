@@ -149,7 +149,8 @@ p:last-child { margin-bottom: 0; }
   display: flex; align-items: center; justify-content: center;
   aspect-ratio: var(--aspect, 16 / 10);
 }
-.screen img { max-width: calc(100% - 24px); max-height: calc(100% - 24px); }
+/* (contain: when only one side has to shrink, the picture keeps its shape) */
+.screen img { max-width: calc(100% - 24px); max-height: calc(100% - 24px); object-fit: contain; }
 .screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .screen .run { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
 .screen .run .edit { display: inline-flex; align-items: center; padding: 5px 9px; }

@@ -41,6 +41,8 @@ boot = f"""<script src="./{js}"></script>
       wasm_bindgen({{ module_or_path: wasm }}).catch(function (e) {{
         var p = document.querySelector("#loading p");
         if (p) p.textContent = "Could not start: " + e;
+        var bar = document.querySelector("#loading img");
+        if (bar) bar.remove();
       }});
     }}
     if (location.protocol !== "file:") return start("./{wasm}");

@@ -18,6 +18,8 @@
   <link data-trunk rel="rust" data-bin="reso-player" data-bindgen-target="no-modules" data-wasm-opt="2" />
   <link data-trunk rel="copy-dir" href="assets/fonts/web" data-target-path="fonts" />
   <link data-trunk rel="copy-file" href="embed-example.html" />
+  <!-- The loading bar, a Reso circuit (made by examples/loading/gen_loading.py) -->
+  <link data-trunk rel="copy-file" href="../../examples/loading/barber.gif" />
   <link data-trunk rel="copy-file" href="assets/icons/favicon.ico" />
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <link data-trunk rel="copy-file" href="../reso/src/testing/test_half_adder.png" data-target-path="circuits" />
@@ -34,6 +36,8 @@
     #loading h1 { margin: 0; font-size: 42px; font-weight: 800; letter-spacing: 0.02em;
                   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
     #loading p { margin: 6px 0 0; font-size: 15px; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85); }
+    #loading img { display: block; width: 128px; height: 20px; margin: 12px auto 0; image-rendering: pixelated; }
+    @media (prefers-reduced-motion: reduce) { #loading img { display: none; } }
     @media (prefers-color-scheme: dark) {
       html, body { background: linear-gradient(to bottom, #3a414b, #2b313a); }
       #loading { color: #a4aeba; }
@@ -43,6 +47,6 @@
 </head>
 <body>
   <canvas id="reso_canvas"></canvas>
-  <div id="loading"><h1>Reso</h1><p>Loading…</p></div>
+  <div id="loading"><h1>Reso</h1><p>Loading…</p><img src="barber.gif" alt=""></div>
 </body>
 </html>
